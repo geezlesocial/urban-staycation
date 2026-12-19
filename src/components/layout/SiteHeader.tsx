@@ -18,13 +18,12 @@ const NAV = [
 const ACCOUNT = [
   { to: "/account/bookings", label: "Bookings" },
   { to: "/account/wishlist", label: "Wishlist" },
-  { to: "/account/messages", label: "Messages" },
   { to: "/account/profile", label: "Profile" },
 ] as const;
 
 export function SiteHeader() {
   const { pathname } = useLocation();
-  const { user, isStaff, signOut, loading } = useAuth();
+  const { user, signOut, loading } = useAuth();
   const { data: announcement } = useQuery(announcementQuery);
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
@@ -64,7 +63,6 @@ export function SiteHeader() {
                   <DropdownMenuLabel className="truncate text-xs font-normal text-muted-foreground">{user.email}</DropdownMenuLabel>
                   <DropdownMenuSeparator />
                   {ACCOUNT.map((a) => <DropdownMenuItem key={a.to} asChild><Link to={a.to}>{a.label}</Link></DropdownMenuItem>)}
-                  {isStaff && <DropdownMenuItem asChild><Link to="/admin">Staff desk</Link></DropdownMenuItem>}
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onSelect={() => void signOut()}>Sign out</DropdownMenuItem>
                 </DropdownMenuContent>
@@ -83,7 +81,6 @@ export function SiteHeader() {
                   {user ? (
                     <>
                       {ACCOUNT.map((a) => <Link key={a.to} to={a.to} onClick={() => setOpen(false)} className="border-b border-border py-3 text-sm font-semibold">{a.label}</Link>)}
-                      {isStaff && <Link to="/admin" onClick={() => setOpen(false)} className="border-b border-border py-3 text-sm font-semibold">Staff desk</Link>}
                       <Button variant="outline" className="mt-6" onClick={() => { setOpen(false); void signOut(); }}>Sign out</Button>
                     </>
                   ) : (

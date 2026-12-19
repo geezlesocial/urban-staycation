@@ -28,8 +28,8 @@ function Help() {
       <div>
         <p className="eyebrow">Help</p>
         <h1 className="mt-3 text-4xl font-semibold md:text-5xl">How can we help?</h1>
-        <p className="mt-4 text-muted-foreground">Search the common questions, or sign in and send the team a message about a stay or booking.</p>
-        <Button asChild className="mt-6 rounded-full"><Link to="/account/messages">Message the team</Link></Button>
+        <p className="mt-4 text-muted-foreground">Search the common questions about booking, prices and cancellations.</p>
+        <Button asChild className="mt-6 rounded-full"><Link to="/search">Browse stays</Link></Button>
       </div>
       <FaqList faqs={data.faqs} />
     </div>

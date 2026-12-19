@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { Accessibility, BedDouble, Check, Clock, Heart, MapPin, MessageCircle, Share2, Star, Zap } from "lucide-react";
+import { Accessibility, BedDouble, Check, Clock, Heart, MapPin, Share2, Star, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from "@/components/ui/carousel";
@@ -124,7 +124,6 @@ function StayPage() {
         <div className="flex flex-wrap gap-2">
           <SaveButton propertyId={stay.id} />
           <Button variant="outline" className="rounded-full" onClick={() => void share()}><Share2 aria-hidden="true" /> Share</Button>
-          <Button asChild variant="outline" className="rounded-full"><Link to="/account/messages" search={{ subject: `Question about ${stay.name}` }}><MessageCircle aria-hidden="true" /> Message</Link></Button>
         </div>
       </div>
       <Gallery stay={stay} />
@@ -155,7 +154,7 @@ function StayPage() {
             <h2 id="amenities-title" className="text-2xl font-semibold">Amenities</h2>
             <ul className="mt-5 grid gap-3 sm:grid-cols-2">{stay.amenities.map((a) => <li key={a} className="flex items-center gap-3 text-sm"><Check className="h-4 w-4 text-primary" aria-hidden="true" />{label(AMENITY_LABELS, a)}</li>)}</ul>
             <h3 className="mt-8 flex items-center gap-2 font-sans text-base font-bold"><Accessibility className="h-5 w-5 text-primary" aria-hidden="true" />Accessibility</h3>
-            {stay.accessibility.length === 0 ? <p className="mt-2 text-sm text-muted-foreground">No accessibility features are listed for this stay. Message us to ask about specifics.</p> : (
+            {stay.accessibility.length === 0 ? <p className="mt-2 text-sm text-muted-foreground">No accessibility features are listed for this stay.</p> : (
               <ul className="mt-3 grid gap-3 sm:grid-cols-2">{stay.accessibility.map((a) => <li key={a} className="flex items-center gap-3 text-sm"><Check className="h-4 w-4 text-primary" aria-hidden="true" />{label(ACCESS_LABELS, a)}</li>)}</ul>
             )}
           </section>

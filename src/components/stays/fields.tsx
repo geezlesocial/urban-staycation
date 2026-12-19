@@ -10,8 +10,8 @@ import { cn } from "@/lib/utils";
 const fieldClass = "flex min-h-14 w-full items-center gap-3 rounded-xl border border-input bg-card px-4 text-left text-sm transition-colors hover:border-primary focus-visible:border-primary";
 
 export function FieldShell({ icon, label, value, placeholder, className, ...props }: {
-  icon: React.ReactNode; label: string; value: string | null; placeholder: string; className?: string;
-} & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  icon: React.ReactNode; label: string; value: string | null; placeholder: string; className?: string | undefined;
+} & Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "value" | "className">) {
   return (
     <button type="button" className={cn(fieldClass, className)} {...props}>
       <span className="text-primary" aria-hidden="true">{icon}</span>
@@ -24,7 +24,7 @@ export function FieldShell({ icon, label, value, placeholder, className, ...prop
 }
 
 export function DateRangeField({ arrival, departure, onChange, minDate, className }: {
-  arrival?: string | undefined; departure?: string | undefined; minDate?: string | undefined; className?: string;
+  arrival?: string | undefined; departure?: string | undefined; minDate?: string | undefined; className?: string | undefined;
   onChange: (arrival: string | undefined, departure: string | undefined) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -37,7 +37,7 @@ export function DateRangeField({ arrival, departure, onChange, minDate, classNam
       </PopoverTrigger>
       <PopoverContent className="w-auto p-0" align="start">
         <Calendar
-          mode="range" selected={selected} defaultMonth={selected?.from}
+          mode="range" selected={selected} {...(selected?.from ? { defaultMonth: selected.from } : {})}
           disabled={{ before: minDate ? fromISODate(minDate) : new Date() }}
           onSelect={(range) => {
             const from = range?.from ? toISODate(range.from) : undefined;
@@ -70,7 +70,7 @@ function Stepper({ label, hint, value, min, max, onChange }: { label: string; hi
   );
 }
 
-export function GuestsField({ value, onChange, showUnits = true, className }: { value: Guests; onChange: (g: Guests) => void; showUnits?: boolean; className?: string }) {
+export function GuestsField({ value, onChange, showUnits = true, className }: { value: Guests; onChange: (g: Guests) => void; showUnits?: boolean; className?: string | undefined }) {
   const total = value.adults + value.children;
   const summary = `${total} guest${total === 1 ? "" : "s"}${value.infants ? `, ${value.infants} infant${value.infants === 1 ? "" : "s"}` : ""}${showUnits ? ` · ${value.units} unit${value.units === 1 ? "" : "s"}` : ""}`;
   return (

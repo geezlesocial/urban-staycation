@@ -29,7 +29,7 @@ export const Route = createFileRoute("/")({
 const WHY = [
   { icon: ReceiptText, title: "The full price, first", text: "Nightly rates, fees and taxes are itemised before you confirm. The total you see is the total you are quoted." },
   { icon: CalendarCheck, title: "Dates held while you decide", text: "Checkout holds your dates for a short window, so nobody else can take them mid-booking." },
-  { icon: MessageCircle, title: "A direct line to the team", text: "Message the people looking after your stay from your account, before and after you book." },
+  { icon: MessageCircle, title: "Book with or without an account", text: "Check out as a guest with a private booking link, or sign in to keep every stay in one place." },
   { icon: ShieldCheck, title: "Clear cancellation terms", text: "Every stay shows its cancellation policy up front and saves it with your booking." },
 ];
 const HOW = [

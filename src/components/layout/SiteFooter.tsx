@@ -19,7 +19,7 @@ export function SiteFooter() {
           <p className="eyebrow text-champagne">Your account</p>
           <Link to="/account/bookings" className="opacity-85 hover:opacity-100">Bookings</Link>
           <Link to="/account/wishlist" className="opacity-85 hover:opacity-100">Wishlist</Link>
-          <Link to="/account/messages" className="opacity-85 hover:opacity-100">Messages</Link>
+          <Link to="/account/profile" className="opacity-85 hover:opacity-100">Profile</Link>
         </nav>
       </div>
       <div className="border-t border-navy-foreground/15">
