@@ -10,33 +10,103 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as HelpRouteImport } from './routes/help'
+import { Route as OffersRouteImport } from './routes/offers'
+import { Route as SearchRouteImport } from './routes/search'
+import { Route as StaysSlugRouteImport } from './routes/stays/$slug'
+import { Route as ApiPublicWebhooksPaymongoRouteImport } from './routes/api/public/webhooks/paymongo'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const HelpRoute = HelpRouteImport.update({
+  id: '/help',
+  path: '/help',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OffersRoute = OffersRouteImport.update({
+  id: '/offers',
+  path: '/offers',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SearchRoute = SearchRouteImport.update({
+  id: '/search',
+  path: '/search',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StaysSlugRoute = StaysSlugRouteImport.update({
+  id: '/stays/$slug',
+  path: '/stays/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicWebhooksPaymongoRoute =
+  ApiPublicWebhooksPaymongoRouteImport.update({
+    id: '/api/public/webhooks/paymongo',
+    path: '/api/public/webhooks/paymongo',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/help': typeof HelpRoute
+  '/offers': typeof OffersRoute
+  '/search': typeof SearchRoute
+  '/stays/$slug': typeof StaysSlugRoute
+  '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/help': typeof HelpRoute
+  '/offers': typeof OffersRoute
+  '/search': typeof SearchRoute
+  '/stays/$slug': typeof StaysSlugRoute
+  '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/help': typeof HelpRoute
+  '/offers': typeof OffersRoute
+  '/search': typeof SearchRoute
+  '/stays/$slug': typeof StaysSlugRoute
+  '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    | '/'
+    | '/help'
+    | '/offers'
+    | '/search'
+    | '/stays/$slug'
+    | '/api/public/webhooks/paymongo'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to:
+    | '/'
+    | '/help'
+    | '/offers'
+    | '/search'
+    | '/stays/$slug'
+    | '/api/public/webhooks/paymongo'
+  id:
+    | '__root__'
+    | '/'
+    | '/help'
+    | '/offers'
+    | '/search'
+    | '/stays/$slug'
+    | '/api/public/webhooks/paymongo'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  HelpRoute: typeof HelpRoute
+  OffersRoute: typeof OffersRoute
+  SearchRoute: typeof SearchRoute
+  StaysSlugRoute: typeof StaysSlugRoute
+  ApiPublicWebhooksPaymongoRoute: typeof ApiPublicWebhooksPaymongoRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +118,51 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/help': {
+      id: '/help'
+      path: '/help'
+      fullPath: '/help'
+      preLoaderRoute: typeof HelpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/offers': {
+      id: '/offers'
+      path: '/offers'
+      fullPath: '/offers'
+      preLoaderRoute: typeof OffersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/search': {
+      id: '/search'
+      path: '/search'
+      fullPath: '/search'
+      preLoaderRoute: typeof SearchRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/stays/$slug': {
+      id: '/stays/$slug'
+      path: '/stays/$slug'
+      fullPath: '/stays/$slug'
+      preLoaderRoute: typeof StaysSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/webhooks/paymongo': {
+      id: '/api/public/webhooks/paymongo'
+      path: '/api/public/webhooks/paymongo'
+      fullPath: '/api/public/webhooks/paymongo'
+      preLoaderRoute: typeof ApiPublicWebhooksPaymongoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  HelpRoute: HelpRoute,
+  OffersRoute: OffersRoute,
+  SearchRoute: SearchRoute,
+  StaysSlugRoute: StaysSlugRoute,
+  ApiPublicWebhooksPaymongoRoute: ApiPublicWebhooksPaymongoRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
