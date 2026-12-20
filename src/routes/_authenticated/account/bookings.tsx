@@ -65,7 +65,7 @@ function Bookings() {
                     params={{ reference: b.reference }}
                     className="after:absolute after:inset-0"
                   >
-                    {b.property.name}
+                    {b.property?.name ?? "Your stay"}
                   </Link>
                 </h2>
                 <p className="text-sm text-muted-foreground">

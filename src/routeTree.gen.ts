@@ -17,11 +17,15 @@ import { Route as HelpRouteImport } from './routes/help'
 import { Route as OffersRouteImport } from './routes/offers'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SearchRouteImport } from './routes/search'
+import { Route as AuthenticatedAdminRouteRouteImport } from './routes/_authenticated/admin/route'
 import { Route as BookingReferenceRouteImport } from './routes/booking/$reference'
 import { Route as StaysSlugRouteImport } from './routes/stays/$slug'
 import { Route as AuthenticatedAccountBookingsRouteImport } from './routes/_authenticated/account/bookings'
+import { Route as AuthenticatedAccountMessagesRouteImport } from './routes/_authenticated/account/messages'
 import { Route as AuthenticatedAccountProfileRouteImport } from './routes/_authenticated/account/profile'
 import { Route as AuthenticatedAccountWishlistRouteImport } from './routes/_authenticated/account/wishlist'
+import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin/index'
+import { Route as AuthenticatedAdminSectionRouteImport } from './routes/_authenticated/admin/$section'
 import { Route as ApiPublicWebhooksPaymongoRouteImport } from './routes/api/public/webhooks/paymongo'
 
 const IndexRoute = IndexRouteImport.update({
@@ -63,6 +67,11 @@ const SearchRoute = SearchRouteImport.update({
   path: '/search',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedAdminRouteRoute = AuthenticatedAdminRouteRouteImport.update({
+  id: '/admin',
+  path: '/admin',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const BookingReferenceRoute = BookingReferenceRouteImport.update({
   id: '/booking/$reference',
   path: '/booking/$reference',
@@ -79,6 +88,12 @@ const AuthenticatedAccountBookingsRoute =
     path: '/account/bookings',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedAccountMessagesRoute =
+  AuthenticatedAccountMessagesRouteImport.update({
+    id: '/account/messages',
+    path: '/account/messages',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedAccountProfileRoute =
   AuthenticatedAccountProfileRouteImport.update({
     id: '/account/profile',
@@ -90,6 +105,17 @@ const AuthenticatedAccountWishlistRoute =
     id: '/account/wishlist',
     path: '/account/wishlist',
     getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedAdminIndexRoute = AuthenticatedAdminIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AuthenticatedAdminRouteRoute,
+} as any)
+const AuthenticatedAdminSectionRoute =
+  AuthenticatedAdminSectionRouteImport.update({
+    id: '/$section',
+    path: '/$section',
+    getParentRoute: () => AuthenticatedAdminRouteRoute,
   } as any)
 const ApiPublicWebhooksPaymongoRoute =
   ApiPublicWebhooksPaymongoRouteImport.update({
@@ -106,11 +132,15 @@ export interface FileRoutesByFullPath {
   '/offers': typeof OffersRoute
   '/reset-password': typeof ResetPasswordRoute
   '/search': typeof SearchRoute
+  '/admin': typeof AuthenticatedAdminRouteRouteWithChildren
   '/booking/$reference': typeof BookingReferenceRoute
   '/stays/$slug': typeof StaysSlugRoute
   '/account/bookings': typeof AuthenticatedAccountBookingsRoute
+  '/account/messages': typeof AuthenticatedAccountMessagesRoute
   '/account/profile': typeof AuthenticatedAccountProfileRoute
   '/account/wishlist': typeof AuthenticatedAccountWishlistRoute
+  '/admin/$section': typeof AuthenticatedAdminSectionRoute
+  '/admin/': typeof AuthenticatedAdminIndexRoute
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
 }
 export interface FileRoutesByTo {
@@ -124,8 +154,11 @@ export interface FileRoutesByTo {
   '/booking/$reference': typeof BookingReferenceRoute
   '/stays/$slug': typeof StaysSlugRoute
   '/account/bookings': typeof AuthenticatedAccountBookingsRoute
+  '/account/messages': typeof AuthenticatedAccountMessagesRoute
   '/account/profile': typeof AuthenticatedAccountProfileRoute
   '/account/wishlist': typeof AuthenticatedAccountWishlistRoute
+  '/admin/$section': typeof AuthenticatedAdminSectionRoute
+  '/admin': typeof AuthenticatedAdminIndexRoute
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
 }
 export interface FileRoutesById {
@@ -138,11 +171,15 @@ export interface FileRoutesById {
   '/offers': typeof OffersRoute
   '/reset-password': typeof ResetPasswordRoute
   '/search': typeof SearchRoute
+  '/_authenticated/admin': typeof AuthenticatedAdminRouteRouteWithChildren
   '/booking/$reference': typeof BookingReferenceRoute
   '/stays/$slug': typeof StaysSlugRoute
   '/_authenticated/account/bookings': typeof AuthenticatedAccountBookingsRoute
+  '/_authenticated/account/messages': typeof AuthenticatedAccountMessagesRoute
   '/_authenticated/account/profile': typeof AuthenticatedAccountProfileRoute
   '/_authenticated/account/wishlist': typeof AuthenticatedAccountWishlistRoute
+  '/_authenticated/admin/$section': typeof AuthenticatedAdminSectionRoute
+  '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
 }
 export interface FileRouteTypes {
@@ -155,11 +192,15 @@ export interface FileRouteTypes {
     | '/offers'
     | '/reset-password'
     | '/search'
+    | '/admin'
     | '/booking/$reference'
     | '/stays/$slug'
     | '/account/bookings'
+    | '/account/messages'
     | '/account/profile'
     | '/account/wishlist'
+    | '/admin/$section'
+    | '/admin/'
     | '/api/public/webhooks/paymongo'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -173,8 +214,11 @@ export interface FileRouteTypes {
     | '/booking/$reference'
     | '/stays/$slug'
     | '/account/bookings'
+    | '/account/messages'
     | '/account/profile'
     | '/account/wishlist'
+    | '/admin/$section'
+    | '/admin'
     | '/api/public/webhooks/paymongo'
   id:
     | '__root__'
@@ -186,11 +230,15 @@ export interface FileRouteTypes {
     | '/offers'
     | '/reset-password'
     | '/search'
+    | '/_authenticated/admin'
     | '/booking/$reference'
     | '/stays/$slug'
     | '/_authenticated/account/bookings'
+    | '/_authenticated/account/messages'
     | '/_authenticated/account/profile'
     | '/_authenticated/account/wishlist'
+    | '/_authenticated/admin/$section'
+    | '/_authenticated/admin/'
     | '/api/public/webhooks/paymongo'
   fileRoutesById: FileRoutesById
 }
@@ -266,6 +314,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SearchRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authenticated/admin': {
+      id: '/_authenticated/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AuthenticatedAdminRouteRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/booking/$reference': {
       id: '/booking/$reference'
       path: '/booking/$reference'
@@ -287,6 +342,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAccountBookingsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/account/messages': {
+      id: '/_authenticated/account/messages'
+      path: '/account/messages'
+      fullPath: '/account/messages'
+      preLoaderRoute: typeof AuthenticatedAccountMessagesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/account/profile': {
       id: '/_authenticated/account/profile'
       path: '/account/profile'
@@ -301,6 +363,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAccountWishlistRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/admin/': {
+      id: '/_authenticated/admin/'
+      path: '/'
+      fullPath: '/admin/'
+      preLoaderRoute: typeof AuthenticatedAdminIndexRouteImport
+      parentRoute: typeof AuthenticatedAdminRouteRoute
+    }
+    '/_authenticated/admin/$section': {
+      id: '/_authenticated/admin/$section'
+      path: '/$section'
+      fullPath: '/admin/$section'
+      preLoaderRoute: typeof AuthenticatedAdminSectionRouteImport
+      parentRoute: typeof AuthenticatedAdminRouteRoute
+    }
     '/api/public/webhooks/paymongo': {
       id: '/api/public/webhooks/paymongo'
       path: '/api/public/webhooks/paymongo'
@@ -311,14 +387,34 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface AuthenticatedAdminRouteRouteChildren {
+  AuthenticatedAdminSectionRoute: typeof AuthenticatedAdminSectionRoute
+  AuthenticatedAdminIndexRoute: typeof AuthenticatedAdminIndexRoute
+}
+
+const AuthenticatedAdminRouteRouteChildren: AuthenticatedAdminRouteRouteChildren =
+  {
+    AuthenticatedAdminSectionRoute: AuthenticatedAdminSectionRoute,
+    AuthenticatedAdminIndexRoute: AuthenticatedAdminIndexRoute,
+  }
+
+const AuthenticatedAdminRouteRouteWithChildren =
+  AuthenticatedAdminRouteRoute._addFileChildren(
+    AuthenticatedAdminRouteRouteChildren,
+  )
+
 interface AuthenticatedRouteRouteChildren {
+  AuthenticatedAdminRouteRoute: typeof AuthenticatedAdminRouteRouteWithChildren
   AuthenticatedAccountBookingsRoute: typeof AuthenticatedAccountBookingsRoute
+  AuthenticatedAccountMessagesRoute: typeof AuthenticatedAccountMessagesRoute
   AuthenticatedAccountProfileRoute: typeof AuthenticatedAccountProfileRoute
   AuthenticatedAccountWishlistRoute: typeof AuthenticatedAccountWishlistRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
+  AuthenticatedAdminRouteRoute: AuthenticatedAdminRouteRouteWithChildren,
   AuthenticatedAccountBookingsRoute: AuthenticatedAccountBookingsRoute,
+  AuthenticatedAccountMessagesRoute: AuthenticatedAccountMessagesRoute,
   AuthenticatedAccountProfileRoute: AuthenticatedAccountProfileRoute,
   AuthenticatedAccountWishlistRoute: AuthenticatedAccountWishlistRoute,
 }

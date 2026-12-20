@@ -6,12 +6,14 @@ import { supabase } from "@/integrations/supabase/client";
 
 type AuthValue = {
   user: User | null;
+  chatUser: User | null;
   loading: boolean;
   isStaff: boolean;
   signOut: () => Promise<void>;
 };
 const AuthContext = createContext<AuthValue>({
   user: null,
+  chatUser: null,
   loading: true,
   isStaff: false,
   signOut: async () => {},
@@ -51,6 +53,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .from("user_roles")
       .select("role")
       .eq("user_id", userId)
+      .is("property_id", null)
       .then(({ data }) => {
         if (live) setIsStaff((data ?? []).some((r) => STAFF_ROLES.includes(r.role)));
       });
@@ -67,7 +70,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [queryClient, navigate]);
 
   return (
-    <AuthContext.Provider value={{ user, loading, isStaff, signOut }}>
+    <AuthContext.Provider
+      value={{ user: user?.is_anonymous ? null : user, chatUser: user, loading, isStaff, signOut }}
+    >
       {children}
     </AuthContext.Provider>
   );

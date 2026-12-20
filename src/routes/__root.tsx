@@ -4,6 +4,7 @@ import {
   Link,
   createRootRouteWithContext,
   useRouter,
+  useLocation,
   HeadContent,
   Scripts,
   type ErrorComponentProps,
@@ -15,6 +16,7 @@ import { AuthProvider } from "@/hooks/use-auth";
 import { SiteHeader } from "@/components/layout/SiteHeader";
 import { SiteFooter } from "@/components/layout/SiteFooter";
 import { MobileTabs } from "@/components/layout/MobileTabs";
+import { Chat } from "@/components/messages/Chat";
 import { Toaster } from "@/components/ui/sonner";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 
@@ -139,6 +141,7 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const desk = useLocation({ select: (location) => /^\/admin(?:\/|$)/.test(location.pathname) });
 
   return (
     <QueryClientProvider client={queryClient}>
@@ -154,8 +157,13 @@ function RootComponent() {
           {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
           <Outlet />
         </main>
-        <SiteFooter />
-        <MobileTabs />
+        {!desk && (
+          <>
+            <SiteFooter />
+            <MobileTabs />
+            <Chat />
+          </>
+        )}
         <Toaster position="top-center" richColors />
       </AuthProvider>
     </QueryClientProvider>

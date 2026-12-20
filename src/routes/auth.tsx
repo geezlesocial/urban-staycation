@@ -13,7 +13,13 @@ import { supabase } from "@/integrations/supabase/client";
 export const Route = createFileRoute("/auth")({
   validateSearch: (q: Record<string, unknown>): { redirect?: string } => {
     const r = q["redirect"];
-    return typeof r === "string" && r.startsWith("/") && !r.startsWith("//") ? { redirect: r } : {};
+    return typeof r === "string" &&
+      r.startsWith("/") &&
+      !r.startsWith("//") &&
+      !r.includes(String.fromCharCode(92)) &&
+      !/\s/.test(r)
+      ? { redirect: r }
+      : {};
   },
   head: () => ({
     meta: [

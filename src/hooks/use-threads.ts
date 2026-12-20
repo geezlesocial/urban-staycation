@@ -1,0 +1,33 @@
+import { useEffect } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
+import { listThreads } from "@/lib/messages.functions";
+
+export function useThreads(userId: string, staff: boolean) {
+  const cache = useQueryClient();
+  const threads = useQuery({
+    queryKey: ["inbox", userId, staff],
+    queryFn: () => listThreads({ data: { staff } }),
+    enabled: !!userId,
+    gcTime: 0,
+    refetchInterval: 30000,
+    retry: 1,
+  });
+  useEffect(() => {
+    if (!userId) return;
+    const refresh = () => {
+      void cache.invalidateQueries({ queryKey: ["inbox", userId] });
+      void cache.invalidateQueries({ queryKey: ["history", userId] });
+    };
+    const channel = supabase
+      .channel(`inbox:${crypto.randomUUID()}`)
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, refresh)
+      .subscribe((state) => {
+        if (state === "SUBSCRIBED") refresh();
+      });
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [userId, cache]);
+  return threads;
+}

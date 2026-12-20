@@ -1,5 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { decisionSchema } from "./admin";
+import { decide } from "./admin.server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { cancelByGuest, confirmHold, createHold, viewBooking } from "./booking.server";
 import { quoteRequestSchema } from "./catalog.functions";
@@ -39,31 +41,8 @@ export const cancelBooking = createServerFn({ method: "POST" })
 
 export const decideBooking = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((d) =>
-    z
-      .object({
-        bookingId: z.string().uuid(),
-        next: z.enum(["confirmed", "declined", "cancelled", "completed"]),
-        note: z.string().trim().max(500).optional(),
-      })
-      .parse(d),
-  )
+  .validator(decisionSchema)
   .handler(async ({ data, context }) => {
-    const { data: staff } = await context.supabase.rpc("is_staff", { _user_id: context.userId });
-    if (staff !== true) throw new Error("Forbidden");
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { error } = await supabaseAdmin.rpc("staff_decide_booking", {
-      p_booking: data.bookingId,
-      p_next: data.next,
-      p_actor: context.userId,
-      p_note: data.note ?? "",
-    });
-    if (error)
-      return {
-        ok: false as const,
-        message: error.message.includes("INVALID_TRANSITION")
-          ? "That change is not allowed from the booking's current status."
-          : "The booking could not be updated.",
-      };
-    return { ok: true as const };
+    await decide(context, data);
+    return true;
   });

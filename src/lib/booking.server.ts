@@ -116,10 +116,6 @@ async function authorise(reference: string, token: string | undefined) {
   let allowed = Boolean(token) && (await sha256Hex(token!)) === b.guest_token_hash;
   if (!allowed && user) {
     allowed = b.user_id === user.id;
-    if (!allowed) {
-      const { data: staff } = await sb.rpc("is_staff", { _user_id: user.id });
-      allowed = staff === true;
-    }
   }
   if (!allowed) throw new Error("BOOKING_NOT_FOUND");
   return { sb, booking: b, user };

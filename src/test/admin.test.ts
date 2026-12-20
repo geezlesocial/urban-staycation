@@ -1,0 +1,90 @@
+import { describe, it, expect, vi } from "vitest";
+import { canOpen, editSchema, eligibleActions, globalRole, sections } from "@/lib/admin";
+import { staffRole, requireStaff, type Caller } from "@/lib/access.server";
+import { routeTree } from "@/routeTree.gen";
+import { createRouter } from "@tanstack/react-router";
+import { QueryClient } from "@tanstack/react-query";
+
+const id = "2cde4d9b-d324-4e39-a354-c2a03ff433c5";
+function caller(role: string, verified = true) {
+  const rows = role ? [{ role, property_id: null }] : [];
+  const query = {
+    select: vi.fn().mockReturnThis(),
+    eq: vi.fn().mockReturnThis(),
+    is: () => ({ data: rows }),
+  };
+  return {
+    userId: id,
+    supabase: {
+      auth: {
+        getUser: async () => ({
+          data: { user: { id, email_confirmed_at: verified ? "2026-01-01" : null } },
+        }),
+      },
+      from: () => query,
+      rpc: async () => ({ data: true }),
+    },
+  } as unknown as Caller;
+}
+describe("Staff authorisation", () => {
+  it("does not promote customers, scoped grants, housekeeping or unverified users", async () => {
+    expect(
+      globalRole([
+        { role: "admin", property_id: id },
+        { role: "housekeeping", property_id: null },
+      ]),
+    ).toBeUndefined();
+    expect(await staffRole(caller(""))).toBeNull();
+    expect(await staffRole(caller("owner", false))).toBeNull();
+    await expect(requireStaff(caller("support"), "bookings")).rejects.toThrow("Forbidden");
+    await expect(requireStaff(caller("staff"), "properties")).rejects.toThrow("Forbidden");
+    expect(await requireStaff(caller("admin"), "properties")).toBe("admin");
+  });
+  it("limits support and verifies every desk path", () => {
+    expect(sections.filter((section) => canOpen("support", section))).toEqual([
+      "dashboard",
+      "messages",
+    ]);
+    const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
+    for (const section of sections)
+      expect(router.matchRoutes(`/admin/${section}`).at(-1)?.routeId).toBe(
+        "/_authenticated/admin/$section",
+      );
+    expect(router.matchRoutes("/admin").at(-1)?.routeId).toBe("/_authenticated/admin/");
+  });
+  it("never treats a hold, payment or terminal state as a request", () => {
+    const actions = (state: string, checked = false) =>
+      eligibleActions(state, checked, "2026-12-01", "2026-12-03", "2026-12-01");
+    for (const state of [
+      "hold",
+      "awaiting_payment",
+      "declined",
+      "completed",
+      "expired",
+      "cancelled",
+    ])
+      expect(actions(state)).toEqual([]);
+    expect(actions("pending_request")).toEqual(["confirmed", "declined"]);
+    expect(actions("confirmed")).toEqual(["check_in", "cancelled"]);
+    expect(actions("confirmed", true)).toEqual(["completed"]);
+  });
+  it("rejects invalid dates, unsafe links and unbounded rates", () => {
+    expect(
+      editSchema.safeParse({
+        kind: "block",
+        unitId: id,
+        arrival: "2026-01-01",
+        departure: "2026-01-01",
+        note: "repair",
+      }).success,
+    ).toBe(false);
+    expect(
+      editSchema.safeParse({
+        kind: "image",
+        propertyId: id,
+        fields: { url: "javascript:test()", alt: "Apartment", sort_order: 0 },
+      }).success,
+    ).toBe(false);
+    expect(editSchema.safeParse({ kind: "settings", minutes: 61 }).success).toBe(false);
+  });
+});

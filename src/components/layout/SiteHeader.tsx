@@ -24,13 +24,15 @@ const NAV = [
 ] as const;
 const ACCOUNT = [
   { to: "/account/bookings", label: "Bookings" },
+  { to: "/account/messages", label: "Messages" },
   { to: "/account/wishlist", label: "Wishlist" },
   { to: "/account/profile", label: "Profile" },
 ] as const;
 
 export function SiteHeader() {
   const { pathname } = useLocation();
-  const { user, signOut, loading } = useAuth();
+  const { user, signOut, loading, isStaff } = useAuth();
+  const account = isStaff ? [...ACCOUNT, { to: "/admin", label: "Staff desk" } as const] : ACCOUNT;
   const { data: announcement } = useQuery(announcementQuery);
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
@@ -104,7 +106,7 @@ export function SiteHeader() {
                     {user.email}
                   </DropdownMenuLabel>
                   <DropdownMenuSeparator />
-                  {ACCOUNT.map((a) => (
+                  {account.map((a) => (
                     <DropdownMenuItem key={a.to} asChild>
                       <Link to={a.to}>{a.label}</Link>
                     </DropdownMenuItem>
@@ -152,7 +154,7 @@ export function SiteHeader() {
                   ))}
                   {user ? (
                     <>
-                      {ACCOUNT.map((a) => (
+                      {account.map((a) => (
                         <Link
                           key={a.to}
                           to={a.to}

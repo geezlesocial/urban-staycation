@@ -1,0 +1,483 @@
+import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { checked, requireStaff, type Caller } from "./access.server";
+import { eligibleActions, permission, type Edit, type Section, type decisionSchema } from "./admin";
+import { localToday } from "./catalog.server";
+import { paymongoConfigured } from "./payments/paymongo.server";
+import type { z } from "zod";
+
+async function reservation(caller: Caller, id: string) {
+  const booking = checked(
+    await caller.supabase
+      .from("bookings")
+      .select("status,arrival,departure,properties(timezone),booking_events(to_status)")
+      .eq("id", id)
+      .single(),
+  );
+  const checkedIn = booking.booking_events.some((event) => event.to_status === "checked_in");
+  const actions = eligibleActions(
+    booking.status,
+    checkedIn,
+    booking.arrival,
+    booking.departure,
+    localToday(booking.properties.timezone),
+  );
+  return { booking, actions };
+}
+
+export async function decide(caller: Caller, command: z.infer<typeof decisionSchema>) {
+  await requireStaff(caller, "bookings");
+  const { actions } = await reservation(caller, command.bookingId);
+  if (!actions.includes(command.next))
+    throw new Error("That action is not available for this booking.");
+  const result = await supabaseAdmin.rpc("staff_decide_booking", {
+    p_booking: command.bookingId,
+    p_actor: caller.userId,
+    p_next: command.next,
+    p_note: command.note ?? "",
+  });
+  if (result.error || result.data !== command.next)
+    throw new Error("Booking not changed. Refresh to check its status.");
+}
+
+export async function edit(caller: Caller, command: Edit) {
+  await requireStaff(caller, permission[command.kind]);
+  const db = caller.supabase;
+  switch (command.kind) {
+    case "destination":
+      checked(await db.from("destinations").insert(command.fields).select("id").single());
+      break;
+    case "property": {
+      const dest = checked(
+        await db
+          .from("destinations")
+          .select("timezone,is_demo")
+          .eq("id", command.fields.destination_id)
+          .single(),
+      );
+      const fields = {
+        ...command.fields,
+        timezone: dest.timezone,
+        updated_at: new Date().toISOString(),
+      };
+      if (command.id) {
+        const current = checked(
+          await db.from("properties").select("is_demo,currency,slug").eq("id", command.id).single(),
+        );
+        if (
+          current.is_demo !== dest.is_demo ||
+          current.currency !== fields.currency ||
+          current.slug !== fields.slug
+        )
+          throw new Error("Keep the original currency, slug and inventory type.");
+        checked(
+          await db.from("properties").update(fields).eq("id", command.id).select("id").single(),
+        );
+      } else {
+        checked(
+          await db
+            .from("properties")
+            .insert({ ...fields, is_demo: dest.is_demo, status: "draft" })
+            .select("id")
+            .single(),
+        );
+      }
+      break;
+    }
+    case "publish": {
+      if (command.publish) {
+        const property = checked(
+          await db
+            .from("properties")
+            .select("cover_image,property_images(id),units(is_active,base_price_minor)")
+            .eq("id", command.id)
+            .single(),
+        );
+        if (
+          !property.cover_image ||
+          !property.property_images.length ||
+          !property.units.some((unit) => unit.is_active && unit.base_price_minor > 0)
+        )
+          throw new Error("Add a gallery photo, select a cover and activate a priced unit first.");
+      }
+      checked(
+        await db
+          .from("properties")
+          .update({
+            status: command.publish ? "published" : "draft",
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", command.id)
+          .select("id")
+          .single(),
+      );
+      break;
+    }
+    case "unit":
+      if (command.id) {
+        checked(
+          await db
+            .from("units")
+            .update(command.fields)
+            .eq("property_id", command.propertyId)
+            .eq("id", command.id)
+            .select("id")
+            .single(),
+        );
+      } else
+        checked(
+          await db
+            .from("units")
+            .insert({ ...command.fields, property_id: command.propertyId })
+            .select("id")
+            .single(),
+        );
+      break;
+    case "image":
+      checked(
+        await db
+          .from("property_images")
+          .insert({ ...command.fields, property_id: command.propertyId })
+          .select("id")
+          .single(),
+      );
+      break;
+    case "photo": {
+      const image = checked(
+        await db
+          .from("property_images")
+          .update({ sort_order: command.sort })
+          .eq("id", command.id)
+          .select("url,property_id")
+          .single(),
+      );
+      if (command.cover)
+        checked(
+          await db
+            .from("properties")
+            .update({ cover_image: image.url })
+            .eq("id", image.property_id)
+            .select("id")
+            .single(),
+        );
+      break;
+    }
+    case "pricing":
+      checked(
+        await db
+          .from("properties")
+          .update({ ...command.fields, updated_at: new Date().toISOString() })
+          .eq("id", command.id)
+          .select("id")
+          .single(),
+      );
+      break;
+    case "block":
+      checked(await db.from("units").select("id").eq("id", command.unitId).single());
+      checked(
+        await supabaseAdmin
+          .from("unit_allocations")
+          .insert({
+            kind: "block",
+            unit_id: command.unitId,
+            stay: `[${command.arrival},${command.departure})`,
+            note: `${command.note} · ${caller.userId}`,
+          })
+          .select("id")
+          .single(),
+      );
+      break;
+    case "release":
+      checked(
+        await supabaseAdmin
+          .from("unit_allocations")
+          .update({ status: "released" })
+          .eq("id", command.id)
+          .eq("kind", "block")
+          .eq("status", "active")
+          .is("booking_id", null)
+          .select("id")
+          .single(),
+      );
+      break;
+    case "reservation":
+      checked(
+        await supabaseAdmin
+          .from("bookings")
+          .update({ guest_phone: command.phone, special_requests: command.requests })
+          .eq("id", command.id)
+          .eq("updated_at", command.version)
+          .in("status", ["confirmed", "pending_request"])
+          .select("id")
+          .single(),
+      );
+      break;
+    case "check_in": {
+      const { actions } = await reservation(caller, command.id);
+      if (!actions.includes("check_in"))
+        throw new Error("Check-in is only available during a confirmed stay.");
+      checked(
+        await supabaseAdmin
+          .from("booking_events")
+          .insert({
+            booking_id: command.id,
+            actor_id: caller.userId,
+            from_status: "confirmed",
+            to_status: "checked_in",
+            note: "Checked in by host",
+          })
+          .select("id")
+          .single(),
+      );
+      break;
+    }
+    case "promotion":
+      checked(
+        await db
+          .from("promotions")
+          .update({ is_active: command.active })
+          .eq("id", command.id)
+          .select("id")
+          .single(),
+      );
+      break;
+    case "review":
+      checked(
+        await supabaseAdmin
+          .from("reviews")
+          .update({ status: command.status })
+          .eq("id", command.id)
+          .eq("status", "pending")
+          .not("booking_id", "is", null)
+          .select("id")
+          .single(),
+      );
+      break;
+    case "announcement": {
+      const end = new Date(command.ends + "T00:00:00Z");
+      if (end.getTime() <= Date.now()) throw new Error("Choose a future end date.");
+      checked(
+        await db
+          .from("announcements")
+          .insert({ message: command.message, ends_at: end.toISOString() })
+          .select("id")
+          .single(),
+      );
+      break;
+    }
+    case "withdraw":
+      checked(
+        await db
+          .from("announcements")
+          .update({ is_active: false })
+          .eq("id", command.id)
+          .select("id")
+          .single(),
+      );
+      break;
+    case "settings":
+      checked(
+        await supabaseAdmin
+          .from("site_settings")
+          .update({ value: command.minutes, updated_at: new Date().toISOString() })
+          .eq("key", "hold_minutes")
+          .select("key")
+          .single(),
+      );
+  }
+}
+
+export async function loadAdmin(caller: Caller, section: Section, offset: number) {
+  const role = await requireStaff(caller, section);
+  const db = caller.supabase;
+  const end = offset + 49;
+  switch (section) {
+    case "dashboard": {
+      const count = async (
+        table: "properties" | "bookings" | "units" | "conversations",
+        field: string,
+        value: string | boolean,
+      ) => {
+        const result = await db
+          .from(table)
+          .select("id", { count: "exact", head: true })
+          .eq(field, value);
+        if (result.error || result.count === null) throw new Error("Could not load counts");
+        return result.count;
+      };
+      const metrics = await Promise.all([
+        { label: "Open conversations", value: await count("conversations", "status", "open") },
+        ...(role === "support"
+          ? []
+          : [
+              {
+                label: "Booking requests",
+                value: await count("bookings", "status", "pending_request"),
+              },
+              { label: "Confirmed stays", value: await count("bookings", "status", "confirmed") },
+              { label: "Published stays", value: await count("properties", "status", "published") },
+              { label: "Active units", value: await count("units", "is_active", true) },
+            ]),
+      ]);
+      return { section, metrics } as const;
+    }
+    case "properties":
+    case "pricing":
+    case "units": {
+      const [properties, destinations] = await Promise.all([
+        db
+          .from("properties")
+          .select("*,units(*),property_images(*)")
+          .order("name")
+          .order("id")
+          .range(offset, end),
+        db.from("destinations").select("id,name,is_demo").order("name"),
+      ]);
+      return { section, rows: checked(properties), destinations: checked(destinations) } as const;
+    }
+    case "bookings":
+    case "notifications": {
+      let query = db
+        .from("bookings")
+        .select(
+          "id,reference,status,arrival,departure,guest_name,guest_email,guest_phone,special_requests,adults,children,infants,total_minor,currency,updated_at,properties(name,timezone,is_demo),booking_units(unit_name),booking_events(to_status,note,created_at),payments(kind,status,amount_minor,currency)",
+        )
+        .order("created_at", { ascending: false })
+        .order("id");
+      if (section === "notifications") query = query.eq("status", "pending_request");
+      return {
+        section,
+        rows: checked(await query.range(offset, end)).map((row) => ({
+          ...row,
+          today: localToday(row.properties.timezone),
+        })),
+      } as const;
+    }
+    case "calendar": {
+      const units = checked(
+        await db
+          .from("units")
+          .select("id,name,properties(name),unit_allocations(id,stay,kind,status,note,expires_at)")
+          .eq("unit_allocations.status", "active")
+          .order("name")
+          .order("id")
+          .range(offset, end),
+      );
+      return {
+        section,
+        rows: units.map((unit) => ({
+          ...unit,
+          allocations: unit.unit_allocations
+            .filter((item) => !item.expires_at || Date.parse(item.expires_at) > Date.now())
+            .map((item) => ({ ...item, stay: String(item.stay) })),
+          unit_allocations: undefined,
+        })),
+      } as const;
+    }
+    case "customers":
+      return {
+        section,
+        rows: checked(
+          await db
+            .from("profiles")
+            .select("id,display_name,phone,created_at,marketing_consent")
+            .order("created_at", { ascending: false })
+            .range(offset, end),
+        ),
+      } as const;
+    case "staff":
+      return {
+        section,
+        rows: checked(
+          await db
+            .from("user_roles")
+            .select("id,user_id,role,property_id,created_at")
+            .order("created_at")
+            .range(offset, end),
+        ),
+      } as const;
+    case "audit-logs":
+      return {
+        section,
+        rows: checked(
+          await db
+            .from("booking_events")
+            .select("id,from_status,to_status,actor_id,created_at,note,bookings(reference)")
+            .order("id", { ascending: false })
+            .range(offset, end),
+        ),
+      } as const;
+    case "payments":
+    case "refunds": {
+      let query = db
+        .from("payments")
+        .select(
+          "id,kind,status,provider,amount_minor,currency,created_at,bookings(reference,status),payment_events(event_type,outcome,received_at)",
+        )
+        .order("created_at", { ascending: false });
+      if (section === "refunds")
+        query = query.or("kind.eq.refund,status.in.(refunded,review,paid)");
+      return { section, rows: checked(await query.range(offset, end)) } as const;
+    }
+    case "promotions":
+      return {
+        section,
+        rows: checked(
+          await db
+            .from("promotions")
+            .select("id,code,label,kind,value,is_active,redeemed_count,max_redemptions,is_demo")
+            .order("code")
+            .range(offset, end),
+        ),
+      } as const;
+    case "reviews":
+      return {
+        section,
+        rows: checked(
+          await db
+            .from("reviews")
+            .select("id,author_name,body,rating,status,booking_id,properties(name)")
+            .order("created_at", { ascending: false })
+            .range(offset, end),
+        ),
+      } as const;
+    case "settings":
+      return {
+        section,
+        minutes: checked(
+          await db.from("site_settings").select("value").eq("key", "hold_minutes").single(),
+        ).value,
+        announcements: checked(
+          await db
+            .from("announcements")
+            .select("id,message,ends_at")
+            .eq("is_active", true)
+            .order("starts_at", { ascending: false }),
+        ),
+      } as const;
+    case "security":
+      return {
+        section,
+        role,
+        userId: caller.userId,
+        sandbox: paymongoConfigured(),
+        service: Boolean(process.env["SUPABASE_SERVICE_ROLE_KEY"]),
+      } as const;
+    case "reports":
+      return {
+        section,
+        rows: checked(
+          await db
+            .from("bookings")
+            .select(
+              "id,reference,arrival,departure,currency,total_minor,status,properties(name,is_demo)",
+            )
+            .in("status", ["confirmed", "completed"])
+            .order("arrival", { ascending: false })
+            .order("id")
+            .range(offset, end),
+        ),
+      } as const;
+    case "messages":
+      return { section, userId: caller.userId } as const;
+  }
+}

@@ -1,0 +1,194 @@
+import { z } from "zod";
+import type { Tables } from "@/integrations/supabase/types";
+
+export const sections = [
+  "dashboard",
+  "properties",
+  "units",
+  "bookings",
+  "calendar",
+  "customers",
+  "payments",
+  "refunds",
+  "pricing",
+  "promotions",
+  "messages",
+  "reviews",
+  "notifications",
+  "staff",
+  "reports",
+  "settings",
+  "security",
+  "audit-logs",
+] as const;
+export type Section = (typeof sections)[number];
+const roles = ["owner", "admin", "staff", "support"] as const;
+export type StaffRole = (typeof roles)[number];
+export function globalRole(rows: Pick<Tables<"user_roles">, "role" | "property_id">[]) {
+  return roles.find((role) => rows.some((row) => row.role === role && row.property_id === null));
+}
+export function canOpen(role: StaffRole, section: Section) {
+  if (role === "owner" || role === "admin") return true;
+  if (section === "dashboard" || section === "messages") return true;
+  return role === "staff" && ["bookings", "calendar", "notifications"].includes(section);
+}
+
+const id = z.uuid();
+const title = z.string().trim().min(1).max(120);
+const list = z.array(title).max(60);
+const slug = z
+  .string()
+  .max(120)
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+const nights = z.int().min(1).max(365);
+const money = z.int().min(0).max(100000000);
+const rate = z.int().min(0).max(10000);
+const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+const timezone = title.refine((value) => {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}, "Use an IANA time zone");
+export const decisionSchema = z.object({
+  bookingId: id,
+  next: z.enum(["confirmed", "declined", "cancelled", "completed"]),
+  note: z.string().trim().max(500).optional(),
+});
+export function eligibleActions(
+  status: string,
+  checkedIn: boolean,
+  arrival: string,
+  departure: string,
+  today: string,
+) {
+  if (status === "pending_request")
+    return today <= arrival ? ["confirmed", "declined"] : ["declined"];
+  if (status !== "confirmed") return [];
+  if (checkedIn) return ["completed"];
+  return today >= arrival && today < departure ? ["check_in", "cancelled"] : ["cancelled"];
+}
+export const editSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("destination"),
+    fields: z.object({ name: title, slug, country: title, timezone }),
+  }),
+  z.object({
+    kind: z.literal("property"),
+    id: id.optional(),
+    fields: z
+      .object({
+        name: title,
+        slug,
+        property_type: title,
+        destination_id: id,
+        currency: z.string().regex(/^[A-Z]{3}$/),
+        tagline: z.string().trim().max(200),
+        neighbourhood: z.string().trim().max(120),
+        description: z.string().trim().max(8000),
+        cancellation_policy: z.enum(["flexible", "moderate", "strict"]),
+        instant_book: z.boolean(),
+        min_nights: nights,
+        max_nights: nights,
+        lead_days: z.int().min(0).max(365),
+        check_in_time: time,
+        check_out_time: time,
+        amenities: list,
+        accessibility: list,
+        house_rules: z.array(z.string().trim().min(1).max(500)).max(50),
+      })
+      .refine(
+        (fields) => fields.min_nights <= fields.max_nights,
+        "Minimum nights must not exceed maximum",
+      ),
+  }),
+  z.object({ kind: z.literal("publish"), id, publish: z.boolean() }),
+  z.object({
+    kind: z.literal("pricing"),
+    id,
+    fields: z.object({
+      weekly_discount_bps: rate,
+      monthly_discount_bps: rate,
+      weekend_bps: rate,
+      base_occupancy: z.int().min(1).max(28),
+      extra_guest_fee_minor: money,
+      cleaning_fee_minor: money,
+      service_fee_bps: rate,
+      tax_bps: rate,
+      deposit_bps: rate.min(1),
+    }),
+  }),
+  z.object({
+    kind: z.literal("unit"),
+    id: id.optional(),
+    propertyId: id,
+    fields: z.object({
+      name: title,
+      max_guests: z.int().min(1).max(28),
+      bedrooms: z.int().min(0).max(30),
+      beds: z.int().min(1).max(50),
+      bathrooms: z.number().min(0.5).max(30).multipleOf(0.5),
+      bed_summary: z.string().trim().max(250),
+      base_price_minor: money.min(1),
+      is_active: z.boolean(),
+    }),
+  }),
+  z.object({
+    kind: z.literal("image"),
+    propertyId: id,
+    fields: z.object({
+      url: z.url({ protocol: /^https$/ }).max(2048),
+      alt: title,
+      sort_order: z.int().min(0).max(9999),
+    }),
+  }),
+  z.object({ kind: z.literal("photo"), id, sort: z.int().min(0).max(9999), cover: z.boolean() }),
+  z
+    .object({
+      kind: z.literal("block"),
+      unitId: id,
+      arrival: z.iso.date(),
+      departure: z.iso.date(),
+      note: title,
+    })
+    .refine((input) => input.arrival < input.departure, "End must follow start"),
+  z.object({ kind: z.literal("release"), id }),
+  z.object({ kind: z.literal("check_in"), id }),
+  z.object({
+    kind: z.literal("reservation"),
+    id,
+    phone: z.string().trim().max(40),
+    requests: z.string().trim().max(1000),
+    version: z.iso.datetime({ offset: true }),
+  }),
+  z.object({ kind: z.literal("promotion"), id, active: z.boolean() }),
+  z.object({ kind: z.literal("review"), id, status: z.enum(["published", "rejected"]) }),
+  z.object({
+    kind: z.literal("announcement"),
+    message: z.string().trim().min(1).max(240),
+    ends: z.iso.date(),
+  }),
+  z.object({ kind: z.literal("withdraw"), id }),
+  z.object({ kind: z.literal("settings"), minutes: z.int().min(5).max(60) }),
+]);
+export type Edit = z.infer<typeof editSchema>;
+export const permission: Record<Edit["kind"], Section> = {
+  property: "properties",
+  destination: "properties",
+  image: "properties",
+  photo: "properties",
+  publish: "properties",
+  pricing: "pricing",
+  unit: "units",
+  block: "calendar",
+  release: "calendar",
+  check_in: "bookings",
+  reservation: "bookings",
+  promotion: "promotions",
+  review: "reviews",
+  announcement: "settings",
+  withdraw: "settings",
+  settings: "settings",
+};

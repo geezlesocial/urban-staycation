@@ -1,0 +1,541 @@
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { formatMoney, formatDate, STATUS_LABELS, label } from "@/lib/format";
+import { getAdmin, changeAdmin } from "@/lib/admin.functions";
+import { decideBooking } from "@/lib/booking.functions";
+import { editSchema, eligibleActions, type Section, type StaffRole } from "@/lib/admin";
+import { card, Form, Field, type DeskData, type Save } from "./forms";
+import { number, text } from "./values";
+import { Inventory } from "./Inventory";
+import { Inbox } from "@/components/messages/Inbox";
+
+type Decision = Parameters<typeof decideBooking>[0]["data"];
+type Actions = { save: Save; decide: (command: Decision) => void };
+const actionLabels = {
+  confirmed: "Approve request",
+  declined: "Decline request",
+  cancelled: "Cancel reservation",
+  completed: "Check out",
+  check_in: "Check in",
+};
+
+function Reservations({
+  data,
+  save,
+  decide,
+}: { data: Extract<DeskData, { section: "bookings" | "notifications" }> } & Actions) {
+  const [filter, setFilter] = useState("");
+  const records = data.rows.filter((row) =>
+    [row.reference, row.guest_name, row.properties.name, row.status]
+      .join(" ")
+      .toLowerCase()
+      .includes(filter.toLowerCase()),
+  );
+  return (
+    <>
+      <Input
+        aria-label="Filter bookings on this page"
+        placeholder="Filter this page by guest, reference, stay or status"
+        value={filter}
+        onChange={(event) => setFilter(event.target.value)}
+      />
+      {!records.length && filter && <p>No matches on this page.</p>}
+      {records.map((row) => {
+        const checkedIn = row.booking_events.some((event) => event.to_status === "checked_in");
+        const actions = eligibleActions(
+          row.status,
+          checkedIn,
+          row.arrival,
+          row.departure,
+          row.today,
+        );
+        return (
+          <details key={row.id} className={card}>
+            <summary className="cursor-pointer font-bold">
+              {row.reference} · {row.guest_name} ·{" "}
+              <span className="text-primary">
+                {checkedIn && row.status === "confirmed"
+                  ? "Checked in"
+                  : label(STATUS_LABELS, row.status)}
+              </span>
+              <span className="mt-2 block font-normal">
+                {row.properties.name}
+                {row.properties.is_demo ? " (demo)" : ""} · {formatDate(row.arrival)} –{" "}
+                {formatDate(row.departure)} · {formatMoney(row.total_minor, row.currency)}
+              </span>
+            </summary>
+            <p>
+              {row.booking_units.map((unit) => unit.unit_name).join(", ")} · {row.adults} adults ·{" "}
+              {row.children} children · {row.infants} infants
+            </p>
+            <p>
+              {row.guest_email} · {row.guest_phone}
+              <br />
+              {row.special_requests}
+            </p>
+            <h3 className="font-bold">Booking history</h3>
+            {[...row.booking_events]
+              .sort((left, right) => left.created_at.localeCompare(right.created_at))
+              .map((event, index) => (
+                <p key={index}>
+                  {new Date(event.created_at).toLocaleString()} · {event.to_status} · {event.note}
+                </p>
+              ))}
+            <h3 className="font-bold">Payments</h3>
+            {row.payments.length === 0 ? (
+              <p>No payments recorded.</p>
+            ) : (
+              row.payments.map((payment, index) => (
+                <p key={index}>
+                  {payment.kind} · {payment.status} ·{" "}
+                  {formatMoney(payment.amount_minor, payment.currency)}
+                </p>
+              ))
+            )}
+            {actions.length > 0 && (
+              <form
+                className="space-y-3 border-t pt-4"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const button = (event.nativeEvent as SubmitEvent)
+                    .submitter as HTMLButtonElement | null;
+                  if (!button || !actions.includes(button.value)) return;
+                  if (
+                    !window.confirm(
+                      `${button.textContent} for ${row.reference}? No payment or refund will be issued.`,
+                    )
+                  )
+                    return;
+                  if (button.value === "check_in") save({ kind: "check_in", id: row.id });
+                  else
+                    decide({
+                      bookingId: row.id,
+                      next: button.value as Decision["next"],
+                      note: text(new FormData(event.currentTarget), "note"),
+                    });
+                }}
+              >
+                <Field
+                  name="note"
+                  label="Decision note visible to guest (except check-in)"
+                  optional
+                />
+                <div className="flex flex-wrap gap-2">
+                  {actions.map((action) => (
+                    <Button
+                      key={action}
+                      value={action}
+                      type="submit"
+                      variant={
+                        action === "cancelled" || action === "declined" ? "destructive" : "default"
+                      }
+                    >
+                      {actionLabels[action as keyof typeof actionLabels]}
+                    </Button>
+                  ))}
+                </div>
+              </form>
+            )}
+            {["confirmed", "pending_request"].includes(row.status) && (
+              <Form
+                action="Update guest details"
+                submit={(fields) =>
+                  save({
+                    kind: "reservation",
+                    id: row.id,
+                    version: row.updated_at,
+                    phone: text(fields, "phone"),
+                    requests: text(fields, "requests"),
+                  })
+                }
+              >
+                <Field name="phone" label="Guest phone" value={row.guest_phone} optional />
+                <Field
+                  name="requests"
+                  label="Special requests"
+                  type="textarea"
+                  value={row.special_requests}
+                  optional
+                />
+              </Form>
+            )}
+          </details>
+        );
+      })}
+    </>
+  );
+}
+
+function Content({ data, save, decide }: { data: DeskData } & Actions) {
+  switch (data.section) {
+    case "dashboard":
+      return (
+        <>
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {data.metrics.map((metric) => (
+              <div className={card} key={metric.label}>
+                <p className="font-semibold text-muted-foreground">{metric.label}</p>
+                <p className="text-4xl font-bold text-primary">{metric.value}</p>
+              </div>
+            ))}
+          </div>
+          <p className="text-sm">
+            Current database totals include demo inventory. Confirmed stays are not necessarily
+            paid.
+          </p>
+          <Link
+            className="font-bold text-primary underline"
+            to="/admin/$section"
+            params={{ section: "messages" }}
+          >
+            Open support inbox
+          </Link>
+        </>
+      );
+    case "properties":
+    case "pricing":
+    case "units":
+      return <Inventory catalog={data} save={save} />;
+    case "bookings":
+    case "notifications":
+      return (
+        <>
+          {data.section === "notifications" && <p>Requests awaiting a host decision</p>}
+          <Reservations data={data} save={save} decide={decide} />
+        </>
+      );
+    case "calendar":
+      return (
+        <>
+          <p>Dates use local time. The end date is available for the next arrival.</p>
+          {data.rows.map((unit) => (
+            <details key={unit.id} className={card}>
+              <summary className="cursor-pointer font-bold">
+                {unit.properties.name} · {unit.name} · {unit.allocations.length} reservations and
+                blocks
+              </summary>
+              {[...unit.allocations]
+                .sort((left, right) => left.stay.localeCompare(right.stay))
+                .map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex flex-wrap items-center justify-between gap-3 border-b py-2"
+                  >
+                    <span>
+                      {item.stay.slice(1, -1).replace(",", " → ")} · {item.kind} · {item.note}
+                    </span>
+                    {item.kind === "block" && (
+                      <Button
+                        variant="outline"
+                        onClick={() => save({ kind: "release", id: item.id })}
+                      >
+                        Release block
+                      </Button>
+                    )}
+                  </div>
+                ))}
+              <Form
+                action="Block dates"
+                submit={(fields) =>
+                  save({
+                    kind: "block",
+                    unitId: unit.id,
+                    arrival: text(fields, "start"),
+                    departure: text(fields, "end"),
+                    note: text(fields, "note"),
+                  })
+                }
+              >
+                <Field name="start" label="Start" type="date" />
+                <Field name="end" label="End" type="date" />
+                <Field name="note" label="Reason" />
+              </Form>
+            </details>
+          ))}
+        </>
+      );
+    case "customers":
+      return (
+        <>
+          {data.rows.map((row) => (
+            <div key={row.id} className={card}>
+              <strong>{row.display_name || "Unnamed profile"}</strong>
+              <p>
+                {row.phone || "No phone"} · Joined {new Date(row.created_at).toLocaleDateString()} ·
+                Marketing: {row.marketing_consent ? "opted in" : "not opted in"}
+              </p>
+              <p>{row.id}</p>
+            </div>
+          ))}
+        </>
+      );
+    case "payments":
+    case "refunds":
+      return (
+        <>
+          {data.section === "refunds" && (
+            <p>
+              Recorded refunds, exceptions and payments to check against cancellations. No money is
+              moved here.
+            </p>
+          )}
+          {data.rows.map((row) => (
+            <article key={row.id} className={card}>
+              <strong>
+                {row.bookings.reference} · {row.bookings.status}
+              </strong>
+              <p>
+                {row.provider} · {row.kind} · {formatMoney(row.amount_minor, row.currency)} ·{" "}
+                {row.status}
+              </p>
+              {row.payment_events.map((event, index) => (
+                <p key={index}>
+                  {new Date(event.received_at).toLocaleString()} · {event.event_type} ·{" "}
+                  {event.outcome}
+                </p>
+              ))}
+            </article>
+          ))}
+        </>
+      );
+    case "promotions":
+      return (
+        <>
+          {data.rows.map((row) => (
+            <div key={row.id} className={card}>
+              <strong>
+                {row.code} · {row.label}
+                {row.is_demo ? " (demo)" : ""}
+              </strong>
+              <p>
+                {row.redeemed_count} used · {row.max_redemptions ?? "Unlimited"} limit
+              </p>
+              <Button
+                variant="outline"
+                onClick={() => save({ kind: "promotion", id: row.id, active: !row.is_active })}
+              >
+                {row.is_active ? "Pause" : "Activate"}
+              </Button>
+            </div>
+          ))}
+        </>
+      );
+    case "reviews":
+      return (
+        <>
+          {data.rows.map((row) => (
+            <article className={card} key={row.id}>
+              <strong>
+                {row.properties.name} · {row.rating}/5 · {row.status}
+              </strong>
+              <p>
+                {row.author_name}: {row.body}
+              </p>
+              {row.booking_id && row.status === "pending" && (
+                <div className="flex gap-2">
+                  <Button onClick={() => save({ kind: "review", id: row.id, status: "published" })}>
+                    Publish
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => save({ kind: "review", id: row.id, status: "rejected" })}
+                  >
+                    Reject
+                  </Button>
+                </div>
+              )}
+            </article>
+          ))}
+        </>
+      );
+    case "staff":
+      return (
+        <>
+          {data.rows.map((row) => (
+            <div key={row.id} className={card}>
+              <strong>
+                {row.role} · {row.user_id}
+              </strong>
+              <p>
+                Scope: {row.property_id ?? "Global"} · Granted{" "}
+                {new Date(row.created_at).toLocaleString()}
+              </p>
+            </div>
+          ))}
+        </>
+      );
+    case "audit-logs":
+      return (
+        <>
+          <p>Booking activity · most recent first</p>
+          {data.rows.map((row) => (
+            <div key={row.id} className={card}>
+              <strong>
+                {row.bookings.reference} · {row.from_status ?? "Created"} → {row.to_status}
+              </strong>
+              <p>
+                {row.note} · {new Date(row.created_at).toLocaleString()}
+              </p>
+              <p>Actor: {row.actor_id ?? "Guest or system"}</p>
+            </div>
+          ))}
+        </>
+      );
+    case "settings":
+      return (
+        <>
+          <div className={card}>
+            <Form
+              submit={(fields) => save({ kind: "settings", minutes: number(fields, "minutes") })}
+            >
+              <Field
+                type="number"
+                name="minutes"
+                value={Number(data.minutes)}
+                label="Hold duration (5–60 minutes)"
+              />
+            </Form>
+          </div>
+          <div className={card}>
+            <h2 className="text-xl">Site announcements</h2>
+            <Form
+              action="Publish announcement"
+              submit={(fields) =>
+                save({
+                  kind: "announcement",
+                  message: text(fields, "message"),
+                  ends: text(fields, "ends"),
+                })
+              }
+            >
+              <Field name="message" label="Public message" />
+              <Field name="ends" type="date" label="Ends at midnight UTC" />
+            </Form>
+            {data.announcements.map((row) => (
+              <div className="flex flex-wrap items-center justify-between gap-2" key={row.id}>
+                {row.message}
+                <Button variant="outline" onClick={() => save({ kind: "withdraw", id: row.id })}>
+                  Withdraw
+                </Button>
+              </div>
+            ))}
+          </div>
+        </>
+      );
+    case "security":
+      return (
+        <div className={card}>
+          <strong>Verified global role: {data.role}</strong>
+          <p>Account: {data.userId}</p>
+          <p>Privileged server credential: {data.service ? "configured" : "missing"}</p>
+          <p>PayMongo configuration: {data.sandbox ? "configured" : "disabled"}</p>
+          <p>
+            Role grants require an independently verified administrator. Registration never grants
+            desk access.
+          </p>
+        </div>
+      );
+    case "reports": {
+      const totals = new Map<string, number>();
+      for (const row of data.rows)
+        if (!row.properties.is_demo)
+          totals.set(row.currency, (totals.get(row.currency) ?? 0) + row.total_minor);
+      return (
+        <>
+          <p>
+            Confirmed and completed booking value on this page (excluding demos). This is not
+            collected revenue.
+          </p>
+          {[...totals].map(([currency, total]) => (
+            <p className="text-2xl font-bold" key={currency}>
+              {formatMoney(total, currency)}
+            </p>
+          ))}
+          {data.rows.map((row) => (
+            <div key={row.id} className={card}>
+              {row.reference} · {row.properties.name} {row.properties.is_demo ? "(demo)" : ""} ·{" "}
+              {row.arrival} – {row.departure} · {formatMoney(row.total_minor, row.currency)}
+            </div>
+          ))}
+        </>
+      );
+    }
+    case "messages":
+      return <Inbox key={data.userId} userId={data.userId} staff />;
+  }
+}
+
+export function Panel({
+  section,
+  userId,
+  role,
+}: {
+  section: Section;
+  userId: string;
+  role: StaffRole;
+}) {
+  const [offset, setOffset] = useState(0);
+  const cache = useQueryClient();
+  const query = useQuery({
+    queryKey: ["desk", userId, role, section, offset],
+    queryFn: () => getAdmin({ data: { section, offset } }),
+    retry: false,
+    gcTime: 0,
+    refetchInterval: section === "notifications" ? 30000 : false,
+  });
+  const mutation = useMutation({
+    mutationFn: async (command: Parameters<Save>[0] | Decision) => {
+      if ("next" in command) return decideBooking({ data: command });
+      const result = editSchema.safeParse(command);
+      if (!result.success) {
+        const issue = result.error.issues[0];
+        throw new Error(`${issue?.path.join(" ")}: ${issue?.message}`);
+      }
+      return changeAdmin({ data: result.data });
+    },
+    onSuccess: () => toast.success("Changes saved"),
+    onError: (error) => toast.error(error.message || "Could not save changes"),
+    onSettled: () => cache.invalidateQueries(),
+  });
+  const data = query.data;
+  return (
+    <section className="space-y-5">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-3xl font-semibold capitalize">{section.replace("-", " ")}</h1>
+        <Button variant="outline" disabled={query.isFetching} onClick={() => void query.refetch()}>
+          Refresh
+        </Button>
+      </header>
+      {query.isPending ? (
+        <p role="status">Loading records…</p>
+      ) : query.isError ? (
+        <p role="alert">Unable to load this section. Check your access and refresh.</p>
+      ) : (
+        data && (
+          <fieldset className="min-w-0 space-y-4" disabled={mutation.isPending} key={offset}>
+            <Content data={data} save={mutation.mutate} decide={mutation.mutate} />
+            {"rows" in data && (
+              <>
+                {data.rows.length === 0 && <p className={card}>No matching records.</p>}
+                {(offset > 0 || data.rows.length === 50) && (
+                  <div className="flex gap-3">
+                    <Button disabled={!offset} onClick={() => setOffset(offset - 50)}>
+                      Previous
+                    </Button>
+                    <Button disabled={data.rows.length < 50} onClick={() => setOffset(offset + 50)}>
+                      Next
+                    </Button>
+                  </div>
+                )}
+              </>
+            )}
+          </fieldset>
+        )
+      )}
+    </section>
+  );
+}

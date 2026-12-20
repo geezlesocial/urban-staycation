@@ -39,7 +39,9 @@ function BookingPage() {
     enabled: !loading,
     retry: false,
     refetchInterval: (query) =>
-      query.state.data?.status === "awaiting_payment" || query.state.data?.status === "hold"
+      query.state.data?.status === "awaiting_payment" ||
+      query.state.data?.status === "hold" ||
+      query.state.data?.status === "pending_request"
         ? 15_000
         : false,
   });
@@ -95,6 +97,15 @@ function BookingPage() {
       <h1 className="mt-2 text-4xl font-semibold" data-testid="booking-status">
         {label(STATUS_LABELS, b.status)}
       </h1>
+      {user && !t && (
+        <Link
+          to="/account/messages"
+          search={{ reference }}
+          className="mt-4 inline-block font-semibold text-primary underline"
+        >
+          Message the host about this booking
+        </Link>
+      )}
 
       {b.status === "hold" && b.holdExpiresAt && (
         <div

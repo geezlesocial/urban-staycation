@@ -241,6 +241,11 @@ function StayPage() {
         </div>
         <div className="flex flex-wrap gap-2">
           <SaveButton propertyId={stay.id} />
+          <Button asChild variant="outline" className="rounded-full">
+            <Link to="/account/messages" search={{ property: stay.name }}>
+              Ask about this stay
+            </Link>
+          </Button>
           <Button variant="outline" className="rounded-full" onClick={() => void share()}>
             <Share2 aria-hidden="true" /> Share
           </Button>
