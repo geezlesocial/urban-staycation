@@ -12,76 +12,190 @@ export async function sha256Hex(value: string): Promise<string> {
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 function randomToken(): string {
-  const a = new Uint8Array(24); crypto.getRandomValues(a);
+  const a = new Uint8Array(24);
+  crypto.getRandomValues(a);
   return [...a].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export type HoldInput = QuoteRequest & { guestName: string; guestEmail: string; guestPhone?: string | undefined; specialRequests?: string | undefined };
-export type Snapshot = { quote: Quote; units: string[]; cancellationPolicy: string; checkInTime: string; checkOutTime: string; instantBook: boolean };
+export type HoldInput = QuoteRequest & {
+  guestName: string;
+  guestEmail: string;
+  guestPhone?: string | undefined;
+  specialRequests?: string | undefined;
+};
+export type Snapshot = {
+  quote: Quote;
+  units: string[];
+  cancellationPolicy: string;
+  checkInTime: string;
+  checkOutTime: string;
+  instantBook: boolean;
+};
 
 export async function createHold(input: HoldInput) {
   const built = await buildQuote(input);
   if (!built.ok) return { ok: false as const, code: built.code, message: built.message };
   const user = await optionalUser();
   const sb = await admin();
-  const { data: setting } = await sb.from("site_settings").select("value").eq("key", "hold_minutes").maybeSingle();
+  const { data: setting } = await sb
+    .from("site_settings")
+    .select("value")
+    .eq("key", "hold_minutes")
+    .maybeSingle();
   const holdMinutes = typeof setting?.value === "number" ? setting.value : 15;
   const token = randomToken();
   const p = built.property;
-  const snapshot: Snapshot = { quote: built.quote, units: built.unitNames, cancellationPolicy: p.cancellation_policy, checkInTime: p.check_in_time, checkOutTime: p.check_out_time, instantBook: p.instant_book };
+  const snapshot: Snapshot = {
+    quote: built.quote,
+    units: built.unitNames,
+    cancellationPolicy: p.cancellation_policy,
+    checkInTime: p.check_in_time,
+    checkOutTime: p.check_out_time,
+    instantBook: p.instant_book,
+  };
   const { data, error } = await sb.rpc("create_booking_hold", {
-    p_property: p.id, p_unit_ids: input.unitIds, p_arrival: input.arrival, p_departure: input.departure,
-    p_user: (user?.id ?? null) as string, p_name: input.guestName, p_email: input.guestEmail, p_phone: (input.guestPhone ?? null) as string,
-    p_adults: input.adults, p_children: input.children, p_infants: input.infants, p_requests: (input.specialRequests ?? null) as string,
-    p_currency: built.quote.currency, p_total: built.quote.totalMinor, p_deposit: built.quote.depositMinor,
-    p_quote: snapshot as unknown as Json, p_promo: (built.promoId ?? null) as string, p_token_hash: await sha256Hex(token), p_hold_minutes: holdMinutes,
+    p_property: p.id,
+    p_unit_ids: input.unitIds,
+    p_arrival: input.arrival,
+    p_departure: input.departure,
+    p_user: (user?.id ?? null) as string,
+    p_name: input.guestName,
+    p_email: input.guestEmail,
+    p_phone: (input.guestPhone ?? null) as string,
+    p_adults: input.adults,
+    p_children: input.children,
+    p_infants: input.infants,
+    p_requests: (input.specialRequests ?? null) as string,
+    p_currency: built.quote.currency,
+    p_total: built.quote.totalMinor,
+    p_deposit: built.quote.depositMinor,
+    p_quote: snapshot as unknown as Json,
+    p_promo: (built.promoId ?? null) as string,
+    p_token_hash: await sha256Hex(token),
+    p_hold_minutes: holdMinutes,
   });
   if (error) {
-    if (error.message.includes("UNAVAILABLE")) return { ok: false as const, code: "UNAVAILABLE", message: "Those dates were just taken. Please choose different dates or another unit." };
-    if (error.message.includes("PROMO_EXHAUSTED")) return { ok: false as const, code: "PROMO_EXHAUSTED", message: "That code has just been fully redeemed." };
+    if (error.message.includes("UNAVAILABLE"))
+      return {
+        ok: false as const,
+        code: "UNAVAILABLE",
+        message: "Those dates were just taken. Please choose different dates or another unit.",
+      };
+    if (error.message.includes("PROMO_EXHAUSTED"))
+      return {
+        ok: false as const,
+        code: "PROMO_EXHAUSTED",
+        message: "That code has just been fully redeemed.",
+      };
     console.error(error);
-    return { ok: false as const, code: "ERROR", message: "We could not hold those dates. Please try again." };
+    return {
+      ok: false as const,
+      code: "ERROR",
+      message: "We could not hold those dates. Please try again.",
+    };
   }
   const row = data?.[0];
-  if (!row) return { ok: false as const, code: "ERROR", message: "We could not hold those dates. Please try again." };
+  if (!row)
+    return {
+      ok: false as const,
+      code: "ERROR",
+      message: "We could not hold those dates. Please try again.",
+    };
   return { ok: true as const, reference: row.reference, token };
 }
 
 async function authorise(reference: string, token: string | undefined) {
   const sb = await admin();
-  const { data: b } = await sb.from("bookings").select("*").eq("reference", reference).maybeSingle();
+  const { data: b } = await sb
+    .from("bookings")
+    .select("*")
+    .eq("reference", reference)
+    .maybeSingle();
   if (!b) throw new Error("BOOKING_NOT_FOUND");
   const user = await optionalUser();
   let allowed = Boolean(token) && (await sha256Hex(token!)) === b.guest_token_hash;
   if (!allowed && user) {
     allowed = b.user_id === user.id;
-    if (!allowed) { const { data: staff } = await sb.rpc("is_staff", { _user_id: user.id }); allowed = staff === true; }
+    if (!allowed) {
+      const { data: staff } = await sb.rpc("is_staff", { _user_id: user.id });
+      allowed = staff === true;
+    }
   }
   if (!allowed) throw new Error("BOOKING_NOT_FOUND");
   return { sb, booking: b, user };
 }
 
 export async function viewBooking(reference: string, token: string | undefined) {
-  let { sb, booking: b } = await authorise(reference, token);
-  if ((b.status === "hold" || b.status === "awaiting_payment") && b.hold_expires_at && Date.parse(b.hold_expires_at) < Date.now()) {
+  const { sb, booking } = await authorise(reference, token);
+  let b = booking;
+  if (
+    (b.status === "hold" || b.status === "awaiting_payment") &&
+    b.hold_expires_at &&
+    Date.parse(b.hold_expires_at) < Date.now()
+  ) {
     await sb.rpc("release_expired_holds");
     const again = await sb.from("bookings").select("*").eq("id", b.id).single();
     if (again.data) b = again.data;
   }
   const [prop, events, payments] = await Promise.all([
-    sb.from("properties").select("name,slug,cover_image,neighbourhood,timezone,instant_book,destination:destinations(name)").eq("id", b.property_id).single(),
-    sb.from("booking_events").select("to_status,note,created_at").eq("booking_id", b.id).order("created_at"),
-    sb.from("payments").select("kind,status,amount_minor,currency,provider,created_at").eq("booking_id", b.id).order("created_at"),
+    sb
+      .from("properties")
+      .select(
+        "name,slug,cover_image,neighbourhood,timezone,instant_book,destination:destinations(name)",
+      )
+      .eq("id", b.property_id)
+      .single(),
+    sb
+      .from("booking_events")
+      .select("to_status,note,created_at")
+      .eq("booking_id", b.id)
+      .order("created_at"),
+    sb
+      .from("payments")
+      .select("kind,status,amount_minor,currency,provider,created_at")
+      .eq("booking_id", b.id)
+      .order("created_at"),
   ]);
   const online = paymongoConfigured() && b.currency === "PHP";
   const instant = prop.data?.instant_book ?? false;
   return {
-    reference: b.reference, status: b.status, arrival: b.arrival, departure: b.departure, adults: b.adults, children: b.children, infants: b.infants,
-    guestName: b.guest_name, guestEmail: b.guest_email, currency: b.currency, totalMinor: b.total_minor, depositMinor: b.deposit_minor,
-    snapshot: b.quote as unknown as Snapshot, specialRequests: b.special_requests, holdExpiresAt: b.hold_expires_at, serverNow: new Date().toISOString(),
-    property: { name: prop.data?.name ?? "", slug: prop.data?.slug ?? "", coverImage: prop.data?.cover_image ?? null, neighbourhood: prop.data?.neighbourhood ?? null, destination: prop.data?.destination.name ?? "", timezone: prop.data?.timezone ?? "UTC" },
-    events: (events.data ?? []).map((e) => ({ status: e.to_status, note: e.note, at: e.created_at })),
-    payments: (payments.data ?? []).map((p) => ({ kind: p.kind, status: p.status, amountMinor: p.amount_minor, currency: p.currency, provider: p.provider, at: p.created_at })),
+    reference: b.reference,
+    status: b.status,
+    arrival: b.arrival,
+    departure: b.departure,
+    adults: b.adults,
+    children: b.children,
+    infants: b.infants,
+    guestName: b.guest_name,
+    guestEmail: b.guest_email,
+    currency: b.currency,
+    totalMinor: b.total_minor,
+    depositMinor: b.deposit_minor,
+    snapshot: b.quote as unknown as Snapshot,
+    specialRequests: b.special_requests,
+    holdExpiresAt: b.hold_expires_at,
+    serverNow: new Date().toISOString(),
+    property: {
+      name: prop.data?.name ?? "",
+      slug: prop.data?.slug ?? "",
+      coverImage: prop.data?.cover_image ?? null,
+      neighbourhood: prop.data?.neighbourhood ?? null,
+      destination: prop.data?.destination.name ?? "",
+      timezone: prop.data?.timezone ?? "UTC",
+    },
+    events: (events.data ?? []).map((e) => ({
+      status: e.to_status,
+      note: e.note,
+      at: e.created_at,
+    })),
+    payments: (payments.data ?? []).map((p) => ({
+      kind: p.kind,
+      status: p.status,
+      amountMinor: p.amount_minor,
+      currency: p.currency,
+      provider: p.provider,
+      at: p.created_at,
+    })),
     /** How this hold can be completed: pay online (when a provider is configured) or send a request to the host. */
     nextStep: (instant && online ? "pay" : "request") as "pay" | "request",
     onlinePaymentAvailable: online,
@@ -90,31 +204,54 @@ export async function viewBooking(reference: string, token: string | undefined) 
 
 export async function confirmHold(reference: string, token: string | undefined) {
   const { sb, booking: b } = await authorise(reference, token);
-  if (b.status !== "hold") return { ok: false as const, message: "This booking is no longer on hold." };
-  const { data: prop } = await sb.from("properties").select("name,instant_book").eq("id", b.property_id).single();
+  if (b.status !== "hold")
+    return { ok: false as const, message: "This booking is no longer on hold." };
+  const { data: prop } = await sb
+    .from("properties")
+    .select("name,instant_book")
+    .eq("id", b.property_id)
+    .single();
   const payOnline = paymongoConfigured() && b.currency === "PHP" && prop?.instant_book === true;
   try {
     if (!payOnline) {
-      const { error } = await sb.rpc("finalize_booking_hold", { p_reference: reference, p_next: "pending_request" });
+      const { error } = await sb.rpc("finalize_booking_hold", {
+        p_reference: reference,
+        p_next: "pending_request",
+      });
       if (error) throw new Error(error.message);
       return { ok: true as const, redirectUrl: null };
     }
     const origin = new URL(getRequest().url).origin;
     const back = `${origin}/booking/${reference}${token ? `?t=${token}` : ""}`;
     const session = await createPaymongoCheckout({
-      amountMinor: b.deposit_minor, currency: b.currency, reference, description: `${prop?.name ?? "Stay"} ${b.arrival} to ${b.departure}`, successUrl: back, cancelUrl: back,
+      amountMinor: b.deposit_minor,
+      currency: b.currency,
+      reference,
+      description: `${prop?.name ?? "Stay"} ${b.arrival} to ${b.departure}`,
+      successUrl: back,
+      cancelUrl: back,
     });
     const { error: payErr } = await sb.from("payments").insert({
-      booking_id: b.id, provider: "paymongo", provider_ref: session.id, kind: b.deposit_minor < b.total_minor ? "deposit" : "full",
-      amount_minor: b.deposit_minor, currency: b.currency, idempotency_key: `${b.id}:initial:${session.id}`,
+      booking_id: b.id,
+      provider: "paymongo",
+      provider_ref: session.id,
+      kind: b.deposit_minor < b.total_minor ? "deposit" : "full",
+      amount_minor: b.deposit_minor,
+      currency: b.currency,
+      idempotency_key: `${b.id}:initial:${session.id}`,
     });
     if (payErr) throw new Error(payErr.message);
-    const { error } = await sb.rpc("finalize_booking_hold", { p_reference: reference, p_next: "awaiting_payment", p_extend_minutes: 30 });
+    const { error } = await sb.rpc("finalize_booking_hold", {
+      p_reference: reference,
+      p_next: "awaiting_payment",
+      p_extend_minutes: 30,
+    });
     if (error) throw new Error(error.message);
     return { ok: true as const, redirectUrl: session.url };
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
-    if (msg.includes("HOLD_EXPIRED")) return { ok: false as const, message: "Your hold has expired. Please start again." };
+    if (msg.includes("HOLD_EXPIRED"))
+      return { ok: false as const, message: "Your hold has expired. Please start again." };
     console.error(e);
     return { ok: false as const, message: "We could not complete that step. Please try again." };
   }
@@ -122,9 +259,16 @@ export async function confirmHold(reference: string, token: string | undefined) 
 
 export async function cancelByGuest(reference: string, token: string | undefined) {
   const { sb, user } = await authorise(reference, token);
-  const { error } = await sb.rpc("guest_cancel_booking", { p_reference: reference, p_actor: (user?.id ?? null) as string });
+  const { error } = await sb.rpc("guest_cancel_booking", {
+    p_reference: reference,
+    p_actor: (user?.id ?? null) as string,
+  });
   if (error) {
-    if (error.message.includes("NEEDS_STAFF")) return { ok: false as const, message: "Confirmed bookings are cancelled by our team. Please message us." };
+    if (error.message.includes("NEEDS_STAFF"))
+      return {
+        ok: false as const,
+        message: "Confirmed bookings are cancelled by our team. Please message us.",
+      };
     console.error(error);
     return { ok: false as const, message: "We could not cancel this booking." };
   }

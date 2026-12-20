@@ -1,28 +1,84 @@
 // Pure quote engine. All money is integer minor units. Nights are property-local dates in [arrival, departure).
 export type PricingProperty = {
-  currency: string; baseOccupancy: number; extraGuestFeeMinor: number; cleaningFeeMinor: number;
-  serviceFeeBps: number; taxBps: number; depositBps: number; weekendBps: number;
-  weeklyDiscountBps: number; monthlyDiscountBps: number; minNights: number; maxNights: number; leadDays: number;
+  currency: string;
+  baseOccupancy: number;
+  extraGuestFeeMinor: number;
+  cleaningFeeMinor: number;
+  serviceFeeBps: number;
+  taxBps: number;
+  depositBps: number;
+  weekendBps: number;
+  weeklyDiscountBps: number;
+  monthlyDiscountBps: number;
+  minNights: number;
+  maxNights: number;
+  leadDays: number;
 };
 export type PricingUnit = { id: string; name: string; basePriceMinor: number; maxGuests: number };
-export type RateRule = { label: string; kind: "season" | "event"; startsOn: string; endsOn: string; adjustBps: number };
-export type PricingAddon = { id: string; name: string; priceMinor: number; chargePer: "stay" | "night" | "guest" };
-export type PricingPromo = { id: string; code: string; label: string; kind: "percent" | "fixed"; value: number; minNights: number };
+export type RateRule = {
+  label: string;
+  kind: "season" | "event";
+  startsOn: string;
+  endsOn: string;
+  adjustBps: number;
+};
+export type PricingAddon = {
+  id: string;
+  name: string;
+  priceMinor: number;
+  chargePer: "stay" | "night" | "guest";
+};
+export type PricingPromo = {
+  id: string;
+  code: string;
+  label: string;
+  kind: "percent" | "fixed";
+  value: number;
+  minNights: number;
+};
 export type QuoteInput = {
-  property: PricingProperty; units: PricingUnit[]; rules: RateRule[]; addons: PricingAddon[]; promo: PricingPromo | null;
-  arrival: string; departure: string; adults: number; children: number; infants: number;
+  property: PricingProperty;
+  units: PricingUnit[];
+  rules: RateRule[];
+  addons: PricingAddon[];
+  promo: PricingPromo | null;
+  arrival: string;
+  departure: string;
+  adults: number;
+  children: number;
+  infants: number;
   /** Today's date at the property (YYYY-MM-DD). */
   today: string;
 };
 export type QuoteLine = { key: string; label: string; amountMinor: number };
 export type Quote = {
-  currency: string; nights: number; guests: number; lines: QuoteLine[];
-  accommodationMinor: number; discountMinor: number; taxMinor: number; totalMinor: number;
-  depositMinor: number; balanceMinor: number; promoCode: string | null;
+  currency: string;
+  nights: number;
+  guests: number;
+  lines: QuoteLine[];
+  accommodationMinor: number;
+  discountMinor: number;
+  taxMinor: number;
+  totalMinor: number;
+  depositMinor: number;
+  balanceMinor: number;
+  promoCode: string | null;
 };
-export type QuoteErrorCode = "INVALID_DATES" | "MIN_NIGHTS" | "MAX_NIGHTS" | "LEAD_TIME" | "CAPACITY" | "NO_UNITS" | "PROMO_MIN_NIGHTS";
+export type QuoteErrorCode =
+  | "INVALID_DATES"
+  | "MIN_NIGHTS"
+  | "MAX_NIGHTS"
+  | "LEAD_TIME"
+  | "CAPACITY"
+  | "NO_UNITS"
+  | "PROMO_MIN_NIGHTS";
 export class QuoteError extends Error {
-  constructor(public code: QuoteErrorCode, message: string) { super(message); }
+  constructor(
+    public code: QuoteErrorCode,
+    message: string,
+  ) {
+    super(message);
+  }
 }
 
 const DAY = 86_400_000;
@@ -34,14 +90,24 @@ export function nightsBetween(arrival: string, departure: string): number {
 }
 export function stayNights(arrival: string, departure: string): string[] {
   const out: string[] = [];
-  for (let t = ms(arrival); t < ms(departure); t += DAY) out.push(new Date(t).toISOString().slice(0, 10));
+  for (let t = ms(arrival); t < ms(departure); t += DAY)
+    out.push(new Date(t).toISOString().slice(0, 10));
   return out;
 }
 /** Adjustment for one night: an event rule replaces season rules; weekend (Fri/Sat night) stacks on top. */
-export function nightlyRate(base: number, date: string, weekendBps: number, rules: RateRule[]): number {
+export function nightlyRate(
+  base: number,
+  date: string,
+  weekendBps: number,
+  rules: RateRule[],
+): number {
   const active = rules.filter((r) => r.startsOn <= date && date <= r.endsOn);
-  const event = active.filter((r) => r.kind === "event").sort((a, b) => b.adjustBps - a.adjustBps)[0];
-  const seasonal = event ? event.adjustBps : active.filter((r) => r.kind === "season").reduce((s, r) => s + r.adjustBps, 0);
+  const event = active
+    .filter((r) => r.kind === "event")
+    .sort((a, b) => b.adjustBps - a.adjustBps)[0];
+  const seasonal = event
+    ? event.adjustBps
+    : active.filter((r) => r.kind === "season").reduce((s, r) => s + r.adjustBps, 0);
   const dow = new Date(ms(date)).getUTCDay();
   const weekend = dow === 5 || dow === 6 ? weekendBps : 0;
   return Math.max(0, base + bps(base, seasonal) + bps(base, weekend));
@@ -50,38 +116,69 @@ export function nightlyRate(base: number, date: string, weekendBps: number, rule
 export function computeQuote(input: QuoteInput): Quote {
   const { property: p, units, rules, addons, promo, arrival, departure } = input;
   const nights = nightsBetween(arrival, departure);
-  if (!Number.isFinite(nights) || nights < 1) throw new QuoteError("INVALID_DATES", "Choose a check-out date after check-in.");
-  if (nights < p.minNights) throw new QuoteError("MIN_NIGHTS", `This stay needs at least ${p.minNights} nights.`);
-  if (nights > p.maxNights) throw new QuoteError("MAX_NIGHTS", `This stay allows at most ${p.maxNights} nights.`);
+  if (!Number.isFinite(nights) || nights < 1)
+    throw new QuoteError("INVALID_DATES", "Choose a check-out date after check-in.");
+  if (nights < p.minNights)
+    throw new QuoteError("MIN_NIGHTS", `This stay needs at least ${p.minNights} nights.`);
+  if (nights > p.maxNights)
+    throw new QuoteError("MAX_NIGHTS", `This stay allows at most ${p.maxNights} nights.`);
   if (nightsBetween(input.today, arrival) < p.leadDays) {
-    throw new QuoteError("LEAD_TIME", p.leadDays > 0 ? `Book at least ${p.leadDays} day${p.leadDays === 1 ? "" : "s"} ahead.` : "Check-in cannot be in the past.");
+    throw new QuoteError(
+      "LEAD_TIME",
+      p.leadDays > 0
+        ? `Book at least ${p.leadDays} day${p.leadDays === 1 ? "" : "s"} ahead.`
+        : "Check-in cannot be in the past.",
+    );
   }
   if (units.length === 0) throw new QuoteError("NO_UNITS", "Select at least one unit.");
   const guests = input.adults + input.children;
   const capacity = units.reduce((s, u) => s + u.maxGuests, 0);
-  if (input.adults < 1 || guests > capacity) throw new QuoteError("CAPACITY", `The selected units sleep up to ${capacity} guests.`);
+  if (input.adults < 1 || guests > capacity)
+    throw new QuoteError("CAPACITY", `The selected units sleep up to ${capacity} guests.`);
 
   const dates = stayNights(arrival, departure);
   const lines: QuoteLine[] = [];
   let accommodation = 0;
   for (const u of units) {
-    const amount = dates.reduce((s, d) => s + nightlyRate(u.basePriceMinor, d, p.weekendBps, rules), 0);
+    const amount = dates.reduce(
+      (s, d) => s + nightlyRate(u.basePriceMinor, d, p.weekendBps, rules),
+      0,
+    );
     accommodation += amount;
-    lines.push({ key: `unit:${u.id}`, label: `${u.name} × ${nights} night${nights === 1 ? "" : "s"}`, amountMinor: amount });
+    lines.push({
+      key: `unit:${u.id}`,
+      label: `${u.name} × ${nights} night${nights === 1 ? "" : "s"}`,
+      amountMinor: amount,
+    });
   }
   const extraGuests = Math.max(0, guests - p.baseOccupancy * units.length);
   const extra = extraGuests * p.extraGuestFeeMinor * nights;
-  if (extra > 0) lines.push({ key: "extra_guests", label: `Extra guests (${extraGuests})`, amountMinor: extra });
+  if (extra > 0)
+    lines.push({ key: "extra_guests", label: `Extra guests (${extraGuests})`, amountMinor: extra });
 
   let discount = 0;
-  const lengthRate = nights >= 28 && p.monthlyDiscountBps > 0 ? p.monthlyDiscountBps : nights >= 7 ? p.weeklyDiscountBps : 0;
+  const lengthRate =
+    nights >= 28 && p.monthlyDiscountBps > 0
+      ? p.monthlyDiscountBps
+      : nights >= 7
+        ? p.weeklyDiscountBps
+        : 0;
   if (lengthRate > 0) {
     const d = bps(accommodation, lengthRate);
     discount += d;
-    lines.push({ key: "length_discount", label: nights >= 28 && p.monthlyDiscountBps > 0 ? "Monthly stay discount" : "Weekly stay discount", amountMinor: -d });
+    lines.push({
+      key: "length_discount",
+      label:
+        nights >= 28 && p.monthlyDiscountBps > 0 ? "Monthly stay discount" : "Weekly stay discount",
+      amountMinor: -d,
+    });
   }
   if (promo) {
-    if (nights < promo.minNights) throw new QuoteError("PROMO_MIN_NIGHTS", `${promo.code} needs at least ${promo.minNights} nights.`);
+    if (nights < promo.minNights)
+      throw new QuoteError(
+        "PROMO_MIN_NIGHTS",
+        `${promo.code} needs at least ${promo.minNights} nights.`,
+      );
     const base = accommodation - discount;
     const d = Math.min(base, promo.kind === "percent" ? bps(base, promo.value) : promo.value);
     discount += d;
@@ -89,7 +186,12 @@ export function computeQuote(input: QuoteInput): Quote {
   }
   let addonTotal = 0;
   for (const a of addons) {
-    const amount = a.chargePer === "night" ? a.priceMinor * nights : a.chargePer === "guest" ? a.priceMinor * guests : a.priceMinor;
+    const amount =
+      a.chargePer === "night"
+        ? a.priceMinor * nights
+        : a.chargePer === "guest"
+          ? a.priceMinor * guests
+          : a.priceMinor;
     addonTotal += amount;
     lines.push({ key: `addon:${a.id}`, label: a.name, amountMinor: amount });
   }
@@ -103,7 +205,16 @@ export function computeQuote(input: QuoteInput): Quote {
   const total = net + cleaning + service + tax;
   const deposit = Math.min(total, bps(total, p.depositBps));
   return {
-    currency: p.currency, nights, guests, lines, accommodationMinor: accommodation, discountMinor: discount, taxMinor: tax,
-    totalMinor: total, depositMinor: deposit, balanceMinor: total - deposit, promoCode: promo?.code ?? null,
+    currency: p.currency,
+    nights,
+    guests,
+    lines,
+    accommodationMinor: accommodation,
+    discountMinor: discount,
+    taxMinor: tax,
+    totalMinor: total,
+    depositMinor: deposit,
+    balanceMinor: total - deposit,
+    promoCode: promo?.code ?? null,
   };
 }

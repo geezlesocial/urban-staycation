@@ -10,11 +10,18 @@ const TABS = [
 
 export function MobileTabs() {
   return (
-    <nav aria-label="Primary" className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/97 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden">
+    <nav
+      aria-label="Primary"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/97 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
+    >
       <ul className="grid grid-cols-4">
         {TABS.map(({ to, label, icon: Icon }) => (
           <li key={to}>
-            <Link to={to} className="flex min-h-14 flex-col items-center justify-center gap-1 text-[0.68rem] font-semibold text-muted-foreground" activeProps={{ className: "text-primary", "aria-current": "page" }}>
+            <Link
+              to={to}
+              className="flex min-h-14 flex-col items-center justify-center gap-1 text-[0.68rem] font-semibold text-muted-foreground"
+              activeProps={{ className: "text-primary", "aria-current": "page" }}
+            >
               <Icon className="h-5 w-5" aria-hidden="true" />
               {label}
             </Link>

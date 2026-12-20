@@ -1,6 +1,6 @@
 // @lovable.dev/vite-tanstack-config already includes the following — do NOT add them manually
 // or the app will break with duplicate plugins:
-//   - TanStack devtools (dev-only, first), tanstackStart, viteReact, tailwindcss, tsConfigPaths,
+//   - TanStack devtools (dev-only, first), tanstackStart, viteReact, tailwindcss,
 //     nitro (build-only using cloudflare as a default target), VITE_* env injection, @ path alias,
 //     React/TanStack dedupe, error logger plugins, and sandbox detection (port/host/strictPort).
 // Never set ssr.external or resolve.external: the Worker has no runtime module resolution, so
@@ -8,11 +8,40 @@
 // hosting already compresses at the edge.
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
+import type { ConfigEnv } from "vite";
 
-export default defineConfig({
+const projectConfig = defineConfig({
+  ...(process.platform === "win32" ? { nitro: { output: { dir: ".output-windows" } } } : {}),
+  vite: {
+    resolve: { tsconfigPaths: true },
+    server: { watch: { ignored: ["**/.output/**", "**/.output-windows/**"] } },
+  },
+  plugins: [
+    {
+      name: "nitro-rolldown-output",
+      enforce: "post",
+      configEnvironment(name, config) {
+        if (name !== "nitro") return;
+        const output = config.build?.rolldownOptions?.output ?? config.build?.rollupOptions?.output;
+        for (const options of Array.isArray(output) ? output : [output]) {
+          if (options?.inlineDynamicImports === false && options.codeSplitting !== undefined) {
+            delete options.inlineDynamicImports;
+          }
+        }
+      },
+    },
+  ],
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
     // nitro/vite builds from this
     server: { entry: "server" },
   },
 });
+
+export default async function config(env: ConfigEnv) {
+  const resolved = await projectConfig(env);
+  resolved.plugins = (resolved.plugins ?? []).filter(
+    (plugin) => !(plugin && "name" in plugin && plugin.name === "vite-tsconfig-paths"),
+  );
+  return resolved;
+}

@@ -4,8 +4,18 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 
-type AuthValue = { user: User | null; loading: boolean; isStaff: boolean; signOut: () => Promise<void> };
-const AuthContext = createContext<AuthValue>({ user: null, loading: true, isStaff: false, signOut: async () => {} });
+type AuthValue = {
+  user: User | null;
+  loading: boolean;
+  isStaff: boolean;
+  signOut: () => Promise<void>;
+};
+const AuthContext = createContext<AuthValue>({
+  user: null,
+  loading: true,
+  isStaff: false,
+  signOut: async () => {},
+});
 const STAFF_ROLES = ["owner", "admin", "staff", "support"];
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -17,7 +27,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isStaff, setIsStaff] = useState(false);
 
   useEffect(() => {
-    void supabase.auth.getSession().then(({ data }) => { setUser(data.session?.user ?? null); setLoading(false); });
+    void supabase.auth.getSession().then(({ data }) => {
+      setUser(data.session?.user ?? null);
+      setLoading(false);
+    });
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       setUser(session?.user ?? null);
       if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
@@ -29,12 +42,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const userId = user?.id;
   useEffect(() => {
-    if (!userId) { setIsStaff(false); return; }
+    if (!userId) {
+      setIsStaff(false);
+      return;
+    }
     let live = true;
-    void supabase.from("user_roles").select("role").eq("user_id", userId).then(({ data }) => {
-      if (live) setIsStaff((data ?? []).some((r) => STAFF_ROLES.includes(r.role)));
-    });
-    return () => { live = false; };
+    void supabase
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", userId)
+      .then(({ data }) => {
+        if (live) setIsStaff((data ?? []).some((r) => STAFF_ROLES.includes(r.role)));
+      });
+    return () => {
+      live = false;
+    };
   }, [userId]);
 
   const signOut = useCallback(async () => {
@@ -44,6 +66,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await navigate({ to: "/auth", replace: true });
   }, [queryClient, navigate]);
 
-  return <AuthContext.Provider value={{ user, loading, isStaff, signOut }}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={{ user, loading, isStaff, signOut }}>
+      {children}
+    </AuthContext.Provider>
+  );
 }
 export const useAuth = () => useContext(AuthContext);
