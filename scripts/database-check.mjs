@@ -454,7 +454,7 @@ try {
   });
   try {
     assert((await manifest(restored)) === original, "Restore differs from source manifest");
-    assert.deepEqual(await checkPrivileges(restored), findings);
+    assert.deepEqual(await checkPrivileges(restored), []);
     assert.equal(
       (await restored`select id from auth.users join profiles using (id) where id=${guest}`).length,
       1,
