@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
+import { SignInSecurity } from "@/components/SignInSecurity";
 
 export const Route = createFileRoute("/_authenticated/account/profile")({
   head: () => ({
@@ -52,6 +53,7 @@ function Profile() {
       <p className="eyebrow">Your account</p>
       <h1 className="mt-2 text-4xl font-semibold">Profile</h1>
       <p className="mt-2 text-sm text-muted-foreground">Signed in as {user?.email}</p>
+      {user?.email_confirmed_at && <SignInSecurity key={userId} userId={userId} />}
       {q.isError && (
         <p role="alert" className="mt-6 text-destructive">
           Your profile could not be loaded.

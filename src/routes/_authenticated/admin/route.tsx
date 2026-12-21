@@ -6,7 +6,7 @@ import { useAuth } from "@/hooks/use-auth";
 export const Route = createFileRoute("/_authenticated/admin")({
   beforeLoad: async () => {
     const role = await getStaff();
-    if (!role) throw redirect({ to: "/account/bookings", replace: true });
+    if (!role) throw redirect({ to: "/account/profile", replace: true });
     return { role };
   },
   head: () => ({

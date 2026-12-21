@@ -28,6 +28,15 @@ function caller(role: string, verified = true) {
   } as unknown as Caller;
 }
 describe("Staff authorisation", () => {
+  it("rejects single-factor staff when MFA enforcement is enabled", async () => {
+    vi.stubEnv("STAFF_REQUIRE_MFA", "true");
+    try {
+      expect(await staffRole(caller("admin"))).toBeNull();
+      expect(await staffRole({ ...caller("admin"), claims: { aal: "aal2" } })).toBe("admin");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
   it("marks occupied nights without blocking adjacent checkouts", () => {
     const nights = occupiedNights("[2030-01-03,2030-01-05)");
     expect(intersects(nights, "2030-01-01", "2030-01-03")).toBe(false);

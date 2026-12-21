@@ -396,11 +396,15 @@ export async function loadAdmin(caller: Caller, section: Section, offset: number
     }
     case "bookings":
     case "notifications": {
-      let query = db
-        .from("bookings")
-        .select(
-          "id,reference,status,arrival,departure,guest_name,guest_email,guest_phone,special_requests,adults,children,infants,total_minor,currency,updated_at,properties(name,timezone,is_demo),booking_units(unit_name),booking_events(to_status,note,created_at),payments(kind,status,amount_minor,currency)",
-        )
+      const fields =
+        "id,reference,status,arrival,departure,guest_name,guest_email,guest_phone,special_requests,adults,children,infants,updated_at,properties(name,timezone,is_demo),booking_units(unit_name),booking_events(to_status,note,created_at)";
+      let query = (
+        role === "staff"
+          ? db.from("bookings").select(fields)
+          : db
+              .from("bookings")
+              .select(`${fields},total_minor,currency,payments(kind,status,amount_minor,currency)`)
+      )
         .order("created_at", { ascending: false })
         .order("id");
       if (section === "notifications") {
@@ -429,6 +433,10 @@ export async function loadAdmin(caller: Caller, section: Section, offset: number
         section,
         rows: checked(await query.range(offset, end)).map((row) => ({
           ...row,
+          finance:
+            "payments" in row
+              ? { payments: row.payments, total: row.total_minor, currency: row.currency }
+              : null,
           today: localToday(row.properties.timezone),
         })),
       } as const;
@@ -560,14 +568,24 @@ export async function loadAdmin(caller: Caller, section: Section, offset: number
             .order("starts_at", { ascending: false }),
         ),
       } as const;
-    case "security":
+    case "security": {
+      const owners = await db
+        .from("user_roles")
+        .select("id", { head: true, count: "exact" })
+        .is("property_id", null)
+        .eq("role", "owner");
+      if (owners.error || owners.count === null) throw new Error("Could not verify owner count.");
       return {
         section,
+        owners: owners.count,
+        assurance: caller.claims?.aal === "aal2" ? "MFA verified" : "Single factor",
+        requireMfa: process.env["STAFF_REQUIRE_MFA"] === "true",
         role,
         userId: caller.userId,
         sandbox: paymongoConfigured(),
         service: Boolean(process.env["SUPABASE_SERVICE_ROLE_KEY"]),
       } as const;
+    }
     case "reports":
       return {
         section,

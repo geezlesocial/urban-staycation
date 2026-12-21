@@ -67,7 +67,8 @@ function Reservations({
               <span className="mt-2 block font-normal">
                 {row.properties.name}
                 {row.properties.is_demo ? " (demo)" : ""} · {formatDate(row.arrival)} –{" "}
-                {formatDate(row.departure)} · {formatMoney(row.total_minor, row.currency)}
+                {formatDate(row.departure)}{" "}
+                {row.finance && " · " + formatMoney(row.finance.total, row.finance.currency)}
               </span>
             </summary>
             <p>
@@ -87,16 +88,20 @@ function Reservations({
                   {new Date(event.created_at).toLocaleString()} · {event.to_status} · {event.note}
                 </p>
               ))}
-            <h3 className="font-bold">Payments</h3>
-            {row.payments.length === 0 ? (
-              <p>No payments recorded.</p>
-            ) : (
-              row.payments.map((payment, index) => (
-                <p key={index}>
-                  {payment.kind} · {payment.status} ·{" "}
-                  {formatMoney(payment.amount_minor, payment.currency)}
-                </p>
-              ))
+            {row.finance && (
+              <>
+                <h3 className="font-bold">Payments</h3>
+                {row.finance.payments.length === 0 ? (
+                  <p>No payments recorded.</p>
+                ) : (
+                  row.finance.payments.map((payment, index) => (
+                    <p key={index}>
+                      {payment.kind} · {payment.status} ·{" "}
+                      {formatMoney(payment.amount_minor, payment.currency)}
+                    </p>
+                  ))
+                )}
+              </>
             )}
             {actions.length > 0 && (
               <form
@@ -500,6 +505,15 @@ function Content({ data, save, decide }: { data: DeskData } & Actions) {
         <div className={card}>
           <strong>Verified global role: {data.role}</strong>
           <p>Account: {data.userId}</p>
+          <p>
+            Global owner grants: {data.owners}. {data.assurance}.
+          </p>
+          <p>
+            MFA policy: {data.requireMfa ? "Required for all staff" : "Required for enrolled staff"}
+          </p>
+          <Link className="underline" to="/account/profile">
+            Manage sign-in security
+          </Link>
           <p>Privileged server credential: {data.service ? "configured" : "missing"}</p>
           <p>PayMongo configuration: {data.sandbox ? "configured" : "disabled"}</p>
           <p>

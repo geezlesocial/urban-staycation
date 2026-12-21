@@ -2,13 +2,20 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { canOpen, globalRole, type Section } from "./admin";
 
-export type Caller = { supabase: SupabaseClient<Database>; userId: string };
-export async function staffRole({ supabase, userId }: Caller) {
+export type Caller = {
+  supabase: SupabaseClient<Database>;
+  userId: string;
+  claims?: { aal?: string };
+};
+export async function staffRole({ supabase, userId, claims }: Caller) {
   const {
     data: { user },
     error,
   } = await supabase.auth.getUser();
   if (error || user?.id !== userId || !user.email_confirmed_at || user.is_anonymous) return null;
+  const enrolled = user.factors?.some((factor) => factor.status === "verified");
+  if ((enrolled || process.env["STAFF_REQUIRE_MFA"] === "true") && claims?.aal !== "aal2")
+    return null;
   const [access, grants] = await Promise.all([
     supabase.rpc("is_staff", { _user_id: userId }),
     supabase

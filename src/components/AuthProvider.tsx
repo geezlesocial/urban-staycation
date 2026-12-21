@@ -1,23 +1,10 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 
-type AuthValue = {
-  user: User | null;
-  chatUser: User | null;
-  loading: boolean;
-  isStaff: boolean;
-  signOut: () => Promise<void>;
-};
-const AuthContext = createContext<AuthValue>({
-  user: null,
-  chatUser: null,
-  loading: true,
-  isStaff: false,
-  signOut: async () => {},
-});
+import { AuthContext } from "@/hooks/use-auth";
 const STAFF_ROLES = ["owner", "admin", "staff", "support"];
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -35,7 +22,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       setUser(session?.user ?? null);
-      if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
+      if (event === "SIGNED_OUT") queryClient.clear();
+      if (
+        event !== "SIGNED_IN" &&
+        event !== "SIGNED_OUT" &&
+        event !== "USER_UPDATED" &&
+        event !== "MFA_CHALLENGE_VERIFIED"
+      )
+        return;
       void router.invalidate();
       if (event !== "SIGNED_OUT") void queryClient.invalidateQueries();
     });
@@ -44,10 +38,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const userId = user?.id;
   useEffect(() => {
-    if (!userId) {
-      setIsStaff(false);
-      return;
-    }
+    setIsStaff(false);
+    if (!userId || !user?.email_confirmed_at || user.is_anonymous) return;
     let live = true;
     void supabase
       .from("user_roles")
@@ -60,7 +52,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       live = false;
     };
-  }, [userId]);
+  }, [userId, user?.email_confirmed_at, user?.is_anonymous]);
 
   const signOut = useCallback(async () => {
     await queryClient.cancelQueries();
@@ -77,4 +69,3 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     </AuthContext.Provider>
   );
 }
-export const useAuth = () => useContext(AuthContext);
