@@ -42,7 +42,7 @@ try {
     "-l",
     join(work, "postgres.log"),
     "-o",
-    `-h 127.0.0.1 -p ${port} -c wal_level=logical -c fsync=off`,
+    `-h 127.0.0.1 -p ${port} -c wal_level=logical -c fsync=off -c unix_socket_directories=`,
     "-w",
     "start",
   ]);
