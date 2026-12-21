@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { toast } from "sonner";
+import { noticeTemplates } from "@/lib/notices";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "@tanstack/react-router";
 import { MessageCircle, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -15,6 +17,22 @@ export function Chat() {
   const [unavailable, setUnavailable] = useState(false);
   const threads = useThreads(chatUser?.id ?? "", false);
   const count = threads.data?.reduce((total, thread) => total + thread.unread, 0) ?? 0;
+  const previous = useRef<{ userId: string; count: number } | undefined>(undefined);
+  const [alerts, setAlerts] = useState(false);
+  useEffect(() => {
+    const userId = chatUser?.id;
+    if (!userId || !threads.data) {
+      previous.current = undefined;
+      return;
+    }
+    const last = previous.current;
+    if (alerts && last?.userId === userId && last.count < count && pathname !== "/account/messages")
+      toast.info(noticeTemplates.message, { id: "inbox-update" });
+    previous.current = { userId, count };
+  }, [chatUser?.id, threads.data, count, alerts, pathname]);
+  useEffect(() => {
+    setAlerts(false);
+  }, [chatUser?.id]);
   const stay = pathname.startsWith("/stays/");
   if (pathname === "/account/messages") return null;
   async function guest() {
@@ -59,6 +77,15 @@ export function Chat() {
           </p>
           {chatUser ? (
             <>
+              <label className="mb-3 flex min-h-10 items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="size-5 accent-primary"
+                  checked={alerts}
+                  onChange={(event) => setAlerts(event.target.checked)}
+                />
+                Show message alerts in this tab until reload
+              </label>
               <Inbox key={chatUser.id} userId={chatUser.id} compact />
               {chatUser.is_anonymous && (
                 <Button variant="link" onClick={() => void signOut()}>

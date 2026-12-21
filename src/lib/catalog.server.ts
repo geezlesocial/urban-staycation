@@ -1,3 +1,4 @@
+import { localDate } from "./stay-date";
 import { includeDemoData } from "@/lib/env.server";
 import { occupiedNights, type Nights } from "./availability";
 import { publicClient } from "@/lib/supabase-public.server";
@@ -26,13 +27,8 @@ export type StayCard = {
   isDemo: boolean;
 };
 
-export function localToday(timezone: string): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
+export function localToday(timezone: string) {
+  return localDate(new Date(), timezone);
 }
 
 export async function loadHome() {

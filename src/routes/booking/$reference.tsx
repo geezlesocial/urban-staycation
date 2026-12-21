@@ -1,3 +1,4 @@
+import { bookingUpdates } from "@/lib/notices";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -95,6 +96,7 @@ function BookingPage() {
   }
   const b = q.data;
   const guests = b.adults + b.children;
+  const notices = bookingUpdates(b);
   const policy = CANCELLATION[b.snapshot.cancellationPolicy];
   const cancellable =
     b.status === "hold" || b.status === "pending_request" || b.status === "awaiting_payment";
@@ -105,6 +107,21 @@ function BookingPage() {
       <h1 className="mt-2 text-4xl font-semibold" data-testid="booking-status">
         {label(STATUS_LABELS, b.status)}
       </h1>
+      {notices.length > 0 && (
+        <section
+          aria-labelledby="stay-updates"
+          className="mt-5 rounded-xl bg-secondary p-4 text-sm"
+        >
+          <h2 id="stay-updates" className="font-sans text-base font-bold">
+            Stay updates
+          </h2>
+          <ul className="mt-2 list-disc space-y-2 pl-5" aria-live="polite">
+            {notices.map((message) => (
+              <li key={message}>{message}</li>
+            ))}
+          </ul>
+        </section>
+      )}
       <GuestActions booking={b} verified={Boolean(user?.email_confirmed_at)} />
       {user && b.actions.owner && (
         <Link

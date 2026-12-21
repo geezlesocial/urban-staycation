@@ -1,3 +1,4 @@
+import { bookingText } from "@/lib/notices";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useRef, useEffect, useState } from "react";
@@ -44,7 +45,7 @@ function Bookings() {
       const key = userId + ":" + item.reference;
       const before = previous.current.get(key);
       if (before && before !== item.status)
-        toast.info(`${item.reference}: ${label(STATUS_LABELS, item.status)}`);
+        toast.info(bookingText(item.status), { description: item.reference, id: key });
       previous.current.set(key, item.status);
     }
   }, [q.data, userId]);
