@@ -154,8 +154,11 @@ try {
       if (["admin", "support"].includes(role)) {
         step = "MFA guard and enrollment " + role;
         await page.goto("/admin/dashboard");
+        step = "MFA guard redirect " + role;
         await page.waitForURL("**/account/profile");
+        step = "MFA profile control " + role;
         await page.getByText("Sign-in security", { exact: true }).click();
+        step = "MFA enroll response " + role;
         const enrolled = page.waitForResponse(
           (response) =>
             new URL(response.url()).pathname.endsWith("/auth/v1/factors") &&
@@ -164,9 +167,11 @@ try {
         await page.getByRole("button", { name: "Set up authenticator" }).click();
         const factor = await (await enrolled).json();
         assert(factor.totp?.secret);
+        step = "MFA code verification " + role;
         if (Date.now() % 30000 > 26000) await wait(4100);
         await page.getByLabel("Six-digit authenticator code").fill(testTotp(factor.totp.secret));
         await page.getByRole("button", { name: "Verify", exact: true }).click();
+        step = "MFA active session " + role;
         await page
           .getByText("Two-factor verification active for this session.", { exact: true })
           .waitFor();
