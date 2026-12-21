@@ -65,6 +65,38 @@ describe("Private inbox", () => {
     ).rejects.toThrow("Forbidden");
     await expect(updateThread(member(id), false, id, "assign")).rejects.toThrow("Forbidden");
   });
+  it("uses the managed receipt RPC after the access contract is enabled", async () => {
+    const previous = process.env["MANAGED_CONVERSATION_RPC_READY"];
+    process.env["MANAGED_CONVERSATION_RPC_READY"] = "true";
+    const caller = member(id);
+    const rpc = vi.fn().mockResolvedValue({ error: null });
+    const update = vi.fn();
+    caller.supabase.rpc = rpc as typeof caller.supabase.rpc;
+    caller.supabase.from = ((table: string) => {
+      if (table === "conversations")
+        return {
+          select: () => ({
+            eq: () => ({
+              single: async () => ({ data: { id, user_id: id, status: "open" }, error: null }),
+            }),
+          }),
+          update,
+        };
+      throw new Error("Unexpected table");
+    }) as typeof caller.supabase.from;
+    try {
+      await expect(updateThread(caller, false, id, "read", id)).resolves.toBe(true);
+      expect(rpc).toHaveBeenCalledWith("mark_conversation_read", { p_thread: id, p_message: id });
+      expect(update).not.toHaveBeenCalled();
+      rpc.mockResolvedValueOnce({ error: { code: "42501" } });
+      await expect(updateThread(caller, false, id, "read", id)).rejects.toThrow(
+        "Could not mark messages read",
+      );
+    } finally {
+      if (previous === undefined) delete process.env["MANAGED_CONVERSATION_RPC_READY"];
+      else process.env["MANAGED_CONVERSATION_RPC_READY"] = previous;
+    }
+  });
   it("requires a stable message ID, nonempty text and an actual image signature", () => {
     expect(sendSchema.safeParse({ id, staff: false, body: "   ", clientId: id }).success).toBe(
       false,

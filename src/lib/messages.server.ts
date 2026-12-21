@@ -1,6 +1,6 @@
 import { checked, requireStaff, type Caller } from "./access.server";
 import { everyPage } from "./pages.server";
-import { limitActions, securityEvent } from "./policy.server";
+import { currentPolicy, limitActions, securityEvent } from "./policy.server";
 import { unread, attachmentName, canHandle, type HistoryCursor, type Send } from "./messages";
 import { storeImage } from "./media.server";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
@@ -152,7 +152,23 @@ export async function updateThread(
 ) {
   const thread = await member(caller, staff, id);
   const db = caller.supabase;
+  // The managed access contract removes direct conversation UPDATE grants. Its
+  // RPCs must be used once the operator has applied and verified that contract.
+  const managed =
+    currentPolicy().secure || process.env["MANAGED_CONVERSATION_RPC_READY"] === "true";
   if (action === "read" && last) {
+    if (managed) {
+      const { error } = await (
+        db as unknown as {
+          rpc(
+            name: "mark_conversation_read",
+            args: { p_thread: string; p_message: string },
+          ): Promise<{ error: { code?: string } | null }>;
+        }
+      ).rpc("mark_conversation_read", { p_thread: id, p_message: last });
+      if (error) throw new Error("Could not mark messages read.");
+      return true;
+    }
     const message = checked(
       await db
         .from("messages")
@@ -177,6 +193,19 @@ export async function updateThread(
   } else {
     if (!staff || action === "read") throw new Error("Forbidden");
     limitActions("mutation", caller.userId, 60);
+    if (managed) {
+      const { error } = await (
+        db as unknown as {
+          rpc(
+            name: "manage_conversation",
+            args: { p_thread: string; p_action: string },
+          ): Promise<{ error: { code?: string } | null }>;
+        }
+      ).rpc("manage_conversation", { p_thread: id, p_action: action });
+      if (error) throw new Error("Conversation changed. Refresh and try again.");
+      securityEvent("staff_write", action);
+      return true;
+    }
     const fields =
       action === "assign"
         ? { assigned_to: caller.userId }
