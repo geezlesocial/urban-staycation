@@ -108,7 +108,9 @@ export function Reports() {
   return (
     <div id="printable-report">
       <h2 className="text-lg font-semibold">Business report</h2>
-      <p className="text-sm">Arrivals from {filter.from} before {filter.until}</p>
+      <p className="text-sm">
+        Arrivals from {filter.from} before {filter.until}
+      </p>
       <form
         key={JSON.stringify(filter)}
         className="grid gap-3 md:grid-cols-2 xl:grid-cols-4"

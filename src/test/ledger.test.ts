@@ -33,5 +33,10 @@ describe("Provider ledger arithmetic", () => {
     ).toBeNull();
     expect(outstanding(1000, "PHP", [captured])).toBeNull();
     expect(refundEligibility("PHP", [captured], 0).allowed).toBe(false);
+    expect(ledgerAmounts("PHP", [{ ...captured, status: "unknown" }]).maximumRefund).toBeNull();
+    expect(
+      ledgerAmounts("PHP", [{ ...captured, amountMinor: Number.MAX_SAFE_INTEGER }, captured])
+        .maximumRefund,
+    ).toBeNull();
   });
 });

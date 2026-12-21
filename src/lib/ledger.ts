@@ -16,7 +16,9 @@ export function ledgerAmounts(currency: string, entries: LedgerItem[]) {
     if (
       entry.currency !== currency ||
       !Number.isSafeInteger(entry.amountMinor) ||
-      entry.amountMinor <= 0
+      entry.amountMinor <= 0 ||
+      !["deposit", "balance", "full", "refund"].includes(entry.kind) ||
+      !["pending", "paid", "failed", "refunded", "review"].includes(entry.status)
     ) {
       exceptions++;
       continue;
@@ -37,6 +39,18 @@ export function ledgerAmounts(currency: string, entries: LedgerItem[]) {
   }
   if (refundedOriginal && refundedRows && refundedOriginal !== refundedRows) exceptions++;
   const refunded = refundedRows || refundedOriginal;
+  if (
+    ![
+      collected,
+      refundedOriginal,
+      refundedRows,
+      pending,
+      pendingRefund,
+      refunded,
+      collected - refunded,
+    ].every(Number.isSafeInteger)
+  )
+    exceptions++;
   if (refunded > collected || refunded + pendingRefund > collected) exceptions++;
   return {
     collected,

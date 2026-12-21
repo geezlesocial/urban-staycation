@@ -239,7 +239,10 @@ try {
           };
         });
         await panel.getByRole("button", { name: "Print report" }).click();
-        assert.equal(await panel.evaluate(() => document.documentElement.dataset.reportPrinted), "true");
+        assert.equal(
+          await panel.evaluate(() => document.documentElement.dataset.reportPrinted),
+          "true",
+        );
       }
       if (path === "/admin/pricing") {
         step = "rate and extra management " + width;
@@ -449,7 +452,9 @@ try {
     log(width + " reconnect, refresh, resolution, UI and RLS isolation, logout passed");
   }
 } catch {
-  console.error("Isolated browser acceptance failed at " + step + (diagnostic ? " (" + diagnostic + ")" : ""));
+  console.error(
+    "Isolated browser acceptance failed at " + step + (diagnostic ? " (" + diagnostic + ")" : ""),
+  );
   process.exitCode = 1;
 } finally {
   await browser?.close();
