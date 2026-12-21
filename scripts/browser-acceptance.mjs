@@ -166,6 +166,66 @@ try {
         await panel.getByRole("button", { name: /Export CSV/ }).click();
         assert.equal(await (await download).failure(), null);
       }
+      if (path === "/admin/pricing") {
+        step = "rate and extra management " + width;
+        await panel.locator("summary").filter({ hasText: "QA stay" }).first().click();
+        await panel
+          .getByText("Add seasonal or event rate", { exact: true })
+          .filter({ visible: true })
+          .click();
+        const rateForm = panel
+          .locator("form")
+          .filter({ hasText: "Create rate" })
+          .filter({ visible: true });
+        const label = "Season " + width;
+        for (const [name, value] of Object.entries({
+          label,
+          start: "2099-05-01",
+          end: "2099-05-02",
+          adjustment: "1200",
+        }))
+          await rateForm.locator('[name="' + name + '"]').fill(value);
+        await rateForm.getByRole("button").click();
+        const rate = panel.locator("summary").filter({ hasText: label });
+        await rate.click();
+        panel.once("dialog", (dialog) => dialog.accept());
+        await panel.getByRole("button", { name: "Remove future rate" }).click();
+        await rate.waitFor({ state: "detached" });
+        await panel.getByText("Add extra", { exact: true }).filter({ visible: true }).click();
+        const extra = panel
+          .locator("form")
+          .filter({ hasText: "Create extra" })
+          .filter({ visible: true });
+        await extra.locator("[name=name]").fill("Parking " + width);
+        await extra.locator("[name=price]").fill("120.50");
+        await extra.getByRole("button").click();
+        await panel
+          .locator("summary")
+          .filter({ hasText: "Parking " + width })
+          .click();
+        const editExtra = panel
+          .locator("form")
+          .filter({ hasText: "Update extra" })
+          .filter({ visible: true });
+        await editExtra.locator("input[name=active]").check();
+        panel.once("dialog", (dialog) => dialog.accept());
+        await editExtra.getByRole("button").click();
+        await panel
+          .locator("summary")
+          .filter({ hasText: "Parking " + width })
+          .filter({ hasNotText: "Paused" })
+          .waitFor();
+        const [saved] =
+          await database`select is_active,price_minor from addons where property_id=${property} and name=${"Parking " + width}`;
+        assert(saved.is_active && saved.price_minor === 12050);
+        assert.equal(
+          (
+            await database`select id from rate_rules where property_id=${property} and label=${label}`
+          ).length,
+          0,
+        );
+        log(width + " future rate create/remove and extra create/enable passed");
+      }
       if (path === "/admin/promotions") {
         step = "create, activate and pause scoped promotion " + width;
         await panel.getByText("Create promotion", { exact: true }).click();
