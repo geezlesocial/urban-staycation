@@ -30,7 +30,7 @@ function Metrics({ row }: { row: Performance }) {
   };
   const peak = Math.max(1, ...row.trends.map((point) => point.count));
   return (
-    <div className={card}>
+    <div className={card + " report-card"}>
       <h2 className="text-xl font-bold">
         {row.property} · {row.currency}
       </h2>
@@ -91,8 +91,24 @@ export function Reports() {
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
+  function printReport() {
+    const panel = document.getElementById("printable-report");
+    if (!panel || !result.data) return;
+    const closed = [...panel.querySelectorAll("details:not([open])")];
+    for (const detail of closed) detail.setAttribute("open", "");
+    window.addEventListener(
+      "afterprint",
+      () => {
+        for (const detail of closed) detail.removeAttribute("open");
+      },
+      { once: true },
+    );
+    window.print();
+  }
   return (
-    <>
+    <div id="printable-report">
+      <h2 className="text-lg font-semibold">Business report</h2>
+      <p className="text-sm">Arrivals from {filter.from} before {filter.until}</p>
       <form
         key={JSON.stringify(filter)}
         className="grid gap-3 md:grid-cols-2 xl:grid-cols-4"
@@ -146,9 +162,14 @@ export function Reports() {
         <p>No non-demo properties.</p>
       ) : (
         <>
-          <Button variant="outline" onClick={download}>
-            Export CSV (minor units)
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={download}>
+              Export CSV (minor units)
+            </Button>
+            <Button variant="outline" onClick={printReport}>
+              Print report
+            </Button>
+          </div>
           {result.data.groups.map((group) => (
             <section className="space-y-4" key={group.total.currency}>
               <Metrics row={group.total} />
@@ -164,6 +185,6 @@ export function Reports() {
           ))}
         </>
       )}
-    </>
+    </div>
   );
 }

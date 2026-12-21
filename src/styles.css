@@ -9,6 +9,15 @@
 @source "../src";
 @import "tw-animate-css";
 
+@media print {
+  body:has(#printable-report) * { visibility: hidden !important; }
+  #printable-report, #printable-report * { visibility: visible !important; }
+  #printable-report { position: absolute; inset: 0; width: 100%; color: black; background: white; }
+  #printable-report form, #printable-report button, #printable-report details > summary { display: none !important; }
+  #printable-report details { display: block !important; }
+  #printable-report .report-card { break-inside: avoid; }
+}
+
 @custom-variant dark (&:is(.dark *));
 
 /*

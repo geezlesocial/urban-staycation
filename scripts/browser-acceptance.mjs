@@ -31,6 +31,7 @@ const ready = "button[aria-label^='Open chat']:enabled";
 const log = (message) => console.log("Browser acceptance |", message);
 let browser, server, database;
 let step = "isolation checks";
+let diagnostic = "";
 try {
   assert.equal(process.env.GITHUB_ACTIONS, "true");
   assert.equal(process.env.RUNNER_ENVIRONMENT, "github-hosted");
@@ -152,19 +153,37 @@ try {
       await page.locator("form button[type=submit]").first().click();
       await page.waitForURL("**/account/bookings");
       if (["admin", "support"].includes(role)) {
+        const authStatuses = [];
+        page.on("response", (response) => {
+          if (new URL(response.url()).pathname.includes("/auth/v1/factors"))
+            authStatuses.push(response.request().method() + ":" + response.status());
+        });
         step = "MFA guard and enrollment " + role;
         await page.goto("/admin/dashboard");
         step = "MFA guard redirect " + role;
         await page.waitForURL("**/account/profile");
         step = "MFA profile control " + role;
         await page.getByText("Sign-in security", { exact: true }).click();
+        const setup = page.getByRole("button", { name: "Set up authenticator" });
+        await setup.waitFor({ timeout: 15000 }).catch(async () => {
+          diagnostic =
+            "retry=" +
+            (await page.getByRole("button", { name: "Retry authentication check" }).isVisible()) +
+            ", active=" +
+            (await page
+              .getByText("Two-factor verification active for this session.", { exact: true })
+              .isVisible()) +
+            ", factors=" +
+            authStatuses.join(",");
+          throw new Error("MFA setup unavailable");
+        });
         step = "MFA enroll response " + role;
         const enrolled = page.waitForResponse(
           (response) =>
             new URL(response.url()).pathname.endsWith("/auth/v1/factors") &&
             response.request().method() === "POST",
         );
-        await page.getByRole("button", { name: "Set up authenticator" }).click();
+        await setup.click();
         const factor = await (await enrolled).json();
         assert(factor.totp?.secret);
         step = "MFA code verification " + role;
@@ -212,6 +231,15 @@ try {
         const download = panel.waitForEvent("download");
         await panel.getByRole("button", { name: /Export CSV/ }).click();
         assert.equal(await (await download).failure(), null);
+        await panel.evaluate(() => {
+          window.print = () => {
+            document.documentElement.dataset.reportPrinted = String(
+              document.querySelectorAll("#printable-report details:not([open])").length === 0,
+            );
+          };
+        });
+        await panel.getByRole("button", { name: "Print report" }).click();
+        assert.equal(await panel.evaluate(() => document.documentElement.dataset.reportPrinted), "true");
       }
       if (path === "/admin/pricing") {
         step = "rate and extra management " + width;
@@ -421,7 +449,7 @@ try {
     log(width + " reconnect, refresh, resolution, UI and RLS isolation, logout passed");
   }
 } catch {
-  console.error("Isolated browser acceptance failed at " + step);
+  console.error("Isolated browser acceptance failed at " + step + (diagnostic ? " (" + diagnostic + ")" : ""));
   process.exitCode = 1;
 } finally {
   await browser?.close();
