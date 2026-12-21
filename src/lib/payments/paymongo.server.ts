@@ -22,7 +22,7 @@ export function checkoutSettings(env: Record<string, string | undefined> = proce
   )
     return null;
   const methods = [
-    ...new Set((env["PAYMONGO_METHODS"] ?? "card").split(",").map((method) => method.trim())),
+    ...new Set((env["PAYMONGO_METHODS"] ?? "").split(",").map((method) => method.trim())),
   ];
   if (!methods.every((method) => ["card", "gcash", "paymaya"].includes(method))) return null;
   return { key, webhook, origin, methods };
@@ -117,6 +117,8 @@ export async function createPaymongoCheckout(input: {
     !config ||
     input.currency !== "PHP" ||
     !Number.isSafeInteger(input.amountMinor) ||
+    !paidSession.shape.attributes.shape.reference_number.safeParse(input.reference).success ||
+    input.amountMinor > 2147483647 ||
     input.amountMinor <= 0
   )
     throw new Error("PAYMENT_DISABLED");
@@ -202,7 +204,14 @@ export async function verifyPaymongoSignature(
   nowMs: number,
   toleranceSec = 300,
 ): Promise<boolean> {
-  if (!header) return false;
+  if (!header || !secret || header.length > 1024) return false;
+  const labels = header.split(",").map((part) => part.split("=")[0]?.trim());
+  if (
+    new Set(labels).size !== labels.length ||
+    labels.some((label) => !label || !["te", "li", "t"].includes(label)) ||
+    header.split(",").some((part) => !part.includes("="))
+  )
+    return false;
   const parts = Object.fromEntries(
     header.split(",").map((p) => {
       const i = p.indexOf("=");
@@ -212,7 +221,7 @@ export async function verifyPaymongoSignature(
   const t = parts["t"];
   const given = parts["te"];
   if (parts["li"]) return false;
-  if (!t || !given || !/^\d+$/.test(t)) return false;
+  if (!t || !given || !/^[a-f0-9]{64}$/.test(given) || !/^\d{1,12}$/.test(t)) return false;
   if (Math.abs(nowMs / 1000 - Number(t)) > toleranceSec) return false;
   return safeEqual(await hmacHex(secret, `${t}.${rawBody}`), given);
 }

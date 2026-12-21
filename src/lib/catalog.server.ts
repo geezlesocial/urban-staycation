@@ -424,6 +424,15 @@ export async function buildQuote(req: QuoteRequest): Promise<Built> {
       availableUnitIds,
     );
 
+  if (
+    req.addonIds.length !==
+    p.addons.filter((addon) => addon.is_active && req.addonIds.includes(addon.id)).length
+  )
+    return fail(
+      "UNAVAILABLE",
+      "An extra is no longer available. Refresh your selection.",
+      availableUnitIds,
+    );
   const today = localToday(p.timezone);
   let promo: PricingPromo | null = null;
   const code = req.promoCode?.trim().toUpperCase();
@@ -437,7 +446,8 @@ export async function buildQuote(req: QuoteRequest): Promise<Built> {
     const invalid =
       !pr ||
       !pr.is_active ||
-      (pr.is_demo && !includeDemoData()) ||
+      pr.is_demo !== p.is_demo ||
+      (pr.kind === "percent" && pr.value > 10000) ||
       (pr.property_id !== null && pr.property_id !== p.id) ||
       (pr.starts_on !== null && today < pr.starts_on) ||
       (pr.ends_on !== null && today > pr.ends_on);

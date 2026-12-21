@@ -65,6 +65,8 @@ export type Quote = {
   promoCode: string | null;
 };
 export type QuoteErrorCode =
+  | "INVALID_SELECTION"
+  | "PRICE_INVALID"
   | "INVALID_DATES"
   | "MIN_NIGHTS"
   | "MAX_NIGHTS"
@@ -116,7 +118,16 @@ export function nightlyRate(
 export function computeQuote(input: QuoteInput): Quote {
   const { property: p, units, rules, addons, promo, arrival, departure } = input;
   const nights = nightsBetween(arrival, departure);
-  if (!Number.isFinite(nights) || nights < 1)
+  if (
+    new Set(units.map((unit) => unit.id)).size !== units.length ||
+    new Set(addons.map((addon) => addon.id)).size !== addons.length
+  )
+    throw new QuoteError("INVALID_SELECTION", "Select each unit and extra only once.");
+  if (
+    !Number.isFinite(nights) ||
+    nights < 1 ||
+    [arrival, departure].some((date) => new Date(ms(date)).toISOString().slice(0, 10) !== date)
+  )
     throw new QuoteError("INVALID_DATES", "Choose a check-out date after check-in.");
   if (nights < p.minNights)
     throw new QuoteError("MIN_NIGHTS", `This stay needs at least ${p.minNights} nights.`);
@@ -204,6 +215,12 @@ export function computeQuote(input: QuoteInput): Quote {
   if (tax > 0) lines.push({ key: "tax", label: "Taxes", amountMinor: tax });
   const total = net + cleaning + service + tax;
   const deposit = Math.min(total, bps(total, p.depositBps));
+  if (
+    [total, deposit, ...lines.map((line) => Math.abs(line.amountMinor))].some(
+      (value) => !Number.isSafeInteger(value) || value < 0 || value > 2147483647,
+    )
+  )
+    throw new QuoteError("PRICE_INVALID", "Please contact the host for this quote.");
   return {
     currency: p.currency,
     nights,

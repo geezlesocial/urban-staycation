@@ -28,6 +28,12 @@ describe("PayMongo webhook signature", () => {
     expect(await verifyPaymongoSignature(`t=${t},te=${sig},li=`, body, secret, now + 301_000)).toBe(
       false,
     );
+    expect(await verifyPaymongoSignature(`t=${t},te=${sig},te=${sig}`, body, secret, now)).toBe(
+      false,
+    );
+    expect(await verifyPaymongoSignature(`t=${t},te=${sig},li=live,li=`, body, secret, now)).toBe(
+      false,
+    );
     expect(await verifyPaymongoSignature(null, body, secret, now)).toBe(false);
   });
 });
@@ -70,6 +76,8 @@ describe("Sandbox checkout", () => {
       { PAYMONGO_SANDBOX_ENABLED: "false" },
       { PAYMONGO_WEBHOOK_SECRET: "" },
       { PAYMONGO_METHODS: "wire" },
+      { PAYMONGO_METHODS: undefined },
+      { PAYMONGO_METHODS: "" },
       { PAYMONGO_RETURN_ORIGIN: "http://example.org" },
     ])
       expect(checkoutSettings({ ...settings, ...override })).toBeNull();

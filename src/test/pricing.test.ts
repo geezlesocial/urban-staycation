@@ -30,6 +30,19 @@ const base: QuoteInput = {
 };
 
 describe("quote engine", () => {
+  it("rejects normalized calendar dates, duplicate units and out-of-range amounts", () => {
+    expect(() => computeQuote({ ...base, arrival: "2027-02-29", departure: "2027-03-05" })).toThrow(
+      QuoteError,
+    );
+    expect(() => computeQuote({ ...base, units: [...base.units, ...base.units] })).toThrow(/once/);
+    expect(() =>
+      computeQuote({
+        ...base,
+        units: [{ ...base.units[0]!, basePriceMinor: 100000000 }],
+        departure: "2027-03-05",
+      }),
+    ).toThrow(/host/);
+  });
   it("counts nights as [arrival, departure)", () => {
     expect(stayNights("2027-02-01", "2027-02-03")).toEqual(["2027-02-01", "2027-02-02"]);
   });

@@ -10,16 +10,17 @@ import {
 } from "./catalog.server";
 import { parseStaySearch } from "./search-params";
 
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const isoDate = z.iso.date();
+const uniqueIds = (ids: string[]) => new Set(ids).size === ids.length;
 export const quoteRequestSchema = z.object({
   slug: z.string().min(1).max(120),
-  unitIds: z.array(z.string().uuid()).min(1).max(6),
+  unitIds: z.array(z.string().uuid()).min(1).max(6).refine(uniqueIds, "Duplicate units"),
   arrival: isoDate,
   departure: isoDate,
   adults: z.number().int().min(1).max(16),
   children: z.number().int().min(0).max(12),
   infants: z.number().int().min(0).max(6),
-  addonIds: z.array(z.string().uuid()).max(12),
+  addonIds: z.array(z.string().uuid()).max(12).refine(uniqueIds, "Duplicate extras"),
   promoCode: z.string().max(40).optional(),
 });
 
