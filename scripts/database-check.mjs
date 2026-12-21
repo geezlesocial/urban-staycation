@@ -96,13 +96,15 @@ try {
     asUser(guest, (sql) => sql`insert into user_roles(user_id,role) values(${guest},'owner')`),
     /permission denied|row-level security/,
   );
-  const hold = () =>
-    db`select * from create_booking_hold(${property},array[${unit}::uuid],'2030-01-02','2030-01-04',${guest},'Guest','guest@example.invalid',null,1,0,0,null,'PHP',20000,10000,'{}',null,'test',15)`;
-  const attempts = await Promise.allSettled([hold(), hold()]);
+  const hold = (customer = guest, day = 2, promotion = null) =>
+    db`select * from create_booking_hold(${property},array[${unit}::uuid],make_date(2030,1,${day}),make_date(2030,1,${day + 2}),${customer},'Guest','guest@example.invalid',null,1,0,0,null,'PHP',20000,10000,'{}',${promotion},'test',15)`;
+  const attempts = await Promise.allSettled([hold(), hold(other)]);
   assert.equal(attempts.filter((item) => item.status === "fulfilled").length, 1);
   assert.match(attempts.find((item) => item.status === "rejected").reason.message, /UNAVAILABLE/);
-  const booking = (await db`select id,reference from bookings`)[0];
-  await asUser(other, async (sql) => assert.equal((await sql`select id from bookings`).length, 0));
+  const booking = (await db`select id,reference,user_id from bookings`)[0];
+  await asUser(booking.user_id === guest ? other : guest, async (sql) =>
+    assert.equal((await sql`select id from bookings`).length, 0),
+  );
   await db`select finalize_booking_hold(${booking.reference},'pending_request')`;
   await assert.rejects(
     asUser(guest, (sql) => sql`select staff_decide_booking(${booking.id},'confirmed',${owner},'')`),
@@ -133,6 +135,80 @@ try {
   assert.equal(
     (await db`select status from bookings where reference=${pay.reference}`)[0].status,
     "awaiting_payment",
+  );
+  const oneWinner = async (jobs, reason) => {
+    const results = await Promise.allSettled(jobs);
+    assert.equal(results.filter((item) => item.status === "fulfilled").length, 1);
+    assert.match(results.find((item) => item.status === "rejected").reason.message, reason);
+  };
+  const contested = (await hold(guest, 5))[0];
+  await db`select finalize_booking_hold(${contested.reference},'pending_request')`;
+  await oneWinner(
+    ["confirmed", "declined"].map(
+      (status) =>
+        db`select staff_decide_booking(id,${status},${owner},'Decision') from bookings where reference=${contested.reference}`,
+    ),
+    /INVALID_TRANSITION/,
+  );
+  const decisions =
+    await db`select to_status from booking_events join bookings on bookings.id=booking_id where reference=${contested.reference} and to_status in ('confirmed','declined')`;
+  assert.equal(decisions.length, 1);
+  const promo = randomUUID();
+  await db`insert into promotions(id,code,label,kind,value,max_redemptions) values(${promo},'LIMIT','Limited','fixed',10,1)`;
+  await oneWinner([hold(guest, 8, promo), hold(other, 10, promo)], /PROMO_EXHAUSTED/);
+  assert.equal(
+    (await db`select redeemed_count from promotions where id=${promo}`)[0].redeemed_count,
+    1,
+  );
+  const preparePayment = async (day) => {
+    const { reference } = (await hold(guest, day))[0];
+    await db`select finalize_booking_hold(${reference},'awaiting_payment',30)`;
+    await db`insert into payments(booking_id,provider,provider_ref,kind,amount_minor,currency,idempotency_key) select id,'test',reference,'deposit',10000,currency,reference from bookings where reference=${reference}`;
+    return reference;
+  };
+  const settle = (reference) =>
+    db`select record_provider_payment('test',${reference},'paid',${reference},10000,'PHP','{}') as result`;
+  const expired = await preparePayment(12);
+  await db`update bookings set hold_expires_at=now()-interval '1 second' where reference=${expired}`;
+  await Promise.all([db`select release_expired_holds()`, db`select release_expired_holds()`]);
+  assert.equal((await settle(expired))[0].result, "late_review");
+  assert.equal((await settle(expired))[0].result, "duplicate");
+  assert.equal(
+    (await db`select status from bookings where reference=${expired}`)[0].status,
+    "expired",
+  );
+  const race = await preparePayment(15);
+  const [capture, cancellation] = await Promise.allSettled([
+    settle(race),
+    db`select guest_cancel_booking(${race},${guest})`,
+  ]);
+  assert.equal(capture.status, "fulfilled");
+  const outcome = (
+    await db`select bookings.status as booking,payments.status as payment,unit_allocations.status as inventory from bookings join payments on payments.booking_id=bookings.id join unit_allocations on unit_allocations.booking_id=bookings.id where reference=${race}`
+  )[0];
+  if (cancellation.status === "fulfilled") {
+    assert.equal(capture.value[0].result, "late_review");
+    assert.deepEqual(outcome, { booking: "cancelled", payment: "review", inventory: "released" });
+  } else {
+    assert.match(cancellation.reason.message, /NEEDS_STAFF/);
+    assert.deepEqual(outcome, { booking: "confirmed", payment: "paid", inventory: "active" });
+  }
+  const changing = (await hold(guest, 18))[0];
+  await oneWinner(
+    [
+      db`update unit_allocations set stay=daterange('2030-01-18','2030-01-22','[)') where booking_id=(select id from bookings where reference=${changing.reference})`,
+      hold(other, 20),
+    ],
+    /UNAVAILABLE|exclusion constraint/,
+  );
+  assert.equal(
+    (
+      await db`select count(*) as count from unit_allocations where status='active' and stay @> date '2030-01-20'`
+    )[0].count,
+    "1",
+  );
+  console.log(
+    "PASS: competing decisions, capped redemption, expiration cleanup then late payment, cancellation vs payment and inventory exclusion during a simulated extension",
   );
   const thread = randomUUID();
   await asUser(guest, async (sql) => {
