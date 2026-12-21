@@ -361,6 +361,18 @@ try {
       false,
     ),
   );
+  const afterMfa = (await hold(guest, 25))[0];
+  await db`select finalize_booking_hold(${afterMfa.reference},'pending_request')`;
+  await db.begin(async (sql) => {
+    await sql`set local role service_role`;
+    assert.equal((await sql`select public.is_staff(${owner}) as allowed`)[0].allowed, true);
+    await sql`select public.staff_decide_booking(id,'confirmed',${owner},'Authorized')
+      from public.bookings where reference=${afterMfa.reference}`;
+  });
+  assert.equal(
+    (await db`select status from bookings where reference=${afterMfa.reference}`)[0].status,
+    "confirmed",
+  );
   await asUser(manager, async (sql) => {
     assert.equal(
       (await sql`select public.access_property_manager(${scope}) as allowed`)[0].allowed,

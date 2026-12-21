@@ -42,7 +42,8 @@ returns boolean language sql stable security definer set search_path = '' as $$
 $$;
 create or replace function public.is_staff(_user_id uuid)
 returns boolean language sql stable security definer set search_path = '' as $$
-  select _user_id = auth.uid() and public.access_verified_staff_identity()
+  select (current_setting('role', true) = 'service_role'
+      or (_user_id = auth.uid() and public.access_verified_staff_identity()))
     and exists (select 1 from public.user_roles r where r.user_id = _user_id
       and r.property_id is null and r.role in ('owner','admin','staff','support'))
 $$;
