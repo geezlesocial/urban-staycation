@@ -32,9 +32,12 @@ function BookingPage() {
   const getFn = useServerFn(getBooking);
   const confirmFn = useServerFn(confirmBooking);
   const cancelFn = useServerFn(cancelBooking);
-  const access = { reference, ...(t ? { token: t } : {}) };
+  const returnKey = `pay-return:${reference}`;
+  const token = t ?? (typeof window !== "undefined" ? sessionStorage.getItem(returnKey) : null);
+  const access = { reference, ...(token ? { token } : {}) };
   const q = useQuery({
-    queryKey: ["booking", reference, t, user?.id],
+    queryKey: ["booking", reference, token, user?.id],
+    gcTime: 0,
     queryFn: () => getFn({ data: access }),
     enabled: !loading,
     retry: false,
@@ -50,7 +53,10 @@ function BookingPage() {
     mutationFn: () => confirmFn({ data: access }),
     onSuccess: (r) => {
       if (!r.ok) toast.error(r.message);
-      else if (r.redirectUrl) window.location.assign(r.redirectUrl);
+      else if (r.redirectUrl) {
+        if (t) sessionStorage.setItem(returnKey, t);
+        window.location.assign(r.redirectUrl);
+      }
       refresh();
     },
     onError: () => toast.error("We could not complete that step. Please try again."),

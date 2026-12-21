@@ -1,4 +1,3 @@
-import { getRequest } from "@tanstack/react-start/server";
 import type { Json } from "@/integrations/supabase/types";
 import { buildQuote, type QuoteRequest } from "@/lib/catalog.server";
 import { createPaymongoCheckout, paymongoConfigured } from "@/lib/payments/paymongo.server";
@@ -152,8 +151,8 @@ export async function viewBooking(reference: string, token: string | undefined) 
       .eq("booking_id", b.id)
       .order("created_at"),
   ]);
-  const online = paymongoConfigured() && b.currency === "PHP";
-  const instant = prop.data?.instant_book ?? false;
+  const online = paymongoConfigured() && b.currency === "PHP" && b.deposit_minor > 0;
+  const instant = (b.quote as unknown as Snapshot)?.instantBook === true;
   return {
     reference: b.reference,
     status: b.status,
@@ -207,25 +206,28 @@ export async function confirmHold(reference: string, token: string | undefined) 
     .select("name,instant_book")
     .eq("id", b.property_id)
     .single();
-  const payOnline = paymongoConfigured() && b.currency === "PHP" && prop?.instant_book === true;
+  if (!b.hold_expires_at || Date.parse(b.hold_expires_at) <= Date.now())
+    return { ok: false as const, message: "Your hold has expired. Please start again." };
+  const payOnline =
+    paymongoConfigured() &&
+    b.currency === "PHP" &&
+    b.deposit_minor > 0 &&
+    (b.quote as unknown as Snapshot)?.instantBook === true;
   try {
     if (!payOnline) {
-      const { error } = await sb.rpc("finalize_booking_hold", {
+      const { data, error } = await sb.rpc("finalize_booking_hold", {
         p_reference: reference,
         p_next: "pending_request",
       });
       if (error) throw new Error(error.message);
+      if (data !== "pending_request") throw new Error("HOLD_CHANGED");
       return { ok: true as const, redirectUrl: null };
     }
-    const origin = new URL(getRequest().url).origin;
-    const back = `${origin}/booking/${reference}${token ? `?t=${token}` : ""}`;
     const session = await createPaymongoCheckout({
       amountMinor: b.deposit_minor,
       currency: b.currency,
       reference,
       description: `${prop?.name ?? "Stay"} ${b.arrival} to ${b.departure}`,
-      successUrl: back,
-      cancelUrl: back,
     });
     const { error: payErr } = await sb.from("payments").insert({
       booking_id: b.id,
@@ -234,21 +236,21 @@ export async function confirmHold(reference: string, token: string | undefined) 
       kind: b.deposit_minor < b.total_minor ? "deposit" : "full",
       amount_minor: b.deposit_minor,
       currency: b.currency,
-      idempotency_key: `${b.id}:initial:${session.id}`,
+      idempotency_key: `${b.id}:initial`,
     });
     if (payErr) throw new Error(payErr.message);
-    const { error } = await sb.rpc("finalize_booking_hold", {
+    const { data, error } = await sb.rpc("finalize_booking_hold", {
       p_reference: reference,
       p_next: "awaiting_payment",
       p_extend_minutes: 30,
     });
     if (error) throw new Error(error.message);
+    if (data !== "awaiting_payment") throw new Error("HOLD_CHANGED");
     return { ok: true as const, redirectUrl: session.url };
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
     if (msg.includes("HOLD_EXPIRED"))
       return { ok: false as const, message: "Your hold has expired. Please start again." };
-    console.error(e);
     return { ok: false as const, message: "We could not complete that step. Please try again." };
   }
 }

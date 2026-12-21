@@ -1,8 +1,84 @@
-// PayMongo hosted checkout adapter (cards, GCash, Maya). Active only when both server secrets are set.
+import { z } from "zod";
+
 const API = "https://api.paymongo.com/v1";
 
+export function checkoutSettings(env: Record<string, string | undefined> = process.env) {
+  const key = env["PAYMONGO_SECRET_KEY"];
+  const webhook = env["PAYMONGO_WEBHOOK_SECRET"];
+  const origin = env["PAYMONGO_RETURN_ORIGIN"];
+  if (
+    env["PAYMONGO_SANDBOX_ENABLED"] !== "true" ||
+    !key?.startsWith("sk_test_") ||
+    !webhook ||
+    !origin ||
+    !URL.canParse(origin)
+  )
+    return null;
+  const url = new URL(origin);
+  if (
+    url.origin !== origin ||
+    (url.protocol !== "https:" &&
+      !(url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname)))
+  )
+    return null;
+  const methods = [
+    ...new Set((env["PAYMONGO_METHODS"] ?? "card").split(",").map((method) => method.trim())),
+  ];
+  if (!methods.every((method) => ["card", "gcash", "paymaya"].includes(method))) return null;
+  return { key, webhook, origin, methods };
+}
+
 export function paymongoConfigured(): boolean {
-  return Boolean(process.env["PAYMONGO_SECRET_KEY"] && process.env["PAYMONGO_WEBHOOK_SECRET"]);
+  return checkoutSettings() !== null;
+}
+
+const paidSession = z.object({
+  id: z.string().regex(/^cs_[A-Za-z0-9_-]+$/),
+  attributes: z.object({
+    livemode: z.literal(false),
+    reference_number: z.string().regex(/^MUS-[A-Z0-9]{8}$/),
+    payments: z.tuple([
+      z.object({
+        id: z.string().min(1).max(150),
+        attributes: z.object({
+          status: z.literal("paid"),
+          livemode: z.literal(false),
+          amount: z.int().positive().max(2147483647),
+          currency: z.literal("PHP"),
+        }),
+      }),
+    ]),
+  }),
+});
+export const paidEvent = z.object({
+  data: z.object({
+    id: z.string().min(1).max(150),
+    attributes: z.object({
+      livemode: z.literal(false),
+      type: z.literal("checkout_session.payment.paid"),
+      data: paidSession,
+    }),
+  }),
+});
+
+export async function verifyCheckout(session: z.infer<typeof paidSession>) {
+  const config = checkoutSettings();
+  if (!config) throw new Error("PAYMENT_DISABLED");
+  const response = await fetch(`${API}/checkout_sessions/${session.id}`, {
+    headers: { Authorization: `Basic ${btoa(`${config.key}:`)}` },
+    redirect: "error",
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) throw new Error("PAYMENT_PROVIDER_ERROR");
+  const record = z.object({ data: paidSession }).parse(await response.json()).data;
+  const actual = record.attributes.payments[0];
+  const expected = session.attributes.payments[0];
+  return (
+    record.id === session.id &&
+    record.attributes.reference_number === session.attributes.reference_number &&
+    actual.id === expected.id &&
+    actual.attributes.amount === expected.attributes.amount
+  );
 }
 
 export async function createPaymongoCheckout(input: {
@@ -10,14 +86,23 @@ export async function createPaymongoCheckout(input: {
   currency: string;
   reference: string;
   description: string;
-  successUrl: string;
-  cancelUrl: string;
 }): Promise<{ id: string; url: string }> {
+  const config = checkoutSettings();
+  if (
+    !config ||
+    input.currency !== "PHP" ||
+    !Number.isSafeInteger(input.amountMinor) ||
+    input.amountMinor <= 0
+  )
+    throw new Error("PAYMENT_DISABLED");
+  const back = `${config.origin}/booking/${encodeURIComponent(input.reference)}`;
   const res = await fetch(`${API}/checkout_sessions`, {
     method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(15000),
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Basic ${btoa(`${process.env["PAYMONGO_SECRET_KEY"]}:`)}`,
+      Authorization: `Basic ${btoa(`${config.key}:`)}`,
     },
     body: JSON.stringify({
       data: {
@@ -30,26 +115,39 @@ export async function createPaymongoCheckout(input: {
               quantity: 1,
             },
           ],
-          payment_method_types: ["card", "gcash", "paymaya"],
+          payment_method_types: config.methods,
           reference_number: input.reference,
           description: input.description,
-          success_url: input.successUrl,
-          cancel_url: input.cancelUrl,
+          success_url: back,
+          cancel_url: back,
           send_email_receipt: false,
         },
       },
     }),
   });
   if (!res.ok) {
-    console.error("PayMongo checkout failed", res.status, await res.text());
+    console.error("PayMongo checkout failed", res.status);
     throw new Error("PAYMENT_PROVIDER_ERROR");
   }
-  const body = (await res.json()) as {
-    data?: { id?: string; attributes?: { checkout_url?: string } };
-  };
-  const id = body.data?.id;
-  const url = body.data?.attributes?.checkout_url;
-  if (!id || !url) throw new Error("PAYMENT_PROVIDER_ERROR");
+  const body = z
+    .object({
+      data: z.object({
+        id: z.string().regex(/^cs_[A-Za-z0-9_-]+$/),
+        attributes: z.object({ livemode: z.literal(false), checkout_url: z.url() }),
+      }),
+    })
+    .parse(await res.json());
+  const id = body.data.id;
+  const url = body.data.attributes.checkout_url;
+  const target = new URL(url);
+  if (
+    target.protocol !== "https:" ||
+    !target.hostname.endsWith(".paymongo.com") ||
+    target.username ||
+    target.password ||
+    target.port
+  )
+    throw new Error("PAYMENT_PROVIDER_ERROR");
   return { id, url };
 }
 
@@ -87,7 +185,8 @@ export async function verifyPaymongoSignature(
     }),
   );
   const t = parts["t"];
-  const given = parts["li"] || parts["te"];
+  const given = parts["te"];
+  if (parts["li"]) return false;
   if (!t || !given || !/^\d+$/.test(t)) return false;
   if (Math.abs(nowMs / 1000 - Number(t)) > toleranceSec) return false;
   return safeEqual(await hmacHex(secret, `${t}.${rawBody}`), given);

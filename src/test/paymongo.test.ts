@@ -1,5 +1,12 @@
-import { describe, expect, it } from "vitest";
-import { signPaymongoPayload, verifyPaymongoSignature } from "@/lib/payments/paymongo.server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  checkoutSettings,
+  createPaymongoCheckout,
+  paidEvent,
+  signPaymongoPayload,
+  verifyCheckout,
+  verifyPaymongoSignature,
+} from "@/lib/payments/paymongo.server";
 
 describe("PayMongo webhook signature", () => {
   const secret = "whsk_test_secret";
@@ -9,6 +16,7 @@ describe("PayMongo webhook signature", () => {
   it("accepts a correctly signed, fresh payload", async () => {
     const sig = await signPaymongoPayload(secret, `${t}.${body}`);
     expect(await verifyPaymongoSignature(`t=${t},te=${sig},li=`, body, secret, now)).toBe(true);
+    expect(await verifyPaymongoSignature(`t=${t},te=,li=${sig}`, body, secret, now)).toBe(false);
   });
   it("rejects a tampered body, a wrong secret, a replayed timestamp and a missing header", async () => {
     const sig = await signPaymongoPayload(secret, `${t}.${body}`);
@@ -20,5 +28,104 @@ describe("PayMongo webhook signature", () => {
       false,
     );
     expect(await verifyPaymongoSignature(null, body, secret, now)).toBe(false);
+  });
+});
+
+describe("Sandbox checkout", () => {
+  const settings = {
+    PAYMONGO_SECRET_KEY: "sk_test_fixture",
+    PAYMONGO_WEBHOOK_SECRET: "fixture",
+    PAYMONGO_SANDBOX_ENABLED: "true",
+    PAYMONGO_RETURN_ORIGIN: "http://localhost:8080",
+    PAYMONGO_METHODS: "card,gcash,paymaya",
+  };
+  const session = {
+    id: "cs_example",
+    attributes: {
+      livemode: false,
+      reference_number: "MUS-12345678",
+      payments: [
+        {
+          id: "pay_example",
+          attributes: { status: "paid", amount: 12000, currency: "PHP", livemode: false },
+        },
+      ],
+    },
+  };
+  const event = {
+    data: {
+      id: "event",
+      attributes: { livemode: false, type: "checkout_session.payment.paid", data: session },
+    },
+  };
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+  it("requires opt-in, test credentials, safe return origin and known methods", () => {
+    expect(checkoutSettings(settings)?.methods).toEqual(["card", "gcash", "paymaya"]);
+    for (const override of [
+      { PAYMONGO_SECRET_KEY: "sk_live_fixture" },
+      { PAYMONGO_SANDBOX_ENABLED: "false" },
+      { PAYMONGO_WEBHOOK_SECRET: "" },
+      { PAYMONGO_METHODS: "wire" },
+      { PAYMONGO_RETURN_ORIGIN: "http://example.org" },
+    ])
+      expect(checkoutSettings({ ...settings, ...override })).toBeNull();
+  });
+  it("rejects live, ambiguous, unpaid or zero-amount payloads", () => {
+    expect(paidEvent.safeParse(event).success).toBe(true);
+    for (const change of [
+      { livemode: true },
+      { payments: [] },
+      { payments: session.attributes.payments.concat(session.attributes.payments) },
+      {
+        payments: [
+          {
+            id: "p",
+            attributes: { status: "pending", amount: 100, currency: "PHP", livemode: false },
+          },
+        ],
+      },
+      {
+        payments: [
+          { id: "p", attributes: { status: "paid", amount: 0, currency: "PHP", livemode: false } },
+        ],
+      },
+    ]) {
+      const copy = structuredClone(event);
+      Object.assign(copy.data.attributes.data.attributes, change);
+      expect(paidEvent.safeParse(copy).success).toBe(false);
+    }
+  });
+  it("compares provider data and refuses foreign checkout URLs", async () => {
+    for (const [key, value] of Object.entries(settings)) vi.stubEnv(key, value);
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ data: session }))
+      .mockResolvedValueOnce(Response.json({ data: { ...session, id: "cs_other" } }))
+      .mockResolvedValueOnce(
+        Response.json({
+          data: {
+            id: "cs_example",
+            attributes: { livemode: false, checkout_url: "https://paymongo.com.example.org" },
+          },
+        }),
+      );
+    vi.stubGlobal("fetch", request);
+    const payment = paidEvent.parse(event).data.attributes.data;
+    expect(await verifyCheckout(payment)).toBe(true);
+    expect(await verifyCheckout(payment)).toBe(false);
+    await expect(
+      createPaymongoCheckout({
+        amountMinor: 12000,
+        currency: "PHP",
+        description: "Stay",
+        reference: "MUS-12345678",
+      }),
+    ).rejects.toThrow("PAYMENT_PROVIDER_ERROR");
+    expect(JSON.parse(request.mock.calls[2]?.[1].body).data.attributes.success_url).toBe(
+      "http://localhost:8080/booking/MUS-12345678",
+    );
   });
 });
