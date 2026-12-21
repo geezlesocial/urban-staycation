@@ -67,15 +67,11 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/browser" --no-save --no-package-lock --ignore-scripts playwright-core@1.56.1
           cd "$RUNNER_TEMP/urban-stage"
           "$RUNNER_TEMP/supabase" init --yes >/dev/null
-          for config in "$RUNNER_TEMP/urban-stage/supabase/config.toml" "$GITHUB_WORKSPACE/supabase/config.toml"; do
-            if test -f "$config"; then
-              if grep -q '^\[auth.mfa.totp\]' "$config"; then
-                sed -i '/^\[auth.mfa.totp\]/,/^\[/ s/^\(enroll_enabled\|verify_enabled\) = false/\1 = true/' "$config"
-              else
-                printf '\n[auth.mfa.totp]\nenroll_enabled = true\nverify_enabled = true\n' >> "$config"
-              fi
-            fi
-          done
+          test -f "$RUNNER_TEMP/urban-stage/supabase/config.jsonc"
+          "$RUNNER_TEMP/supabase" config convert --to toml --yes >/dev/null
+          test -f "$RUNNER_TEMP/urban-stage/supabase/config.toml"
+          sed -i '/^\[auth.mfa.totp\]/,/^\[/ s/^\(enroll_enabled\|verify_enabled\) = false/\1 = true/' "$RUNNER_TEMP/urban-stage/supabase/config.toml"
+          "$RUNNER_TEMP/supabase" config validate >/dev/null
           trap '"$RUNNER_TEMP/supabase" stop --no-backup >/dev/null 2>&1' EXIT
           "$RUNNER_TEMP/supabase" start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,mailpit >/dev/null 2>&1
           NODE_PATH="$RUNNER_TEMP/browser/node_modules" node "$GITHUB_WORKSPACE/scripts/browser-acceptance.mjs"
