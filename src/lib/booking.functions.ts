@@ -3,7 +3,8 @@ import { z } from "zod";
 import { decisionSchema } from "./admin";
 import { decide } from "./admin.server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { cancelByGuest, confirmHold, createHold, viewBooking } from "./booking.server";
+import { cancelByGuest, confirmHold, createHold, viewBooking, guestAction } from "./booking.server";
+import { guestCommand } from "./guest-actions";
 import { quoteRequestSchema } from "./catalog.functions";
 
 const access = z.object({
@@ -30,6 +31,11 @@ export const startHold = createServerFn({ method: "POST" })
 export const getBooking = createServerFn({ method: "POST" })
   .validator((d) => access.parse(d))
   .handler(async ({ data }) => viewBooking(data.reference, data.token));
+
+export const submitGuestAction = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(guestCommand)
+  .handler(({ data, context }) => guestAction(context, data));
 
 export const confirmBooking = createServerFn({ method: "POST" })
   .validator((d) => access.parse(d))

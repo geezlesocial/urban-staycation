@@ -246,7 +246,9 @@ function Content({ data, save, decide }: { data: DeskData } & Actions) {
     case "notifications":
       return (
         <>
-          {data.section === "notifications" && <p>Requests awaiting a host decision</p>}
+          {data.section === "notifications" && (
+            <p>Booking requests and arrivals awaiting a host decision</p>
+          )}
           <Reservations data={data} save={save} decide={decide} />
         </>
       );

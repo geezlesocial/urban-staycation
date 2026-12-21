@@ -357,7 +357,28 @@ export async function loadAdmin(caller: Caller, section: Section, offset: number
         )
         .order("created_at", { ascending: false })
         .order("id");
-      if (section === "notifications") query = query.eq("status", "pending_request");
+      if (section === "notifications") {
+        const arrivals = checked(
+          await db
+            .from("booking_events")
+            .select("booking_id,to_status,bookings!inner(status)")
+            .in("to_status", ["check_in_requested", "checked_in"])
+            .eq("bookings.status", "confirmed"),
+        );
+        const checkedIn = new Set(
+          arrivals
+            .filter((event) => event.to_status === "checked_in")
+            .map((event) => event.booking_id),
+        );
+        const waiting = arrivals
+          .filter((event) => !checkedIn.has(event.booking_id))
+          .map((event) => event.booking_id);
+        query = waiting.length
+          ? query.or(
+              `status.eq.pending_request,and(status.eq.confirmed,id.in.(${waiting.join(",")}))`,
+            )
+          : query.eq("status", "pending_request");
+      }
       return {
         section,
         rows: checked(await query.range(offset, end)).map((row) => ({

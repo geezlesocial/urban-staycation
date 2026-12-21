@@ -1,5 +1,8 @@
 import type { Json } from "@/integrations/supabase/types";
-import { buildQuote, type QuoteRequest } from "@/lib/catalog.server";
+import { buildQuote, localToday, type QuoteRequest } from "@/lib/catalog.server";
+import type { z } from "zod";
+import { checked, type Caller } from "./access.server";
+import { guestOptions, type guestCommand } from "./guest-actions";
 import { createPaymongoCheckout, paymongoConfigured } from "@/lib/payments/paymongo.server";
 import { optionalUser } from "@/lib/supabase-public.server";
 import type { Quote } from "@/lib/pricing";
@@ -120,8 +123,70 @@ async function authorise(reference: string, token: string | undefined) {
   return { sb, booking: b, user };
 }
 
+export async function guestAction(caller: Caller, command: z.infer<typeof guestCommand>) {
+  const {
+    data: { user },
+    error,
+  } = await caller.supabase.auth.getUser();
+  if (error || !user?.email_confirmed_at || user.is_anonymous || user.id !== caller.userId)
+    throw new Error("Verify your account before continuing.");
+  const db = await admin();
+  const booking = checked(
+    await db
+      .from("bookings")
+      .select(
+        "id,user_id,status,arrival,departure,guest_name,property_id,properties(timezone,is_demo),booking_events(to_status),reviews(id)",
+      )
+      .eq("reference", command.reference)
+      .eq("user_id", user.id)
+      .single(),
+  );
+  const options = guestOptions(
+    booking,
+    user.id,
+    localToday(booking.properties.timezone),
+    booking.booking_events.map((event) => event.to_status),
+    !!booking.reviews,
+  );
+  if (!options[command.kind]) throw new Error("That action is not available for this stay.");
+  if (command.kind === "review") {
+    checked(
+      await db
+        .from("reviews")
+        .insert({
+          booking_id: booking.id,
+          user_id: user.id,
+          property_id: booking.property_id,
+          is_demo: booking.properties.is_demo,
+          author_name: booking.guest_name.trim().split(/\s+/)[0] || "Guest",
+          stayed_on: booking.arrival,
+          status: "pending",
+          body: command.body,
+          rating: command.rating,
+        })
+        .select("id")
+        .single(),
+    );
+  } else {
+    checked(
+      await db
+        .from("booking_events")
+        .insert({
+          booking_id: booking.id,
+          actor_id: user.id,
+          from_status: "confirmed",
+          to_status: "check_in_requested",
+          note: "Arrival reported by guest. Awaiting host check-in.",
+        })
+        .select("id")
+        .single(),
+    );
+  }
+  return true;
+}
+
 export async function viewBooking(reference: string, token: string | undefined) {
-  const { sb, booking } = await authorise(reference, token);
+  const { sb, booking, user } = await authorise(reference, token);
   let b = booking;
   if (
     (b.status === "hold" || b.status === "awaiting_payment") &&
@@ -132,7 +197,7 @@ export async function viewBooking(reference: string, token: string | undefined) 
     const again = await sb.from("bookings").select("*").eq("id", b.id).single();
     if (again.data) b = again.data;
   }
-  const [prop, events, payments] = await Promise.all([
+  const [prop, events, payments, review] = await Promise.all([
     sb
       .from("properties")
       .select(
@@ -150,11 +215,24 @@ export async function viewBooking(reference: string, token: string | undefined) 
       .select("kind,status,amount_minor,currency,provider,created_at")
       .eq("booking_id", b.id)
       .order("created_at"),
+    user && user.id === b.user_id && b.status === "completed"
+      ? sb.from("reviews").select("status").eq("booking_id", b.id).maybeSingle()
+      : null,
   ]);
+  if (prop.error || events.error || payments.error || review?.error)
+    throw new Error("Booking details unavailable");
   const online = paymongoConfigured() && b.currency === "PHP" && b.deposit_minor > 0;
   const instant = (b.quote as unknown as Snapshot)?.instantBook === true;
   return {
     reference: b.reference,
+    actions: guestOptions(
+      b,
+      user?.id,
+      localToday(prop.data.timezone),
+      events.data.map((event) => event.to_status),
+      !!review?.data,
+    ),
+    reviewStatus: review?.data?.status ?? null,
     status: b.status,
     arrival: b.arrival,
     departure: b.departure,

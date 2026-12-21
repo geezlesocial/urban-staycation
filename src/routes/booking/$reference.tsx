@@ -4,6 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { QuoteLines } from "@/components/stays/BookingPanel";
+import { GuestActions } from "@/components/stays/GuestActions";
 import { useAuth } from "@/hooks/use-auth";
 import { cancelBooking, confirmBooking, getBooking } from "@/lib/booking.functions";
 import { CANCELLATION, formatDate, formatMoney, label, STATUS_LABELS } from "@/lib/format";
@@ -44,7 +45,8 @@ function BookingPage() {
     refetchInterval: (query) =>
       query.state.data?.status === "awaiting_payment" ||
       query.state.data?.status === "hold" ||
-      query.state.data?.status === "pending_request"
+      query.state.data?.status === "pending_request" ||
+      query.state.data?.status === "confirmed"
         ? 15_000
         : false,
   });
@@ -103,7 +105,8 @@ function BookingPage() {
       <h1 className="mt-2 text-4xl font-semibold" data-testid="booking-status">
         {label(STATUS_LABELS, b.status)}
       </h1>
-      {user && !t && (
+      <GuestActions booking={b} verified={Boolean(user?.email_confirmed_at)} />
+      {user && b.actions.owner && (
         <Link
           to="/account/messages"
           search={{ reference }}
@@ -128,7 +131,7 @@ function BookingPage() {
           </p>
           <p className="mt-2 text-sm text-muted-foreground">
             {b.nextStep === "pay"
-              ? `You will be taken to our payment partner to pay ${formatMoney(b.depositMinor, b.currency)}. Your booking is confirmed only once the payment is verified.`
+              ? `Sandbox only: test ${formatMoney(b.depositMinor, b.currency)} with PayMongo. Do not use real payment details.`
               : "This is sent as a booking request. No money is taken now; the team reviews it and arranges payment with you."}
           </p>
           <Button

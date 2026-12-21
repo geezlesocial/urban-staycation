@@ -66,6 +66,8 @@ export const STATUS_LABELS: Record<string, string> = {
   pending_request: "Awaiting host",
   awaiting_payment: "Awaiting payment",
   confirmed: "Confirmed",
+  check_in_requested: "Check-in requested",
+  checked_in: "Checked in",
   declined: "Declined",
   cancelled: "Cancelled",
   expired: "Hold expired",

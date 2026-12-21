@@ -1,5 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { useRef, useEffect } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { formatDate, formatMoney, label, STATUS_LABELS } from "@/lib/format";
@@ -19,6 +21,8 @@ function Bookings() {
   const { userId } = Route.useRouteContext();
   const q = useQuery({
     queryKey: ["my-bookings", userId],
+    refetchInterval: 30000,
+    gcTime: 0,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("bookings")
@@ -30,6 +34,17 @@ function Bookings() {
       return data;
     },
   });
+  const previous = useRef(new Map<string, string>());
+  useEffect(() => {
+    if (!q.data) return;
+    for (const item of q.data) {
+      const key = userId + ":" + item.reference;
+      const before = previous.current.get(key);
+      if (before && before !== item.status)
+        toast.info(`${item.reference}: ${label(STATUS_LABELS, item.status)}`);
+      previous.current.set(key, item.status);
+    }
+  }, [q.data, userId]);
   return (
     <div className="container-page py-10 pb-28">
       <p className="eyebrow">Your account</p>
