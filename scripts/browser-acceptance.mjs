@@ -184,7 +184,21 @@ try {
             response.request().method() === "POST",
         );
         await setup.click();
-        const factor = await (await enrolled).json();
+        const factorResponse = await enrolled.catch(async () => {
+          diagnostic =
+            "factors=" +
+            authStatuses.join(",") +
+            ", setupVisible=" +
+            (await setup.isVisible()) +
+            ", codeVisible=" +
+            (await page.getByLabel("Six-digit authenticator code").isVisible()) +
+            ", errorVisible=" +
+            (await page
+              .getByText("Could not change sign-in security.", { exact: false })
+              .isVisible());
+          throw new Error("MFA enrollment response missing");
+        });
+        const factor = await factorResponse.json();
         assert(factor.totp?.secret);
         step = "MFA code verification " + role;
         if (Date.now() % 30000 > 26000) await wait(4100);

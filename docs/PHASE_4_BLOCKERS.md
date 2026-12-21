@@ -27,6 +27,10 @@ The app's public URL and publishable key do not provide ownership of the existin
 5. In a separate PayMongo test merchant account, confirm the enabled methods and test webhook. Enter the test key and webhook secret directly in the approved secret manager. Do not share their values here. Ask for a genuine sandbox transaction and refund test before considering collection.
 6. Confirm mail and private media providers, domain controls and delivery consent. Arrange backup retention, restore tests and responsible operators.
 
+## Payment environment marker
+
+The current ledger has no immutable sandbox-versus-live field. Reports conservatively omit every `paymongo` provider row, and notices label that provider as sandbox. Before any live activation, the managed payment transaction must record a trusted immutable environment or merchant account identifier, backfill and reconcile existing rows, and update report and notice filters to use that field. Provider name alone cannot distinguish test money from real money. Live payments remain disabled.
+
 ## Operational gaps
 
 | Capability | State | Requirement |
