@@ -411,6 +411,20 @@ try {
     assert.equal((await sql`select id from messages where conversation_id=${thread}`).length, 2);
     await sql`select public.manage_conversation(${thread},'resolve')`;
   });
+  await assert.rejects(
+    asUser(
+      support,
+      (sql) => sql`insert into messages(conversation_id,sender_id,sender_role,body,client_id)
+      values(${thread},${support},'staff','Premature reply','staff-resolved')`,
+    ),
+    /THREAD_RESOLVED/,
+  );
+  await asUser(
+    guest,
+    (sql) => sql`insert into messages(conversation_id,sender_id,sender_role,body,client_id)
+    values(${thread},${guest},'guest','Please reopen','guest-reopen')`,
+  );
+  assert.equal((await db`select status from conversations where id=${thread}`)[0].status, "open");
   await db`update conversations set assigned_to=${owner},status='open' where id=${thread}`;
   console.log(
     "PASS proposed managed access contract on disposable PostgreSQL; hosted policies unchanged",

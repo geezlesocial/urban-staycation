@@ -2,6 +2,8 @@
 
 **Release gate — PARTIALLY IMPLEMENTED.** Application guards reduce exposure through the desk. Direct API and Realtime authorization remain independent requirements. Do not provision a live owner, enable uploads, allow live payments or publish private typing yet.
 
+**Phase 5 update.** The [managed handoff](PHASE_5_MANAGED_HANDOFF.md) now includes reviewable [access](managed-proposals/001_access_contract.sql) and [owner](managed-proposals/002_owner_controls.sql) proposals. Disposable PostgreSQL tests exercise the access denials, verified staff AAL2 requirement, owner identity checks, first-owner grant, last-owner protection and role audit. These changes have **not** been applied to the Lovable-hosted database. Hosted direct REST, private Realtime, storage, session revocation and managed staging acceptance remain release blockers.
+
 ## Application checks available now
 
 Server functions use caller authentication. A privileged request rechecks the current Auth user, matching ID, verified email, non-anonymous identity, is_staff, a global user_roles grant, has_role and section permission. Enrolled accounts or STAFF_REQUIRE_MFA=true need an aal2 claim. The browser enrolls and verifies TOTP and offers revocation of other sessions. Global owner/admin have full desk scope. Staff receive operations and inbox access with booking money omitted. Support receives the dashboard conversation count and inbox. Property-only grants and housekeeping fail closed. The role grant UI is read-only. Check the [onboarding procedure](OWNER_ONBOARDING.md).

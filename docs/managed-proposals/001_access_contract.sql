@@ -245,11 +245,21 @@ create trigger conversation_insert_guard before insert on public.conversations
   for each row execute function public.conversation_insert_guard();
 create or replace function public.message_insert_guard()
 returns trigger language plpgsql security definer set search_path = '' as $$
-declare v_owner uuid;
+declare v_owner uuid; v_status text;
 begin
-  select user_id into v_owner from public.conversations where id = new.conversation_id;
+  select user_id,status into v_owner,v_status from public.conversations
+    where id = new.conversation_id for update;
   if not found or new.sender_id is distinct from auth.uid() then raise exception 'FORBIDDEN'; end if;
   new.sender_role := case when v_owner = auth.uid() then 'guest' else 'staff' end;
+  if new.sender_role = 'staff' and
+     (not public.access_thread(new.conversation_id)
+       or not public.access_thread_agent(new.conversation_id)) then
+    raise exception 'FORBIDDEN';
+  end if;
+  if v_status = 'resolved' then
+    if new.sender_role = 'staff' then raise exception 'THREAD_RESOLVED'; end if;
+    update public.conversations set status = 'open' where id = new.conversation_id;
+  end if;
   new.created_at := clock_timestamp();
   return new;
 end $$;
