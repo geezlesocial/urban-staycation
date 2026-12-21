@@ -270,6 +270,33 @@ try {
       assert(!result.error && result.data?.length === 0);
     }
     await stranger.auth.signOut();
+    step = "compare saved stays " + width;
+    const second = randomUUID();
+    await database`update properties set status='published' where id=${property}`;
+    await database`insert into properties(id,name,slug,property_type,destination_id,timezone,currency,status) values(${second},'Second stay',${"another-" + width},'loft',${destination},'UTC','PHP','published')`;
+    await database`insert into units(property_id,name,base_price_minor) values(${second},'Another unit',20000)`;
+    await database`insert into wishlists(user_id,property_id) values(${customer.userId},${property}),(${customer.userId},${second})`;
+    await guest.goto("/account/wishlist");
+    await guest.getByRole("checkbox", { name: /Compare QA stay/ }).check();
+    await guest.getByRole("checkbox", { name: /Compare Second stay/ }).check();
+    await guest.locator("#comparison").waitFor();
+    assert.equal(await guest.locator("#comparison article").count(), 2);
+    step = "confirmed booking handbook and calendar " + width;
+    const [unit] = await database`select id from units where property_id=${second}`;
+    const [hold] =
+      await database`select * from create_booking_hold(${second},array[${unit.id}::uuid],current_date+30,current_date+32,${customer.userId},'QA guest',${customer.credentials.email},null,1,0,0,null,'PHP',40000,20000,'{"houseRules":["Respect quiet hours"],"units":["Another unit"],"cancellationPolicy":"flexible","checkInTime":"14:00","checkOutTime":"11:00"}',null,${randomUUID()},15)`;
+    await database`select finalize_booking_hold(${hold.reference},'pending_request')`;
+    const [reservation] = await database`select id from bookings where reference=${hold.reference}`;
+    await database`select staff_decide_booking(${reservation.id},'confirmed',${manager.userId},'Approved')`;
+    await guest.goto("/booking/" + hold.reference);
+    await guest.getByText("Guest handbook", { exact: true }).click();
+    await guest.getByText("Respect quiet hours", { exact: true }).waitFor();
+    const calendar = guest.waitForEvent("download");
+    await button(guest, "Add stay to calendar").click();
+    const eventFile = await calendar;
+    assert.equal(await eventFile.failure(), null);
+    assert.equal(eventFile.suggestedFilename(), hold.reference + ".ics");
+    log(width + " wishlist comparison, confirmed guest handbook and calendar export passed");
     step = "logout";
     await guest.goto("/account/profile");
     await button(guest, "Sign out").click();
