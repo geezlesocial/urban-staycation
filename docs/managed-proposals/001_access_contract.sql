@@ -20,9 +20,36 @@ begin
   end if;
 end $$;
 
+-- Direct PostgREST requests must meet the same identity assurance as the desk.
+create or replace function public.access_verified_staff_identity()
+returns boolean language sql stable security definer set search_path = '' as $$
+  select auth.uid() is not null and (auth.jwt()->>'aal') = 'aal2'
+    and exists (select 1 from auth.users u where u.id = auth.uid()
+      and u.email_confirmed_at is not null and coalesce(u.is_anonymous,false) = false)
+    and exists (select 1 from auth.mfa_factors f where f.user_id = auth.uid()
+      and f.status = 'verified')
+$$;
+revoke all on function public.access_verified_staff_identity() from public, anon;
+grant execute on function public.access_verified_staff_identity() to authenticated, service_role;
+
+-- These legacy helpers still appear in other managed policies. Fail closed for
+-- scoped grants until each table has its own property-aware contract.
+create or replace function public.has_role(_user_id uuid, _role public.app_role)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select _user_id = auth.uid() and public.access_verified_staff_identity()
+    and exists (select 1 from public.user_roles r where r.user_id = _user_id
+      and r.role = _role and r.property_id is null)
+$$;
+create or replace function public.is_staff(_user_id uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select _user_id = auth.uid() and public.access_verified_staff_identity()
+    and exists (select 1 from public.user_roles r where r.user_id = _user_id
+      and r.property_id is null and r.role in ('owner','admin','staff','support'))
+$$;
+
 create or replace function public.access_global_manager()
 returns boolean language sql stable security definer set search_path = '' as $$
-  select exists (
+  select public.access_verified_staff_identity() and exists (
     select 1 from public.user_roles r
     where r.user_id = auth.uid() and r.property_id is null
       and r.role in ('owner', 'admin')
@@ -30,7 +57,7 @@ returns boolean language sql stable security definer set search_path = '' as $$
 $$;
 create or replace function public.access_global_desk()
 returns boolean language sql stable security definer set search_path = '' as $$
-  select exists (
+  select public.access_verified_staff_identity() and exists (
     select 1 from public.user_roles r
     where r.user_id = auth.uid() and r.property_id is null
       and r.role in ('owner', 'admin', 'staff', 'support')
@@ -38,7 +65,7 @@ returns boolean language sql stable security definer set search_path = '' as $$
 $$;
 create or replace function public.access_property_manager(p_property uuid)
 returns boolean language sql stable security definer set search_path = '' as $$
-  select exists (
+  select public.access_verified_staff_identity() and exists (
     select 1 from public.user_roles r
     where r.user_id = auth.uid() and r.property_id = p_property
       and r.role = 'admin'

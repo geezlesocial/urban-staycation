@@ -86,6 +86,7 @@ try {
       email_confirmed_at timestamptz,is_anonymous boolean not null default false);
     create table auth.mfa_factors(user_id uuid references auth.users(id),status text,factor_type text);
     create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+    create function auth.jwt() returns jsonb language sql stable as $$select jsonb_build_object('aal',current_setting('request.jwt.claim.aal',true))$$;
     grant usage on schema auth to authenticated,anon;create publication supabase_realtime;`);
   await db.unsafe(
     readFileSync(
@@ -106,6 +107,7 @@ try {
     db.begin(async (sql) => {
       await sql`set local role authenticated`;
       await sql`select set_config('request.jwt.claim.sub',${user},true)`;
+      await sql`select set_config('request.jwt.claim.aal','aal2',true)`;
       return action(sql);
     });
   await asUser(owner, async (sql) => {
@@ -268,12 +270,15 @@ try {
   await db`insert into auth.users(id) values(${support}),(${cleaner}),(${manager})`;
   await db`insert into properties(id,name,slug,property_type,destination_id,timezone,currency) values(${scope},'Other property','other','loft',${destination},'UTC','PHP')`;
   await db`insert into user_roles(user_id,role,property_id) values(${support},'support',null),(${cleaner},'housekeeping',${property}),(${manager},'admin',${scope})`;
+  await db`update auth.users set email_confirmed_at=now() where id in (${owner},${support},${manager})`;
+  await db`insert into auth.mfa_factors(user_id,status,factor_type) values(${owner},'verified','totp'),(${support},'verified','totp'),(${manager},'verified','totp')`;
   await db`update conversations set assigned_to=${owner} where id=${thread}`;
   const checkPrivileges = async (client) => {
     const asIdentity = (user, action) =>
       client.begin(async (sql) => {
         await sql`set local role authenticated`;
         await sql`select set_config('request.jwt.claim.sub',${user},true)`;
+        await sql`select set_config('request.jwt.claim.aal','aal2',true)`;
         return action(sql);
       });
     await assert.rejects(
@@ -342,6 +347,20 @@ try {
     ),
   );
   assert.deepEqual(await checkPrivileges(db), []);
+  await db.begin(async (sql) => {
+    await sql`set local role authenticated`;
+    await sql`select set_config('request.jwt.claim.sub',${owner},true)`;
+    await sql`select set_config('request.jwt.claim.aal','aal1',true)`;
+    assert.equal((await sql`select public.is_staff(${owner}) as allowed`)[0].allowed, false);
+    assert.equal((await sql`select public.access_global_manager() as allowed`)[0].allowed, false);
+    assert.equal((await sql`select id from payments`).length, 0);
+  });
+  await asUser(guest, async (sql) =>
+    assert.equal(
+      (await sql`select public.has_role(${owner},'owner') as allowed`)[0].allowed,
+      false,
+    ),
+  );
   await asUser(manager, async (sql) => {
     assert.equal(
       (await sql`select public.access_property_manager(${scope}) as allowed`)[0].allowed,
@@ -384,8 +403,6 @@ try {
   console.log(
     "PASS proposed managed access contract on disposable PostgreSQL; hosted policies unchanged",
   );
-  await db`update auth.users set email_confirmed_at=now() where id=${owner}`;
-  await db`insert into auth.mfa_factors(user_id,status,factor_type) values(${owner},'verified','totp')`;
   await db.unsafe(
     readFileSync(
       new URL("../docs/managed-proposals/002_owner_controls.sql", import.meta.url),
