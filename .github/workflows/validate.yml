@@ -66,7 +66,9 @@ jobs:
           tar -xzf "$RUNNER_TEMP/local.tgz" -C "$RUNNER_TEMP" supabase
           npm install --prefix "$RUNNER_TEMP/browser" --no-save --no-package-lock --ignore-scripts playwright-core@1.56.1
           cd "$RUNNER_TEMP/urban-stage"
+          export SUPABASE_WORKDIR="$RUNNER_TEMP/urban-stage"
           "$RUNNER_TEMP/supabase" init --yes >/dev/null 2>&1
+          test -f supabase/config.toml
           sed -i '/^\[auth.mfa.totp\]/,/^\[/ s/^\(enroll_enabled\|verify_enabled\) = false/\1 = true/' supabase/config.toml
           trap '"$RUNNER_TEMP/supabase" stop --no-backup >/dev/null 2>&1' EXIT
           "$RUNNER_TEMP/supabase" start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,mailpit >/dev/null 2>&1
