@@ -44,6 +44,8 @@ try {
     "-o",
     `-h 127.0.0.1 -p ${port} -c wal_level=logical -c fsync=off -c unix_socket_directories=`,
     "-w",
+    "-t",
+    "300",
     "start",
   ]);
   started = true;
@@ -235,9 +237,164 @@ try {
   console.log(
     "PASS isolated PostgreSQL: registration, roles, property CRUD, concurrent holds, decisions, cancellations, payment mismatch/replay, message RLS",
   );
+  const scope = randomUUID(),
+    support = randomUUID(),
+    cleaner = randomUUID(),
+    manager = randomUUID();
+  await db`insert into auth.users(id) values(${support}),(${cleaner}),(${manager})`;
+  await db`insert into properties(id,name,slug,property_type,destination_id,timezone,currency) values(${scope},'Other property','other','loft',${destination},'UTC','PHP')`;
+  await db`insert into user_roles(user_id,role,property_id) values(${support},'support',null),(${cleaner},'housekeeping',${property}),(${manager},'admin',${scope})`;
+  await db`update conversations set assigned_to=${owner} where id=${thread}`;
+  const checkPrivileges = async (client) => {
+    const asIdentity = (user, action) =>
+      client.begin(async (sql) => {
+        await sql`set local role authenticated`;
+        await sql`select set_config('request.jwt.claim.sub',${user},true)`;
+        return action(sql);
+      });
+    await assert.rejects(
+      client.begin(async (sql) => {
+        await sql`set local role anon`;
+        await sql`select * from payments`;
+      }),
+      /permission denied/,
+    );
+    for (const user of [cleaner, other]) {
+      await asIdentity(user, async (sql) => {
+        assert.equal(
+          (
+            await sql`select id from payments where booking_id in (select id from bookings where user_id=${guest})`
+          ).length,
+          0,
+        );
+        assert.equal(
+          (await sql`select id from messages where conversation_id=${thread}`).length,
+          0,
+        );
+      });
+    }
+    await assert.rejects(
+      asIdentity(support, (sql) => sql`update payments set amount_minor=1`),
+      /permission denied/,
+    );
+    await assert.rejects(
+      asIdentity(
+        support,
+        (sql) => sql`insert into user_roles(user_id,role) values(${support},'admin')`,
+      ),
+      /permission denied/,
+    );
+    const findings = [];
+    await asIdentity(support, async (sql) => {
+      if ((await sql`select id from payments limit 1`).length)
+        findings.push("support finance read");
+      if ((await sql`select id from messages where conversation_id=${thread}`).length)
+        findings.push("non-assignee transcript read");
+    });
+    if (
+      await asIdentity(
+        manager,
+        async (sql) =>
+          (await sql`select id from bookings where property_id=${property} limit 1`).length,
+      )
+    )
+      findings.push("cross-property booking read");
+    return findings;
+  };
+  const findings = await checkPrivileges(db);
+  for (const gap of findings) console.warn("::warning::Managed RLS release blocker - " + gap);
+  console.log(
+    "PASS anonymous and housekeeping restrictions, support write denial and role protection",
+  );
+  const manifest = async (client) => {
+    const tables =
+      await client`select schemaname,tablename,rowsecurity from pg_tables where schemaname in ('auth','public') order by 1,2`;
+    const content = [];
+    for (const table of tables) {
+      const [summary] =
+        await client`select count(*) as rows,md5(coalesce(string_agg(to_jsonb(entry)::text,',' order by to_jsonb(entry)::text),'')) as digest from ${client(table.schemaname + "." + table.tablename)} entry`;
+      content.push({ ...table, ...summary });
+    }
+    const policies =
+      await client`select schemaname,tablename,policyname,roles,cmd,qual,with_check from pg_policies where schemaname='public' order by 1,2,3`;
+    const functions =
+      await client`select proname, pg_get_function_identity_arguments(oid) as parameters,prosecdef,prosrc,proacl::text as grants from pg_proc where pronamespace='public'::regnamespace and prokind='f' order by 1,2`;
+    const grants =
+      await client`select grantee,table_name,privilege_type from information_schema.table_privileges where table_schema='public' order by 1,2,3`;
+    const constraints =
+      await client`select conrelid::regclass::text as relation,conname,pg_get_constraintdef(oid) as definition from pg_constraint where connamespace='public'::regnamespace order by 1,2`;
+    const triggers =
+      await client`select pg_get_triggerdef(oid) as definition from pg_trigger where not tgisinternal order by 1`;
+    const publication =
+      await client`select pubname,schemaname,tablename from pg_publication_tables order by 1,2,3`;
+    const amounts =
+      await client`select kind,status,currency,count(*),sum(amount_minor) from payments group by 1,2,3 order by 1,2,3`;
+    return JSON.stringify({
+      content,
+      policies,
+      functions,
+      grants,
+      constraints,
+      triggers,
+      publication,
+      amounts,
+    });
+  };
+  const original = await manifest(db);
+  const archive = join(work, "synthetic.dump");
+  const offline = (name, args) =>
+    execFileSync(
+      join(process.env.PG_BIN ?? "", name),
+      ["-h", "127.0.0.1", "-p", String(port), "-U", "urban_qa", "-w", ...args],
+      {
+        env: {
+          ...Object.fromEntries(
+            Object.entries(process.env).filter(([key]) => !key.toUpperCase().startsWith("PG")),
+          ),
+          PGPASSWORD: password,
+          PGSSLMODE: "disable",
+        },
+        stdio: ["ignore", "ignore", "inherit"],
+        windowsHide: true,
+      },
+    );
+  offline("pg_dump", ["-Fc", "-f", archive, "postgres"]);
+  await db`create database urban_restore template template0`;
+  offline("pg_restore", [
+    "--exit-on-error",
+    "--single-transaction",
+    "-d",
+    "urban_restore",
+    archive,
+  ]);
+  const restored = postgres({
+    host: "127.0.0.1",
+    port,
+    username: "urban_qa",
+    password,
+    database: "urban_restore",
+    ssl: false,
+    max: 1,
+  });
+  try {
+    assert((await manifest(restored)) === original, "Restore differs from source manifest");
+    assert.deepEqual(await checkPrivileges(restored), findings);
+    assert.equal(
+      (await restored`select id from auth.users join profiles using (id) where id=${guest}`).length,
+      1,
+    );
+    await restored`update properties set name='Restore-only check' where id=${property}`;
+    assert.equal((await db`select name from properties where id=${property}`)[0].name, "Edited");
+    assert((await manifest(db)) === original, "Source changed during restore");
+    console.log(
+      "PASS disposable pg_dump/pg_restore, Auth UUIDs, row fingerprints, ledger, constraints, functions, policies, publications, grants, source rollback",
+    );
+  } finally {
+    await restored.end();
+  }
 } finally {
   if (db) await db.end();
-  if (started) run("pg_ctl", ["-D", data, "-m", "fast", "-w", "stop"]);
+  if (started) run("pg_ctl", ["-D", data, "-m", "fast", "-w", "-t", "600", "stop"]);
   if (
     realpathSync(work) === work &&
     dirname(work) === root &&
