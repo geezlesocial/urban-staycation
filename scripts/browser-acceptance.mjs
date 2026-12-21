@@ -36,6 +36,7 @@ try {
   assert.equal(process.env.RUNNER_ENVIRONMENT, "github-hosted");
   const root = process.env.RUNNER_TEMP;
   assert(root);
+  step = "read disposable stack status";
   const settings = JSON.parse(
     execFileSync(root + "/supabase", ["status", "-o", "json"], {
       cwd: root + "/urban-stage",
@@ -44,6 +45,7 @@ try {
     }),
   );
   const { API_URL, DB_URL, ANON_KEY, SERVICE_ROLE_KEY } = settings;
+  step = "verify disposable connection addresses";
   assert(API_URL === "http://127.0.0.1:54321" && ANON_KEY && SERVICE_ROLE_KEY);
   const connection = new URL(DB_URL);
   assert(
