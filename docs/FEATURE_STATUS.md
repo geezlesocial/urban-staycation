@@ -2,6 +2,8 @@
 
 This is a capability matrix, not a release certificate. The starting point is commit 4943a4d on draft PR #1. Hosted acceptance is still outstanding. The concrete local and CI checks and exceptions are in [release readiness](RELEASE_READINESS.md).
 
+Phase 5 adds proposed managed authorization and owner controls plus an application path for managed conversation RPCs. These proposals do not turn read-only staff, refund, housekeeping, maintenance or notification routes into completed write workflows. See the [managed handoff](PHASE_5_MANAGED_HANDOFF.md) before classifying any of those operations as ready.
+
 ## How to read the matrix
 
 - **COMPLETED AND VERIFIED** applies to the named test environment and specific operation.
