@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { imageType, sendSchema, unread } from "@/lib/messages";
+import { imageType, sendSchema, unread, canHandle, historySchema } from "@/lib/messages";
 import { history, updateThread, send } from "@/lib/messages.server";
 import type { Caller } from "@/lib/access.server";
 import { photoPath, publicPhoto } from "@/lib/media.server";
@@ -30,6 +30,33 @@ describe("Private inbox", () => {
     ];
     expect(unread(thread, messages, true)).toBe(1);
     expect(unread(thread, messages, false)).toBe(1);
+  });
+  it("preserves microseconds on long threads and rejects malformed cursors", () => {
+    const messages = Array.from({ length: 130 }, () => ({
+      sender_role: "staff",
+      created_at: "2026-12-15T09:30:00.123002Z",
+    }));
+    expect(
+      unread(
+        { guest_last_read_at: "2026-12-15T09:30:00.123001Z", staff_last_read_at: null },
+        messages,
+        false,
+      ),
+    ).toBe(130);
+    expect(
+      historySchema.safeParse({ staff: false, id, cursor: { at: messages[0]!.created_at, id } })
+        .success,
+    ).toBe(true);
+    expect(
+      historySchema.safeParse({ staff: false, id, cursor: { at: "today,created_at.is.null", id } })
+        .success,
+    ).toBe(false);
+  });
+  it("restricts handling assigned work to managers and the assignee", () => {
+    expect(canHandle(null, id, "support")).toBe(true);
+    expect(canHandle(id, id, "support")).toBe(true);
+    expect(canHandle(id, "other", "staff")).toBe(false);
+    expect(canHandle(id, "other", "admin")).toBe(true);
   });
   it("rejects another user's thread even if a broader policy returns it", async () => {
     await expect(history(member("different"), false, id, 10)).rejects.toThrow("Forbidden");

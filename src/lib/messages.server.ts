@@ -1,51 +1,90 @@
 import { checked, requireStaff, type Caller } from "./access.server";
-import { unread, attachmentName, type Send } from "./messages";
+import { everyPage } from "./pages.server";
+import { unread, attachmentName, canHandle, type HistoryCursor, type Send } from "./messages";
 import { storeImage } from "./media.server";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
 async function member(caller: Caller, staff: boolean, id: string) {
-  if (staff) await requireStaff(caller, "messages");
+  const role = staff ? await requireStaff(caller, "messages") : null;
   const thread = checked(
     await caller.supabase
       .from("conversations")
-      .select("id,user_id,status,last_message_at")
+      .select("id,user_id,status,assigned_to,last_message_at")
       .eq("id", id)
       .single(),
   );
-  if (!staff && thread.user_id !== caller.userId) throw new Error("Forbidden");
+  if (role ? !canHandle(thread.assigned_to, caller.userId, role) : thread.user_id !== caller.userId)
+    throw new Error("Forbidden");
   return thread;
 }
 
 export async function inbox(caller: Caller, staff: boolean) {
-  if (staff) await requireStaff(caller, "messages");
-  let query = caller.supabase
-    .from("conversations")
-    .select(
-      "id,subject,status,assigned_to,last_message_at,guest_last_read_at,staff_last_read_at,messages(sender_role,created_at)",
-    )
-    .order("last_message_at", { ascending: false })
-    .order("created_at", { referencedTable: "messages", ascending: false })
-    .limit(100, { referencedTable: "messages" })
-    .limit(100);
-  if (!staff) query = query.eq("user_id", caller.userId);
-  return checked(await query).map(({ messages, ...thread }) => ({
-    ...thread,
-    unread: unread(thread, messages, staff),
-  }));
+  const role = staff ? await requireStaff(caller, "messages") : null;
+  const threads = await everyPage((first, last) => {
+    let query = caller.supabase
+      .from("conversations")
+      .select(
+        "id,subject,status,assigned_to,last_message_at,guest_last_read_at,staff_last_read_at",
+        { count: "exact" },
+      )
+      .order("last_message_at", { ascending: false })
+      .order("id")
+      .range(first, last);
+    if (!role) query = query.eq("user_id", caller.userId);
+    else if (role !== "owner" && role !== "admin")
+      query = query.or(`assigned_to.is.null,assigned_to.eq.${caller.userId}`);
+    return query;
+  });
+  const result = [];
+  for (let start = 0; start < threads.length; start += 40) {
+    const batch = threads.slice(start, start + 40);
+    const incoming = await everyPage((first, last) =>
+      caller.supabase
+        .from("messages")
+        .select("id,conversation_id,created_at,sender_role", { count: "exact" })
+        .in(
+          "conversation_id",
+          batch.map((thread) => thread.id),
+        )
+        .eq("sender_role", staff ? "guest" : "staff")
+        .order("id")
+        .range(first, last),
+    );
+    for (const thread of batch)
+      result.push({
+        ...thread,
+        unread: unread(
+          thread,
+          incoming.filter((row) => row.conversation_id === thread.id),
+          staff,
+        ),
+      });
+  }
+  return result;
 }
 
-export async function history(caller: Caller, staff: boolean, id: string, limit: number) {
+export async function history(
+  caller: Caller,
+  staff: boolean,
+  id: string,
+  limit: number,
+  cursor?: HistoryCursor,
+  search?: string,
+) {
   await member(caller, staff, id);
-  const rows = checked(
-    await caller.supabase
-      .from("messages")
-      .select("id,body,sender_role,created_at")
-      .eq("conversation_id", id)
-      .order("created_at", { ascending: false })
-      .order("id")
-      .limit(limit),
-  );
-  return rows.reverse();
+  let query = caller.supabase
+    .from("messages")
+    .select("id,body,sender_role,created_at")
+    .eq("conversation_id", id)
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(limit);
+  if (cursor)
+    query = query.or(
+      `created_at.lt.${cursor.at},and(created_at.eq.${cursor.at},id.lt.${cursor.id})`,
+    );
+  if (search) query = query.ilike("body", `%${search.replace(/[\\%_]/g, "\\$&")}%`);
+  return checked(await query).reverse();
 }
 
 export async function send(caller: Caller, input: Send, upload = false) {
@@ -106,10 +145,10 @@ export async function updateThread(
   caller: Caller,
   staff: boolean,
   id: string,
-  action: "read" | "assign" | "resolve" | "reopen",
+  action: "read" | "assign" | "release" | "resolve" | "reopen",
   last?: string,
 ) {
-  await member(caller, staff, id);
+  const thread = await member(caller, staff, id);
   const db = caller.supabase;
   if (action === "read" && last) {
     const message = checked(
@@ -124,19 +163,33 @@ export async function updateThread(
     const receipt = staff
       ? { staff_last_read_at: message.created_at }
       : { guest_last_read_at: message.created_at };
-    const { error } = await db
+    const receiptQuery = db
       .from("conversations")
       .update(receipt)
       .eq("id", id)
       .or(`${column}.is.null,${column}.lt.${message.created_at}`);
+    const { error } = await (thread.assigned_to
+      ? receiptQuery.eq("assigned_to", thread.assigned_to)
+      : receiptQuery.is("assigned_to", null));
     if (error) throw new Error("Could not mark messages read.");
   } else {
     if (!staff || action === "read") throw new Error("Forbidden");
     const fields =
       action === "assign"
         ? { assigned_to: caller.userId }
-        : { status: action === "resolve" ? "resolved" : "open" };
-    checked(await db.from("conversations").update(fields).eq("id", id).select("id").single());
+        : action === "release"
+          ? { assigned_to: null }
+          : { status: action === "resolve" ? "resolved" : "open" };
+    const update = db.from("conversations").update(fields).eq("id", id).eq("status", thread.status);
+    checked(
+      await (
+        thread.assigned_to
+          ? update.eq("assigned_to", thread.assigned_to)
+          : update.is("assigned_to", null)
+      )
+        .select("id")
+        .single(),
+    );
   }
   return true;
 }

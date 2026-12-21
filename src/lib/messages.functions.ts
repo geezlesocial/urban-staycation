@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { threadSchema, sendSchema } from "./messages";
+import { threadSchema, sendSchema, historySchema, pageSize } from "./messages";
 import { inbox, history, send, updateThread, uploadChat, getAttachment } from "./messages.server";
 
 export const listThreads = createServerFn({ method: "POST" })
@@ -10,8 +10,10 @@ export const listThreads = createServerFn({ method: "POST" })
   .handler(({ context, data }) => inbox(context, data.staff));
 export const listMessages = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator(threadSchema.extend({ limit: z.int().min(1).max(1000) }))
-  .handler(({ context, data }) => history(context, data.staff, data.id, data.limit));
+  .validator(historySchema)
+  .handler(({ context, data }) =>
+    history(context, data.staff, data.id, pageSize, data.cursor, data.search),
+  );
 export const sendMessage = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(sendSchema)
@@ -20,7 +22,7 @@ export const changeThread = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
     threadSchema.extend({
-      action: z.enum(["read", "assign", "resolve", "reopen"]),
+      action: z.enum(["read", "assign", "release", "resolve", "reopen"]),
       last: z.uuid().optional(),
     }),
   )

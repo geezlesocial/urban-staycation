@@ -2,6 +2,21 @@ import { z } from "zod";
 import type { Tables } from "@/integrations/supabase/types";
 
 export const threadSchema = z.object({ staff: z.boolean(), id: z.uuid() });
+export const historySchema = threadSchema.extend({
+  cursor: z.object({ at: z.iso.datetime({ offset: true }), id: z.uuid() }).optional(),
+  search: z.string().trim().max(100).optional(),
+});
+export type HistoryCursor = z.infer<typeof historySchema>["cursor"];
+export const pageSize = 50;
+export function messageAfter(timestamp: string, receipt: string) {
+  const micros = (value: string) =>
+    Number((value.match(/\.(\d+)/)?.[1] ?? "").padEnd(6, "0").slice(3, 6));
+  const difference = Date.parse(timestamp) - Date.parse(receipt);
+  return difference > 0 || (difference === 0 && micros(timestamp) > micros(receipt));
+}
+export function canHandle(assignment: string | null, userId: string, role: string) {
+  return assignment === null || assignment === userId || role === "owner" || role === "admin";
+}
 export const sendSchema = threadSchema.extend({
   clientId: z.uuid(),
   body: z.string().trim().min(1).max(4000),
@@ -25,7 +40,7 @@ export function unread(
   return messages.filter(
     (message) =>
       message.sender_role === (staff ? "guest" : "staff") &&
-      (!read || Date.parse(message.created_at) > Date.parse(read)),
+      (!read || messageAfter(message.created_at, read)),
   ).length;
 }
 export const attachmentName = /^attachment:([a-f0-9-]{36}\.(?:jpg|png|webp))$/;

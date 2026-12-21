@@ -1,11 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { attachmentName, type Send } from "@/lib/messages";
+import {
+  attachmentName,
+  type Send,
+  type HistoryCursor,
+  pageSize,
+  messageAfter,
+} from "@/lib/messages";
 import {
   listMessages,
   sendMessage,
@@ -59,18 +65,24 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
   const threads = useThreads(userId, staff);
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<string | null>(property || reference ? "" : null);
-  const [limit, setLimit] = useState(100);
+  const [visible, setVisible] = useState(25);
+  const [messageSearch, setMessageSearch] = useState("");
+  const [filter, setFilter] = useState("all");
   const [body, setBody] = useState("");
   const [subject, setSubject] = useState(
     reference ? `Booking ${reference}` : property ? `Inquiry: ${property}` : "Stay support",
   );
   const pending = useRef<Send | null>(null);
   const viewport = useRef<HTMLDivElement>(null);
-  const id = selected ?? threads.data?.[0]?.id ?? "";
-  const thread = threads.data?.find((item) => item.id === id);
-  const history = useQuery({
-    queryKey: ["history", userId, staff, id, limit],
-    queryFn: () => listMessages({ data: { id, staff, limit } }),
+  const thread = threads.data?.find((item) => item.id === selected);
+  const id = thread?.id ?? "";
+  const history = useInfiniteQuery({
+    queryKey: ["history", userId, staff, id, messageSearch],
+    initialPageParam: undefined as HistoryCursor,
+    queryFn: ({ pageParam }) =>
+      listMessages({ data: { id, staff, cursor: pageParam, search: messageSearch } }),
+    getNextPageParam: (page) =>
+      page.length === pageSize && page[0] ? { at: page[0].created_at, id: page[0].id } : undefined,
     enabled: !!id,
     gcTime: 0,
     refetchInterval: 15000,
@@ -80,7 +92,7 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
     void cache.invalidateQueries({ queryKey: ["inbox", userId] });
     void cache.invalidateQueries({ queryKey: ["history", userId] });
   };
-  const last = history.data?.at(-1)?.id;
+  const last = messageSearch ? undefined : history.data?.pages[0]?.at(-1)?.id;
   useEffect(() => {
     if (!last || !id) return;
     const mark = () => {
@@ -98,6 +110,9 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
     mutationFn: (data: Send) => sendMessage({ data }),
     onSuccess: (threadId) => {
       setSelected(threadId);
+      setMessageSearch("");
+      setFilter("all");
+      setSearch("");
       setBody("");
       pending.current = null;
       refresh();
@@ -105,7 +120,7 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
     onError: () => toast.error("Not sent. Your message is still here — retry when connected."),
   });
   const update = useMutation({
-    mutationFn: (action: "assign" | "resolve" | "reopen") =>
+    mutationFn: (action: "assign" | "release" | "resolve" | "reopen") =>
       changeThread({ data: { id, staff, action } }),
     onSuccess: refresh,
     onError: () => toast.error("Conversation not updated"),
@@ -125,7 +140,7 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
     setSelected(next);
     setBody("");
     pending.current = null;
-    setLimit(100);
+    setMessageSearch("");
   };
   if (threads.isPending) return <p role="status">Opening inbox…</p>;
   if (threads.isError)
@@ -137,6 +152,11 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
         </button>
       </p>
     );
+  const matches = threads.data.filter(
+    (item) =>
+      item.subject.toLowerCase().includes(search.toLowerCase()) &&
+      (filter === "all" || item.status === filter || (filter === "unread" && item.unread > 0)),
+  );
   const otherRead = staff ? thread?.guest_last_read_at : thread?.staff_last_read_at;
   return (
     <div
@@ -154,35 +174,62 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
               aria-label="Search conversations"
               placeholder="Search by subject"
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setVisible(25);
+              }}
             />
+            <select
+              aria-label="Filter conversations"
+              className="w-full rounded border bg-background p-2"
+              value={filter}
+              onChange={(event) => {
+                setFilter(event.target.value);
+                setVisible(25);
+              }}
+            >
+              <option value="all">All conversations</option>
+              <option value="open">Open</option>
+              <option value="unread">Unread</option>
+              <option value="resolved">Resolved</option>
+            </select>
             <div className={`${compact ? "max-h-24" : "max-h-52 md:max-h-[60vh]"} overflow-auto`}>
-              {threads.data
-                .filter((item) => item.subject.toLowerCase().includes(search.toLowerCase()))
-                .map((item) => (
-                  <button
-                    key={item.id}
-                    disabled={send.isPending}
-                    onClick={() => select(item.id)}
-                    aria-pressed={item.id === id}
-                    className="block w-full rounded-xl p-3 text-left hover:bg-muted aria-pressed:bg-secondary"
-                  >
-                    <strong className="block truncate">{item.subject}</strong>
-                    {item.status}{" "}
-                    {item.unread > 0 && (
-                      <span className="font-bold text-primary">· {item.unread} unread</span>
-                    )}
-                    <span className="block text-xs text-muted-foreground">
-                      {new Date(item.last_message_at).toLocaleString()}
-                    </span>
-                  </button>
-                ))}
+              {matches.slice(0, visible).map((item) => (
+                <button
+                  key={item.id}
+                  disabled={send.isPending}
+                  onClick={() => select(item.id)}
+                  aria-pressed={item.id === id}
+                  className="block w-full rounded-xl p-3 text-left hover:bg-muted aria-pressed:bg-secondary"
+                >
+                  <strong className="block truncate">{item.subject}</strong>
+                  {item.status}{" "}
+                  {item.unread > 0 && (
+                    <span className="font-bold text-primary">· {item.unread} unread</span>
+                  )}
+                  <span className="block text-xs text-muted-foreground">
+                    {new Date(item.last_message_at).toLocaleString()}
+                  </span>
+                </button>
+              ))}
+              {matches.length > visible && (
+                <Button variant="outline" onClick={() => setVisible(visible + 25)}>
+                  More conversations
+                </Button>
+              )}
+              {!matches.length && <p>No matches</p>}
             </div>
           </>
         )}
       </div>
-      {staff && !id ? (
-        <p>No conversations yet. New guest questions will appear here.</p>
+      {!id && (staff || selected || (selected === null && threads.data.length > 0)) ? (
+        <p role="status">
+          {!threads.data.length
+            ? "No conversations yet."
+            : selected
+              ? "Refreshing conversation access…"
+              : "Choose a conversation to read messages."}
+        </p>
       ) : (
         <section className="min-w-0 space-y-3 rounded-2xl border bg-card p-4">
           {id ? (
@@ -202,6 +249,16 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
                         ? "Take over"
                         : "Assign to me"}
                   </Button>
+                  {thread.assigned_to === userId && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={update.isPending}
+                      onClick={() => update.mutate("release")}
+                    >
+                      Return to queue
+                    </Button>
+                  )}
                   <Button
                     size="sm"
                     variant="outline"
@@ -212,6 +269,14 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
                   </Button>
                 </div>
               )}
+              <Input
+                type="search"
+                aria-label="Search messages"
+                maxLength={100}
+                placeholder="Search messages"
+                value={messageSearch}
+                onChange={(event) => setMessageSearch(event.target.value)}
+              />
               <div
                 ref={viewport}
                 role="log"
@@ -227,48 +292,74 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
                   </p>
                 ) : (
                   <>
-                    {history.data.length === limit && limit < 1000 && (
-                      <Button variant="outline" onClick={() => setLimit(limit + 100)}>
-                        Earlier messages
+                    {history.hasNextPage && (
+                      <Button
+                        variant="outline"
+                        disabled={history.isFetching}
+                        onClick={() => void history.fetchNextPage()}
+                      >
+                        {history.isFetchingNextPage ? "Loading…" : "Earlier messages"}
                       </Button>
                     )}
-                    {history.data.map((message) => {
-                      const own = message.sender_role === (staff ? "staff" : "guest");
-                      return (
-                        <div
-                          key={message.id}
-                          className={`w-fit max-w-[90%] rounded-2xl p-3 ${own ? "ml-auto bg-primary text-primary-foreground" : "bg-secondary"}`}
-                        >
-                          {attachmentName.test(message.body) ? (
-                            <button
-                              className="underline"
-                              onClick={() =>
-                                void downloadAttachment({
-                                  data: { id, staff, messageId: message.id },
-                                })
-                                  .then((url) => window.location.assign(url))
-                                  .catch(() => toast.error("Attachment unavailable"))
-                              }
-                            >
-                              Download image
-                            </button>
-                          ) : (
-                            <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-                              {message.body}
-                            </p>
-                          )}
-                          <small className="block pt-1">
-                            {own ? "You" : staff ? "Guest" : "Staff"} ·{" "}
-                            {new Date(message.created_at).toLocaleString()}
-                            {own &&
-                            otherRead &&
-                            Date.parse(otherRead) >= Date.parse(message.created_at)
-                              ? " · Read"
-                              : ""}
-                          </small>
-                        </div>
-                      );
-                    })}
+                    {!history.data.pages[0]?.length && <p>No messages found.</p>}
+                    {history.data.pages
+                      .slice()
+                      .reverse()
+                      .flat()
+                      .map((message) => {
+                        const own = message.sender_role === (staff ? "staff" : "guest");
+                        return (
+                          <div
+                            key={message.id}
+                            className={`w-fit max-w-[90%] rounded-2xl p-3 ${own ? "ml-auto bg-primary text-primary-foreground" : "bg-secondary"}`}
+                          >
+                            {attachmentName.test(message.body) ? (
+                              <button
+                                className="underline"
+                                onClick={() =>
+                                  void downloadAttachment({
+                                    data: { id, staff, messageId: message.id },
+                                  })
+                                    .then((url) => window.location.assign(url))
+                                    .catch(() => toast.error("Attachment unavailable"))
+                                }
+                              >
+                                Download image
+                              </button>
+                            ) : (
+                              <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+                                {message.body}
+                              </p>
+                            )}
+                            <small className="block pt-1">
+                              {own ? "You" : staff ? "Guest" : "Staff"} ·{" "}
+                              {new Date(message.created_at).toLocaleString()}
+                              {own && otherRead && !messageAfter(message.created_at, otherRead)
+                                ? " · Read"
+                                : ""}
+                            </small>
+                            {!attachmentName.test(message.body) &&
+                              !(staff && thread?.status === "resolved") && (
+                                <button
+                                  type="button"
+                                  disabled={send.isPending}
+                                  className="min-h-9 text-xs underline"
+                                  onClick={() => {
+                                    const quote =
+                                      "> " + message.body.replace(/\s+/g, " ").slice(0, 150) + "\n";
+                                    if (quote.length + body.length > 4000)
+                                      return void toast.error(
+                                        "Shorten the message to include a quote.",
+                                      );
+                                    setBody(quote + body);
+                                  }}
+                                >
+                                  Quote reply
+                                </button>
+                              )}
+                          </div>
+                        );
+                      })}
                   </>
                 )}
               </div>
@@ -352,6 +443,11 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
                   />
                 </label>
               )}
+              {send.isPaused && (
+                <p role="status">Offline. Waiting to send. Keep this conversation open.</p>
+              )}
+              {send.isError && <p role="alert">Message unsent. Retry with Send message.</p>}
+              {upload.isPending && <p role="status">Uploading image…</p>}
               <Button disabled={send.isPending || !body.trim() || (!id && !subject.trim())}>
                 {send.isPending ? "Sending…" : "Send message"}
               </Button>
