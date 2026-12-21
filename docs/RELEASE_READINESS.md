@@ -44,3 +44,7 @@ The CI script runs only on a GitHub-hosted runner. It checks the CLI loopback AP
 2. Require transactional booking revisions, locked arrivals and settlement, scheduled hold expiry and immutable ledger reconciliation. Verify payment and refund providers independently.
 3. Test private media, multiple staff receipts, reconnect under revoked access and notification delivery. Reconcile reporting against a known ledger and inventory history.
 4. Complete the [remaining module matrix](FEATURE_STATUS.md), physical device and accessibility checks, incident drills and monitored staging sign-off. Only the business owner may authorize a separate release.
+
+## Phase 4 checkpoint
+
+[CI run 50841781954](https://github.com/geezlesocial/urban-staycation/actions/runs/50841781954) passed 56 unit tests in 14 files, TypeScript, zero-warning ESLint, disposable PostgreSQL migration and authorization probes, production build, and isolated browser acceptance at 390px and 1440px. The local PostgreSQL backup/restore rehearsal also exited 0. The browser test uses synthetic users and local Auth; no hosted staging or genuine PayMongo merchant acceptance took place. See [Phase 4 acceptance](PHASE_4_ACCEPTANCE.md) and [external blockers](PHASE_4_BLOCKERS.md). Production remains **NO GO** while managed RLS, owner grant transaction, transactional booking revisions, private storage, payment environment tracking and hosted acceptance remain incomplete.
