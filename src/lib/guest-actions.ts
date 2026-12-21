@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Tables } from "@/integrations/supabase/types";
+import { ledgerAmounts } from "./ledger";
 
 const reference = z.string().regex(/^MUS-[A-Z0-9]{8}$/);
 export const guestCommand = z.discriminatedUnion("kind", [
@@ -38,16 +39,9 @@ export function outstanding(
   currency: string,
   payments: { kind: string; status: string; currency: string; amountMinor: number }[],
 ) {
-  let balance = total;
-  for (const payment of payments) {
-    if (
-      payment.currency !== currency ||
-      payment.status === "review" ||
-      payment.status === "refunded" ||
-      payment.kind === "refund"
-    )
-      return null;
-    if (payment.status === "paid") balance -= payment.amountMinor;
-  }
-  return balance >= 0 ? balance : null;
+  const result = ledgerAmounts(currency, payments);
+  const balance = total - result.net;
+  return result.exceptions || !Number.isSafeInteger(total) || total < 0 || balance < 0
+    ? null
+    : balance;
 }

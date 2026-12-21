@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { nightsBetween } from "./pricing";
 import { occupiedNights } from "./availability";
+import { ledgerAmounts } from "./ledger";
 import type { Tables } from "@/integrations/supabase/types";
 
 export const reportFilter = z
@@ -124,31 +125,23 @@ export function summarize(
         if (sale.user_id) customers.set(sale.user_id, (customers.get(sale.user_id) ?? 0) + 1);
       }
       if (sale.status === "cancelled") cancelled++;
-      let incoming = 0,
-        outgoing = 0,
-        reversed = 0;
-      for (const entry of ledger.get(sale.id) ?? []) {
-        if (/^(paymongo|test|sandbox|demo)$/i.test(entry.provider)) continue;
-        if (entry.currency !== currency || entry.status === "review") {
-          exceptions++;
-          continue;
-        }
-        const amount = entry.amount_minor;
-        if (entry.kind === "refund") {
-          if (entry.status === "pending") pendingRefund += amount;
-          else if (["paid", "refunded"].includes(entry.status)) outgoing += amount;
-        } else if (entry.status === "pending") pending += amount;
-        else if (entry.status === "paid" || entry.status === "refunded") {
-          incoming += amount;
-          if (entry.status === "refunded") reversed += amount;
-        }
-      }
-      if (reversed && outgoing && reversed !== outgoing) exceptions++;
-      const refunds = outgoing || reversed;
-      if (refunds > incoming) exceptions++;
-      collected += incoming;
-      refunded += refunds;
-      if (committed) due += Math.max(0, sale.total_minor - incoming + refunds);
+      const amounts = ledgerAmounts(
+        currency,
+        (ledger.get(sale.id) ?? [])
+          .filter((entry) => !/^(paymongo|test|sandbox|demo)$/i.test(entry.provider))
+          .map((entry) => ({
+            kind: entry.kind,
+            status: entry.status,
+            currency: entry.currency,
+            amountMinor: entry.amount_minor,
+          })),
+      );
+      exceptions += amounts.exceptions;
+      pending += amounts.pending;
+      pendingRefund += amounts.pendingRefund;
+      collected += amounts.collected;
+      refunded += amounts.refunded;
+      if (committed) due += Math.max(0, sale.total_minor - amounts.net);
     }
     const valid = reliable && supply >= sold;
     return {
