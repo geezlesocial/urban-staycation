@@ -399,15 +399,30 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
             >
               {!staff && !id && (
                 <div className="flex flex-wrap gap-2">
-                  {[
-                    "Which dates are available?",
-                    "I need booking help.",
-                    "Please reply when available.",
-                  ].map((reply) => (
+                  {reference && (
+                    <p className="w-full">
+                      Send your request to the host. Your reservation stays unchanged until
+                      confirmed.
+                    </p>
+                  )}
+                  {(reference
+                    ? [
+                        "I would like to request early check-in.",
+                        "I would like to request late check-out.",
+                        "Please review a change to my dates, unit or guests.",
+                        "Please advise on cancellation terms for this booking.",
+                      ]
+                    : [
+                        "Which dates are available?",
+                        "I need booking help.",
+                        "Please reply when available.",
+                      ]
+                  ).map((reply) => (
                     <button
                       type="button"
                       key={reply}
                       className="rounded-full border px-3 py-2 text-xs"
+                      disabled={send.isPending}
                       onClick={() => setBody(reply)}
                     >
                       {reply}

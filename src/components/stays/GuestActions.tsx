@@ -1,3 +1,5 @@
+import { stayCalendar } from "@/lib/calendar";
+import { Link } from "@tanstack/react-router";
 import { useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -132,6 +134,33 @@ export function GuestActions({ booking, verified }: { booking: Booking; verified
               ? "Arrival received. Your host will confirm check-in."
               : "Your stay is confirmed. See your dates and agreed charges below."}
         </p>
+      )}
+      {booking.status === "confirmed" && (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            onClick={() => {
+              const file = new Blob([stayCalendar(booking)], {
+                type: "text/calendar;charset=utf-8",
+              });
+              const url = URL.createObjectURL(file);
+              const link = document.createElement("a");
+              link.href = url;
+              link.download = reference + ".ics";
+              link.click();
+              setTimeout(() => URL.revokeObjectURL(url), 30000);
+            }}
+          >
+            Add stay to calendar
+          </Button>
+          {actions.owner && verified && (
+            <Button asChild variant="outline">
+              <Link to="/account/messages" search={{ reference }}>
+                Request a change
+              </Link>
+            </Button>
+          )}
+        </div>
       )}
       <Invoice booking={booking} />
       {actions.arrival && verified && (

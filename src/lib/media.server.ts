@@ -13,10 +13,12 @@ export async function storeImage(
   if (!(file instanceof File) || !file.size || file.size > 5 * 1024 * 1024)
     throw new Error("Choose an image up to 5 MB.");
   const ext = imageType(new Uint8Array(await file.slice(0, 12).arrayBuffer()));
+  const mime = `image/${ext === "jpg" ? "jpeg" : ext}`;
+  if (file.type.toLowerCase() !== mime) throw new Error("The file type does not match the image.");
   const name = `${crypto.randomUUID()}.${ext}`;
   const storage = supabaseAdmin.storage.from(bucket);
   const { error } = await storage.upload(`${prefix}/${name}`, file, {
-    contentType: `image/${ext === "jpg" ? "jpeg" : ext}`,
+    contentType: mime,
     upsert: false,
   });
   if (error) throw new Error("Image storage is unavailable. Try again later.");
