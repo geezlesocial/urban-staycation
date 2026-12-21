@@ -68,8 +68,9 @@ jobs:
           cd "$RUNNER_TEMP/urban-stage"
           export SUPABASE_WORKDIR="$RUNNER_TEMP/urban-stage"
           "$RUNNER_TEMP/supabase" init --yes
+          find "$RUNNER_TEMP" "$GITHUB_WORKSPACE" -maxdepth 5 -name config.toml -print
           if [ ! -f supabase/config.toml ]; then
-            find "$RUNNER_TEMP/urban-stage" -maxdepth 4 -name config.toml -print
+            find "$RUNNER_TEMP/urban-stage" -maxdepth 3 -mindepth 1 -type d -print
             echo "Supabase CLI did not create the disposable project configuration" >&2
             exit 1
           fi
