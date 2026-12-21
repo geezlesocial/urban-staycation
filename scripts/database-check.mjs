@@ -1,7 +1,14 @@
 import { strict as assert } from "node:assert";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import postgres from "postgres";
@@ -10,7 +17,8 @@ const root = realpathSync(tmpdir());
 const work = mkdtempSync(join(root, "urban-isolated-"));
 const data = join(work, "data");
 const password = randomUUID();
-const port = 49152 + Math.floor(Math.random() * 15000);
+// Stay below the Windows dynamic client-port range while keeping each test isolated.
+const port = 20000 + Math.floor(Math.random() * 20000);
 const run = (name, args) =>
   execFileSync(join(process.env.PG_BIN ?? "", name), args, {
     stdio: ["ignore", "ignore", "inherit"],
@@ -36,18 +44,32 @@ try {
     "--no-sync",
   ]);
   rmSync(passfile);
-  run("pg_ctl", [
-    "-D",
-    data,
-    "-l",
-    join(work, "postgres.log"),
-    "-o",
-    `-h 127.0.0.1 -p ${port} -c wal_level=logical -c fsync=off -c unix_socket_directories=`,
-    "-w",
-    "-t",
-    "300",
-    "start",
-  ]);
+  try {
+    run("pg_ctl", [
+      "-D",
+      data,
+      "-l",
+      join(work, "postgres.log"),
+      "-o",
+      `-h 127.0.0.1 -p ${port} -c wal_level=logical -c fsync=off -c unix_socket_directories=`,
+      "-w",
+      "-t",
+      "300",
+      "start",
+    ]);
+  } catch (error) {
+    const log = existsSync(join(work, "postgres.log"))
+      ? readFileSync(join(work, "postgres.log"), "utf8")
+      : "";
+    console.error(
+      log
+        .split("\n")
+        .filter((line) => /FATAL|could not bind|already in use/i.test(line))
+        .slice(-3)
+        .join("\n"),
+    );
+    throw error;
+  }
   started = true;
   db = postgres({
     host: "127.0.0.1",
@@ -302,9 +324,63 @@ try {
     return findings;
   };
   const findings = await checkPrivileges(db);
+  assert.deepEqual(findings, [
+    "support finance read",
+    "non-assignee transcript read",
+    "cross-property booking read",
+  ]);
   for (const gap of findings) console.warn("::warning::Managed RLS release blocker - " + gap);
   console.log(
     "PASS anonymous and housekeeping restrictions, support write denial and role protection",
+  );
+  await db.unsafe(
+    readFileSync(
+      new URL("../docs/managed-proposals/001_access_contract.sql", import.meta.url),
+      "utf8",
+    ),
+  );
+  assert.deepEqual(await checkPrivileges(db), []);
+  await asUser(manager, async (sql) => {
+    assert.equal(
+      (await sql`select public.access_property_manager(${scope}) as allowed`)[0].allowed,
+      true,
+    );
+    assert.equal(
+      (await sql`select public.access_property_manager(${property}) as allowed`)[0].allowed,
+      false,
+    );
+  });
+  await asUser(owner, async (sql) => {
+    assert((await sql`select id from payments`).length > 0);
+    assert.equal((await sql`select id from messages where conversation_id=${thread}`).length, 1);
+  });
+  await assert.rejects(
+    asUser(guest, (sql) => sql`update conversations set assigned_to=${guest} where id=${thread}`),
+    /permission denied/,
+  );
+  await assert.rejects(
+    asUser(other, (sql) => sql`select public.mark_conversation_read(${thread},${randomUUID()})`),
+    /FORBIDDEN/,
+  );
+  await asUser(guest, async (sql) => {
+    await sql`insert into messages(conversation_id,sender_id,sender_role,body,client_id,created_at)
+      values(${thread},${guest},'staff','Trusted clock','trusted-clock','1999-01-01')`;
+    const [created] = await sql`select sender_role,created_at from messages
+      where conversation_id=${thread} and client_id='trusted-clock'`;
+    assert.equal(created.sender_role, "guest");
+    assert(new Date(created.created_at).getFullYear() >= 2026);
+    const [message] = await sql`select id from messages where conversation_id=${thread}
+      and client_id='trusted-clock'`;
+    await sql`select public.mark_conversation_read(${thread},${message.id})`;
+  });
+  await db`update conversations set assigned_to=${support} where id=${thread}`;
+  await asUser(support, async (sql) => {
+    assert.equal((await sql`select id from messages where conversation_id=${thread}`).length, 2);
+    await sql`select public.manage_conversation(${thread},'resolve')`;
+  });
+  await db`update conversations set assigned_to=${owner},status='open' where id=${thread}`;
+  console.log(
+    "PASS proposed managed access contract on disposable PostgreSQL; hosted policies unchanged",
   );
   const manifest = async (client) => {
     const tables =
