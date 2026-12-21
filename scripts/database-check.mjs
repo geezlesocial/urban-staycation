@@ -82,7 +82,9 @@ try {
   });
   assert.equal(realpathSync((await db`show data_directory`)[0].data_directory), realpathSync(data));
   await db.unsafe(`create role anon;create role authenticated;create role service_role bypassrls;
-    create schema auth;create table auth.users(id uuid primary key,raw_user_meta_data jsonb);
+    create schema auth;create table auth.users(id uuid primary key,raw_user_meta_data jsonb,
+      email_confirmed_at timestamptz,is_anonymous boolean not null default false);
+    create table auth.mfa_factors(user_id uuid references auth.users(id),status text,factor_type text);
     create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
     grant usage on schema auth to authenticated,anon;create publication supabase_realtime;`);
   await db.unsafe(
@@ -382,6 +384,42 @@ try {
   console.log(
     "PASS proposed managed access contract on disposable PostgreSQL; hosted policies unchanged",
   );
+  await db`update auth.users set email_confirmed_at=now() where id=${owner}`;
+  await db`insert into auth.mfa_factors(user_id,status,factor_type) values(${owner},'verified','totp')`;
+  await db.unsafe(
+    readFileSync(
+      new URL("../docs/managed-proposals/002_owner_controls.sql", import.meta.url),
+      "utf8",
+    ),
+  );
+  await assert.rejects(
+    db`insert into user_roles(user_id,role) values(${other},'owner')`,
+    /OWNER_IDENTITY_UNVERIFIED/,
+  );
+  await db`update auth.users set email_confirmed_at=now() where id=${other}`;
+  await db`insert into auth.mfa_factors(user_id,status,factor_type) values(${other},'verified','totp')`;
+  await db`insert into user_roles(user_id,role) values(${other},'owner')`;
+  assert.equal((await db`select count(*) from role_change_audit`)[0].count, "1");
+  await assert.rejects(
+    db`insert into user_roles(user_id,role) values(${other},'owner')`,
+    /duplicate key/,
+  );
+  await db`delete from user_roles where user_id=${other} and role='owner'`;
+  await assert.rejects(
+    db`delete from user_roles where user_id=${owner} and role='owner'`,
+    /LAST_OWNER/,
+  );
+  await assert.rejects(
+    db`select public.bootstrap_first_owner(${guest},'ticket-12345')`,
+    /OWNER_EXISTS/,
+  );
+  await asUser(guest, async (sql) =>
+    assert.equal((await sql`select id from role_change_audit`).length, 0),
+  );
+  assert.equal((await db`select count(*) from role_change_audit`)[0].count, "2");
+  console.log(
+    "PASS proposed owner identity guard, duplicate denial, last-owner protection and audit",
+  );
   const manifest = async (client) => {
     const tables =
       await client`select schemaname,tablename,rowsecurity from pg_tables where schemaname in ('auth','public') order by 1,2`;
@@ -435,6 +473,49 @@ try {
       },
     );
   offline("pg_dump", ["-Fc", "-f", archive, "postgres"]);
+  await db`create database urban_owner_test template template0`;
+  offline("pg_restore", [
+    "--exit-on-error",
+    "--single-transaction",
+    "--schema-only",
+    "-d",
+    "urban_owner_test",
+    archive,
+  ]);
+  const ownerTest = postgres({
+    host: "127.0.0.1",
+    port,
+    username: "urban_qa",
+    password,
+    database: "urban_owner_test",
+    ssl: false,
+    max: 1,
+  });
+  try {
+    const first = randomUUID();
+    await ownerTest`insert into auth.users(id,email_confirmed_at,is_anonymous) values(${first},now(),false)`;
+    await ownerTest`insert into auth.mfa_factors(user_id,status,factor_type) values(${first},'verified','totp')`;
+    await ownerTest.begin(async (sql) => {
+      await sql`set local role service_role`;
+      const [grant] = await sql`select public.bootstrap_first_owner(${first},'ticket-12345') as id`;
+      assert(grant.id);
+    });
+    assert.equal(
+      (await ownerTest`select count(*) from user_roles where role='owner'`)[0].count,
+      "1",
+    );
+    assert.equal(
+      (await ownerTest`select operator_ref from role_change_audit`)[0].operator_ref,
+      "ticket-12345",
+    );
+    await assert.rejects(
+      ownerTest`select public.bootstrap_first_owner(${first},'ticket-12345')`,
+      /OWNER_EXISTS/,
+    );
+    console.log("PASS synthetic first-owner bootstrap and audited service-role grant");
+  } finally {
+    await ownerTest.end();
+  }
   await db`create database urban_restore template template0`;
   offline("pg_restore", [
     "--exit-on-error",
