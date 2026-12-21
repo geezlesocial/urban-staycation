@@ -205,7 +205,8 @@ try {
               .isVisible());
           throw new Error("MFA enrollment response missing");
         });
-        diagnostic = "enrollStatus=" + factorResponse.status() + ", factors=" + authStatuses.join(",");
+        diagnostic =
+          "enrollStatus=" + factorResponse.status() + ", factors=" + authStatuses.join(",");
         const factor = await factorResponse.json();
         assert(factor.totp?.secret);
         diagnostic = "";
