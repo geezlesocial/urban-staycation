@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { formatMoney } from "@/lib/format";
 import { card, Field, Form, type DeskData, type Save } from "./forms";
 import { minor, number, text } from "./values";
+import { RateEditor } from "./RateEditor";
 
 type Catalog = Extract<DeskData, { section: "properties" | "units" | "pricing" }>;
 type Property = Catalog["rows"][number];
@@ -414,7 +415,12 @@ export function Inventory({ catalog, save }: { catalog: Catalog; save: Save }) {
             </>
           ) : (
             <>
-              {section === "pricing" && <Prices property={property} save={save} />}
+              {section === "pricing" && (
+                <>
+                  <Prices property={property} save={save} />
+                  <RateEditor property={property} save={save} />
+                </>
+              )}
               {property.units.map((unit) => (
                 <Unit key={unit.id} property={property} unit={unit} save={save} />
               ))}

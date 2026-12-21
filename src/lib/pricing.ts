@@ -151,10 +151,15 @@ export function computeQuote(input: QuoteInput): Quote {
   const lines: QuoteLine[] = [];
   let accommodation = 0;
   for (const u of units) {
-    const amount = dates.reduce(
-      (s, d) => s + nightlyRate(u.basePriceMinor, d, p.weekendBps, rules),
-      0,
-    );
+    const amount = dates.reduce((subtotal, date) => {
+      const price = nightlyRate(u.basePriceMinor, date, p.weekendBps, rules);
+      if (price <= 0)
+        throw new QuoteError(
+          "PRICE_INVALID",
+          "The rate for one of these nights needs host review.",
+        );
+      return subtotal + price;
+    }, 0);
     accommodation += amount;
     lines.push({
       key: `unit:${u.id}`,

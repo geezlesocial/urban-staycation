@@ -105,6 +105,45 @@ export function eligibleActions(
 }
 export const editSchema = z.discriminatedUnion("kind", [
   z.object({
+    kind: z.literal("rate_rule"),
+    propertyId: id,
+    id: id.optional(),
+    fields: z
+      .object({
+        label: title,
+        kind: z.enum(["season", "event"]),
+        starts_on: z.iso.date(),
+        ends_on: z.iso.date(),
+        adjust_bps: z.int().min(-9999).max(10000),
+      })
+      .refine(
+        (fields) => fields.ends_on >= fields.starts_on,
+        "End date cannot precede the start date.",
+      ),
+  }),
+  z.object({
+    kind: z.literal("remove_future_rate"),
+    propertyId: id,
+    id,
+    starts: z.iso.date(),
+    ends: z.iso.date(),
+    adjustment: z.int(),
+    label: title,
+    rateType: z.enum(["season", "event"]),
+  }),
+  z.object({
+    kind: z.literal("extra"),
+    propertyId: id,
+    id: id.optional(),
+    fields: z.object({
+      name: title,
+      description: z.string().trim().max(500),
+      price_minor: money,
+      charge_per: z.enum(["guest", "night", "stay"]),
+      is_active: z.boolean(),
+    }),
+  }),
+  z.object({
     kind: z.literal("destination"),
     fields: z.object({ name: title, slug, country: title, timezone }),
   }),
@@ -247,6 +286,9 @@ export const permission: Record<Edit["kind"], Section> = {
   photo: "properties",
   publish: "properties",
   pricing: "pricing",
+  rate_rule: "pricing",
+  remove_future_rate: "pricing",
+  extra: "pricing",
   unit: "units",
   block: "calendar",
   release: "calendar",

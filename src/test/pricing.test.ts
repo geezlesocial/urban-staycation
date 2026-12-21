@@ -30,6 +30,16 @@ const base: QuoteInput = {
 };
 
 describe("quote engine", () => {
+  it("blocks nonpositive nightly prices after overlapping season reductions", () => {
+    const rule = {
+      label: "Sale",
+      kind: "season" as const,
+      startsOn: base.arrival,
+      endsOn: base.departure,
+      adjustBps: -6000,
+    };
+    expect(() => computeQuote({ ...base, rules: [rule, rule] })).toThrow(/host review/);
+  });
   it("rejects normalized calendar dates, duplicate units and out-of-range amounts", () => {
     expect(() => computeQuote({ ...base, arrival: "2027-02-29", departure: "2027-03-05" })).toThrow(
       QuoteError,

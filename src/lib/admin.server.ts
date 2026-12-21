@@ -170,6 +170,104 @@ export async function edit(caller: Caller, command: Edit) {
         );
       break;
     }
+    case "rate_rule":
+    case "remove_future_rate": {
+      const property = checked(
+        await db.from("properties").select("timezone").eq("id", command.propertyId).single(),
+      );
+      const today = localToday(property.timezone);
+      if (command.kind === "remove_future_rate") {
+        if (command.starts <= today)
+          throw new Error(
+            "Only future rates can be removed. Edit the end date for an active rate.",
+          );
+        checked(
+          await db
+            .from("rate_rules")
+            .delete()
+            .eq("property_id", command.propertyId)
+            .eq("id", command.id)
+            .eq("starts_on", command.starts)
+            .eq("ends_on", command.ends)
+            .eq("adjust_bps", command.adjustment)
+            .eq("label", command.label)
+            .eq("kind", command.rateType)
+            .select("id")
+            .single(),
+        );
+      } else if (command.id) {
+        const previous = checked(
+          await db
+            .from("rate_rules")
+            .select("*")
+            .eq("property_id", command.propertyId)
+            .eq("id", command.id)
+            .single(),
+        );
+        if (
+          previous.starts_on <= today &&
+          (command.fields.starts_on !== previous.starts_on ||
+            command.fields.adjust_bps !== previous.adjust_bps ||
+            command.fields.label !== previous.label ||
+            command.fields.kind !== previous.kind)
+        )
+          throw new Error("Only the end date of an active rate can change.");
+        if (
+          previous.ends_on < today ||
+          command.fields.ends_on < today ||
+          (command.fields.starts_on < today && command.fields.starts_on !== previous.starts_on)
+        )
+          throw new Error(
+            "Keep historical dates unchanged and choose a current or future end date.",
+          );
+        checked(
+          await db
+            .from("rate_rules")
+            .update(command.fields)
+            .eq("property_id", command.propertyId)
+            .eq("id", command.id)
+            .eq("starts_on", previous.starts_on)
+            .eq("ends_on", previous.ends_on)
+            .eq("adjust_bps", previous.adjust_bps)
+            .eq("label", previous.label)
+            .eq("kind", previous.kind)
+            .select("id")
+            .single(),
+        );
+      } else {
+        if (command.fields.starts_on < today)
+          throw new Error("Choose a current or future start date.");
+        checked(
+          await db
+            .from("rate_rules")
+            .insert({ ...command.fields, property_id: command.propertyId })
+            .select("id")
+            .single(),
+        );
+      }
+      break;
+    }
+    case "extra": {
+      if (command.id)
+        checked(
+          await db
+            .from("addons")
+            .update(command.fields)
+            .eq("id", command.id)
+            .eq("property_id", command.propertyId)
+            .select("id")
+            .single(),
+        );
+      else
+        checked(
+          await db
+            .from("addons")
+            .insert({ ...command.fields, property_id: command.propertyId })
+            .select("id")
+            .single(),
+        );
+      break;
+    }
     case "pricing":
       checked(
         await db
@@ -427,13 +525,16 @@ export async function loadAdmin(
       const [properties, destinations] = await Promise.all([
         db
           .from("properties")
-          .select("*,units(*),property_images(*)")
+          .select("*,units(*),property_images(*),rate_rules(*),addons(*)")
           .order("name")
           .order("id")
           .range(offset, end),
         db.from("destinations").select("id,name,is_demo").order("name"),
       ]);
-      const rows = checked(properties);
+      const rows = checked(properties).map((property) => ({
+        ...property,
+        today: localToday(property.timezone),
+      }));
       return {
         section,
         rows,

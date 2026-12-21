@@ -35,6 +35,39 @@ function caller(role: string, verified = true) {
   } as unknown as Caller;
 }
 describe("Staff authorisation", () => {
+  it("validates rate ranges and limits extras to supported billing modes", () => {
+    const rate = {
+      kind: "rate_rule",
+      propertyId: id,
+      fields: {
+        label: "Summer",
+        kind: "season",
+        starts_on: "2027-03-15",
+        ends_on: "2027-03-19",
+        adjust_bps: -500,
+      },
+    };
+    expect(editSchema.safeParse(rate).success).toBe(true);
+    for (const change of [{ ends_on: "2027-03-14" }, { adjust_bps: -10000 }, { kind: "typo" }])
+      expect(editSchema.safeParse({ ...rate, fields: { ...rate.fields, ...change } }).success).toBe(
+        false,
+      );
+    const extra = {
+      kind: "extra",
+      propertyId: id,
+      fields: {
+        name: "Parking",
+        description: "",
+        price_minor: 10000,
+        charge_per: "night",
+        is_active: false,
+      },
+    };
+    expect(editSchema.safeParse(extra).success).toBe(true);
+    expect(
+      editSchema.safeParse({ ...extra, fields: { ...extra.fields, charge_per: "unit" } }).success,
+    ).toBe(false);
+  });
   it("bounds desk queries and new discounts", () => {
     expect(deskFilter.safeParse({ term: "a,status.eq.paid", ascending: false }).success).toBe(
       false,
