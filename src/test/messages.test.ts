@@ -68,22 +68,18 @@ describe("Private inbox", () => {
   it("uses the managed receipt RPC after the access contract is enabled", async () => {
     const previous = process.env["MANAGED_CONVERSATION_RPC_READY"];
     process.env["MANAGED_CONVERSATION_RPC_READY"] = "true";
-    const caller = member(id);
     const rpc = vi.fn().mockResolvedValue({ error: null });
     const update = vi.fn();
-    caller.supabase.rpc = rpc as typeof caller.supabase.rpc;
-    caller.supabase.from = ((table: string) => {
-      if (table === "conversations")
-        return {
-          select: () => ({
-            eq: () => ({
-              single: async () => ({ data: { id, user_id: id, status: "open" }, error: null }),
-            }),
-          }),
-          update,
-        };
-      throw new Error("Unexpected table");
-    }) as typeof caller.supabase.from;
+    const query = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: { id, user_id: id, status: "open" }, error: null }),
+      update,
+    };
+    const caller = {
+      userId: id,
+      supabase: { from: vi.fn().mockReturnValue(query), rpc },
+    } as unknown as Caller;
     try {
       await expect(updateThread(caller, false, id, "read", id)).resolves.toBe(true);
       expect(rpc).toHaveBeenCalledWith("mark_conversation_read", { p_thread: id, p_message: id });
