@@ -1,6 +1,13 @@
 import { describe, it, expect, vi } from "vitest";
 import { intersects, occupiedNights } from "@/lib/availability";
-import { canOpen, editSchema, eligibleActions, globalRole, sections } from "@/lib/admin";
+import {
+  canOpen,
+  deskFilter,
+  editSchema,
+  eligibleActions,
+  globalRole,
+  sections,
+} from "@/lib/admin";
 import { staffRole, requireStaff, type Caller } from "@/lib/access.server";
 import { routeTree } from "@/routeTree.gen";
 import { createRouter } from "@tanstack/react-router";
@@ -28,6 +35,31 @@ function caller(role: string, verified = true) {
   } as unknown as Caller;
 }
 describe("Staff authorisation", () => {
+  it("bounds desk queries and new discounts", () => {
+    expect(deskFilter.safeParse({ term: "a,status.eq.paid", ascending: false }).success).toBe(
+      false,
+    );
+    expect(
+      deskFilter.safeParse({ term: "A", ascending: false, from: "2027-02-02", until: "2027-01-01" })
+        .success,
+    ).toBe(false);
+    const offer = {
+      kind: "offer",
+      code: "weekend",
+      propertyId: id,
+      label: "Weekend",
+      discount: "percent",
+      value: 1000,
+      minimum: 1,
+      limit: 20,
+      starts: "2027-01-01",
+      ends: "2027-03-01",
+      visible: true,
+    };
+    expect(editSchema.parse(offer)).toMatchObject({ code: "WEEKEND" });
+    expect(editSchema.safeParse({ ...offer, value: 10001 }).success).toBe(false);
+    expect(editSchema.safeParse({ ...offer, ends: "2026-12-31" }).success).toBe(false);
+  });
   it("rejects single-factor staff when MFA enforcement is enabled", async () => {
     vi.stubEnv("STAFF_REQUIRE_MFA", "true");
     try {

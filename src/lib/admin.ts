@@ -33,6 +33,39 @@ export function canOpen(role: StaffRole, section: Section) {
   return role === "staff" && ["bookings", "calendar", "notifications"].includes(section);
 }
 
+export const deskFilter = z
+  .object({
+    term: z
+      .string()
+      .trim()
+      .max(60)
+      .regex(/^[\p{L}\p{N} .@'-]*$/u, "Use letters, numbers, spaces or simple punctuation."),
+    from: z.iso.date().optional(),
+    until: z.iso.date().optional(),
+    ascending: z.boolean(),
+    status: z
+      .enum([
+        "hold",
+        "pending_request",
+        "awaiting_payment",
+        "confirmed",
+        "declined",
+        "cancelled",
+        "expired",
+        "completed",
+        "pending",
+        "paid",
+        "review",
+        "failed",
+        "refunded",
+      ])
+      .optional(),
+  })
+  .refine(
+    (filter) => !filter.from || !filter.until || filter.from < filter.until,
+    "Choose an end date after the start.",
+  );
+export type DeskFilter = z.infer<typeof deskFilter>;
 const id = z.uuid();
 const title = z.string().trim().min(1).max(120);
 const list = z.array(title).max(60);
@@ -173,6 +206,29 @@ export const editSchema = z.discriminatedUnion("kind", [
     requests: z.string().trim().max(1000),
     version: z.iso.datetime({ offset: true }),
   }),
+  z
+    .object({
+      kind: z.literal("offer"),
+      propertyId: id,
+      code: z
+        .string()
+        .trim()
+        .toUpperCase()
+        .regex(/^[A-Z0-9][A-Z0-9-]{2,39}$/),
+      label: title,
+      discount: z.enum(["percent", "fixed"]),
+      value: money.min(1),
+      minimum: nights,
+      limit: z.int().min(1).max(1000000),
+      starts: z.iso.date(),
+      ends: z.iso.date(),
+      visible: z.boolean(),
+    })
+    .refine((input) => input.starts <= input.ends, "End date must be on or after start.")
+    .refine(
+      (input) => input.discount !== "percent" || input.value <= 10000,
+      "Maximum discount is 10000 basis points.",
+    ),
   z.object({ kind: z.literal("promotion"), id, active: z.boolean() }),
   z.object({ kind: z.literal("review"), id, status: z.enum(["published", "rejected"]) }),
   z.object({
@@ -197,6 +253,7 @@ export const permission: Record<Edit["kind"], Section> = {
   check_in: "bookings",
   reservation: "bookings",
   customer: "customers",
+  offer: "promotions",
   promotion: "promotions",
   review: "reviews",
   announcement: "settings",

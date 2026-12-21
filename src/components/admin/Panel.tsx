@@ -7,7 +7,14 @@ import { Input } from "@/components/ui/input";
 import { formatMoney, formatDate, STATUS_LABELS, label } from "@/lib/format";
 import { getAdmin, changeAdmin, reconcilePayment } from "@/lib/admin.functions";
 import { decideBooking } from "@/lib/booking.functions";
-import { editSchema, eligibleActions, type Section, type StaffRole } from "@/lib/admin";
+import {
+  deskFilter,
+  type DeskFilter,
+  editSchema,
+  eligibleActions,
+  type Section,
+  type StaffRole,
+} from "@/lib/admin";
 import { card, Form, Field, type DeskData, type Save } from "./forms";
 import { number, text } from "./values";
 import { Inventory } from "./Inventory";
@@ -380,6 +387,53 @@ function Content({ data, save, decide }: { data: DeskData } & Actions) {
     case "promotions":
       return (
         <>
+          {data.properties.length > 0 && (
+            <details className={card}>
+              <summary className="cursor-pointer font-bold">Create promotion</summary>
+              <Form
+                action="Save paused promotion"
+                submit={(fields) =>
+                  save({
+                    kind: "offer",
+                    propertyId: text(fields, "property"),
+                    label: text(fields, "label"),
+                    code: text(fields, "code"),
+                    discount: text(fields, "discount") === "percent" ? "percent" : "fixed",
+                    value: number(fields, "value"),
+                    minimum: number(fields, "minimum"),
+                    limit: number(fields, "limit"),
+                    starts: text(fields, "starts"),
+                    ends: text(fields, "ends"),
+                    visible: fields.has("visible"),
+                  })
+                }
+              >
+                <Field name="property" label="Property">
+                  <option value="">Choose a property</option>
+                  {data.properties.map((property) => (
+                    <option key={property.id} value={property.id}>
+                      {property.name} · {property.currency}
+                      {property.is_demo ? " (demo)" : ""}
+                    </option>
+                  ))}
+                </Field>
+                <Field name="label" label="Offer title" />
+                <Field name="code" label="Code (3–40 letters, numbers or hyphens)" />
+                <Field name="discount" label="Discount">
+                  <option value="percent">Basis points (1000 = 10%)</option>
+                  <option value="fixed">Fixed amount in minor currency units</option>
+                </Field>
+                <Field type="number" name="value" label="Discount value" />
+                <Field type="number" name="minimum" label="Minimum nights" value={1} />
+                <Field type="number" name="limit" label="Redemption limit" />
+                <Field type="date" name="starts" label="First booking date" />
+                <Field type="date" name="ends" label="Last booking date" />
+                <label>
+                  <input type="checkbox" name="visible" /> Show publicly when active
+                </label>
+              </Form>
+            </details>
+          )}
           {data.rows.map((row) => (
             <div key={row.id} className={card}>
               <strong>
@@ -387,11 +441,23 @@ function Content({ data, save, decide }: { data: DeskData } & Actions) {
                 {row.is_demo ? " (demo)" : ""}
               </strong>
               <p>
+                {row.properties?.name ?? "All properties"} ·{" "}
+                {row.kind === "percent"
+                  ? row.value / 100 + "%"
+                  : row.properties
+                    ? formatMoney(row.value, row.properties.currency)
+                    : row.value + " minor units"}{" "}
+                · {row.starts_on ?? "Any start"} – {row.ends_on ?? "No end"}
+              </p>
+              <p>
                 {row.redeemed_count} used · {row.max_redemptions ?? "Unlimited"} limit
               </p>
               <Button
                 variant="outline"
-                onClick={() => save({ kind: "promotion", id: row.id, active: !row.is_active })}
+                onClick={() => {
+                  if (window.confirm(`${row.is_active ? "Pause" : "Activate"} ${row.code}?`))
+                    save({ kind: "promotion", id: row.id, active: !row.is_active });
+                }}
               >
                 {row.is_active ? "Pause" : "Activate"}
               </Button>
@@ -540,10 +606,25 @@ export function Panel({
   role: StaffRole;
 }) {
   const [offset, setOffset] = useState(0);
+  const [filters, setFilters] = useState<DeskFilter>();
+  const bookings = section === "bookings" || section === "notifications";
+  const payments = section === "payments" || section === "refunds";
+  const statuses = bookings
+    ? [
+        "hold",
+        "pending_request",
+        "awaiting_payment",
+        "confirmed",
+        "declined",
+        "cancelled",
+        "expired",
+        "completed",
+      ]
+    : ["pending", "paid", "failed", "review", "refunded"];
   const cache = useQueryClient();
   const query = useQuery({
-    queryKey: ["desk", userId, role, section, offset],
-    queryFn: () => getAdmin({ data: { section, offset } }),
+    queryKey: ["desk", userId, role, section, offset, filters],
+    queryFn: () => getAdmin({ data: { section, offset, filter: filters } }),
     retry: false,
     gcTime: 0,
     refetchInterval: section === "notifications" ? 30000 : false,
@@ -567,10 +648,80 @@ export function Panel({
     <section className="space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-3xl font-semibold capitalize">{section.replace("-", " ")}</h1>
-        <Button variant="outline" disabled={query.isFetching} onClick={() => void query.refetch()}>
+        <Button
+          variant="outline"
+          disabled={query.isFetching}
+          onClick={() => void cache.invalidateQueries()}
+        >
           Refresh
         </Button>
       </header>
+      {(bookings || payments || section === "audit-logs") && (
+        <form
+          className="grid min-w-0 gap-3 rounded-xl border p-3 sm:grid-cols-2 xl:grid-cols-3"
+          onReset={() => {
+            setOffset(0);
+            setFilters(undefined);
+          }}
+          onSubmit={(event) => {
+            event.preventDefault();
+            const fields = new FormData(event.currentTarget);
+            const result = deskFilter.safeParse({
+              term: text(fields, "term"),
+              from: text(fields, "from") || undefined,
+              until: text(fields, "until") || undefined,
+              status: text(fields, "status") || undefined,
+              ascending: fields.get("order") === "ascending",
+            });
+            if (!result.success) {
+              toast.error(result.error.issues[0]?.message);
+              return;
+            }
+            setFilters(result.data);
+            setOffset(0);
+          }}
+        >
+          <Field
+            label={
+              bookings ? "Reference or guest name" : payments ? "Payment provider" : "New status"
+            }
+            name="term"
+            optional
+          />
+          <Field
+            label={bookings ? "Arrivals from" : "From (UTC)"}
+            name="from"
+            optional
+            type="date"
+          />
+          <Field
+            label={bookings ? "Arrivals before" : "Before (UTC)"}
+            name="until"
+            optional
+            type="date"
+          />
+          {(payments || bookings) && (
+            <Field label="Status" name="status" optional>
+              <option value="">All</option>
+              {statuses.map((status) => (
+                <option key={status} value={status}>
+                  {status.replaceAll("_", " ")}
+                </option>
+              ))}
+            </Field>
+          )}
+          <Field label={bookings ? "Sort by arrival" : "Sort by creation"} name="order">
+            <option value="descending">Newest first</option>
+            <option value="ascending">Oldest first</option>
+          </Field>
+          <div className="flex flex-wrap items-end gap-2">
+            <Button type="submit">Apply filters</Button>
+            <Button type="reset" variant="outline">
+              Reset
+            </Button>
+          </div>
+        </form>
+      )}
       {query.isPending ? (
         <p role="status">Loading records…</p>
       ) : query.isError ? (

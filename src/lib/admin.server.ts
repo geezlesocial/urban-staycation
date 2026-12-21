@@ -1,6 +1,14 @@
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { checked, requireStaff, type Caller } from "./access.server";
-import { eligibleActions, permission, type Edit, type Section, type decisionSchema } from "./admin";
+import { everyPage } from "./pages.server";
+import {
+  type DeskFilter,
+  eligibleActions,
+  permission,
+  type Edit,
+  type Section,
+  type decisionSchema,
+} from "./admin";
 import { localToday } from "./catalog.server";
 import { paymongoConfigured, comparePayment } from "./payments/paymongo.server";
 import { draftPreviews, uploadsEnabled } from "./media.server";
@@ -258,6 +266,38 @@ export async function edit(caller: Caller, command: Edit) {
       );
       break;
     }
+    case "offer": {
+      const property = checked(
+        await db
+          .from("properties")
+          .select("is_demo,timezone")
+          .eq("id", command.propertyId)
+          .single(),
+      );
+      if (command.ends < localToday(property.timezone))
+        throw new Error("That promotion already ended.");
+      checked(
+        await db
+          .from("promotions")
+          .insert({
+            property_id: command.propertyId,
+            is_demo: property.is_demo,
+            code: command.code,
+            label: command.label,
+            kind: command.discount,
+            value: command.value,
+            min_nights: command.minimum,
+            max_redemptions: command.limit,
+            starts_on: command.starts,
+            ends_on: command.ends,
+            is_public: command.visible,
+            is_active: false,
+          })
+          .select("id")
+          .single(),
+      );
+      break;
+    }
     case "promotion":
       checked(
         await db
@@ -340,10 +380,19 @@ export async function compareSandbox(caller: Caller, id: string) {
   }
 }
 
-export async function loadAdmin(caller: Caller, section: Section, offset: number) {
+export async function loadAdmin(
+  caller: Caller,
+  section: Section,
+  offset: number,
+  filter?: DeskFilter,
+) {
   const role = await requireStaff(caller, section);
   const db = caller.supabase;
   const end = offset + 49;
+  const ascending = filter?.ascending ?? false;
+  const term = filter?.term;
+  const start = filter?.from;
+  const until = filter?.until;
   switch (section) {
     case "dashboard": {
       const count = async (
@@ -352,10 +401,10 @@ export async function loadAdmin(caller: Caller, section: Section, offset: number
         field: string,
         value: string | boolean,
       ) => {
-        const result = await db
-          .from(table)
-          .select("id", { count: "exact", head: true })
-          .eq(field, value);
+        let counter = db.from(table).select("id", { count: "exact", head: true }).eq(field, value);
+        if (table === "conversations" && (role === "staff" || role === "support"))
+          counter = counter.or(`assigned_to.is.null,assigned_to.eq.${caller.userId}`);
+        const result = await counter;
         if (result.error || result.count === null) throw new Error("Could not load counts");
         return { label, value: result.count };
       };
@@ -405,8 +454,12 @@ export async function loadAdmin(caller: Caller, section: Section, offset: number
               .from("bookings")
               .select(`${fields},total_minor,currency,payments(kind,status,amount_minor,currency)`)
       )
-        .order("created_at", { ascending: false })
+        .order(filter ? "arrival" : "created_at", { ascending })
         .order("id");
+      if (term) query = query.or(`reference.ilike.*${term}*,guest_name.ilike.*${term}*`);
+      if (start) query = query.gte("arrival", start);
+      if (until) query = query.lt("arrival", until);
+      if (filter?.status) query = query.eq("status", filter.status);
       if (section === "notifications") {
         const arrivals = checked(
           await db
@@ -505,17 +558,17 @@ export async function loadAdmin(caller: Caller, section: Section, offset: number
             .range(offset, end),
         ),
       } as const;
-    case "audit-logs":
-      return {
-        section,
-        rows: checked(
-          await db
-            .from("booking_events")
-            .select("id,from_status,to_status,actor_id,created_at,note,bookings(reference)")
-            .order("id", { ascending: false })
-            .range(offset, end),
-        ),
-      } as const;
+    case "audit-logs": {
+      let query = db
+        .from("booking_events")
+        .select("id,from_status,to_status,actor_id,created_at,note,bookings(reference)")
+        .order("created_at", { ascending })
+        .order("id");
+      if (term) query = query.ilike("to_status", `%${term}%`);
+      if (start) query = query.gte("created_at", start + "T00:00:00Z");
+      if (until) query = query.lt("created_at", until + "T00:00:00Z");
+      return { section, rows: checked(await query.range(offset, end)) } as const;
+    }
     case "payments":
     case "refunds": {
       let query = db
@@ -523,7 +576,12 @@ export async function loadAdmin(caller: Caller, section: Section, offset: number
         .select(
           "id,kind,status,provider,amount_minor,currency,created_at,bookings(reference,status),payment_events(event_type,outcome,received_at)",
         )
-        .order("created_at", { ascending: false });
+        .order("created_at", { ascending })
+        .order("id");
+      if (term) query = query.ilike("provider", `%${term}%`);
+      if (start) query = query.gte("created_at", start + "T00:00:00Z");
+      if (until) query = query.lt("created_at", until + "T00:00:00Z");
+      if (filter?.status) query = query.eq("status", filter.status);
       if (section === "refunds")
         query = query.or("kind.eq.refund,status.in.(refunded,review,paid)");
       return {
@@ -534,11 +592,21 @@ export async function loadAdmin(caller: Caller, section: Section, offset: number
     }
     case "promotions":
       return {
+        properties: await everyPage((first, last) =>
+          db
+            .from("properties")
+            .select("id,name,currency,is_demo", { count: "exact" })
+            .order("name")
+            .order("id")
+            .range(first, last),
+        ),
         section,
         rows: checked(
           await db
             .from("promotions")
-            .select("id,code,label,kind,value,is_active,redeemed_count,max_redemptions,is_demo")
+            .select(
+              "id,code,label,kind,value,is_active,redeemed_count,max_redemptions,is_demo,starts_on,ends_on,property_id,properties(name,currency)",
+            )
             .order("code")
             .range(offset, end),
         ),

@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { staffRole } from "./access.server";
-import { editSchema, sections } from "./admin";
+import { deskFilter, editSchema, sections } from "./admin";
 import { loadAdmin, edit, compareSandbox } from "./admin.server";
 import { uploadPhoto } from "./media.server";
 import { reportFilter } from "./reports";
@@ -27,8 +27,14 @@ export const reconcilePayment = createServerFn({ method: "POST" })
   .handler(({ context, data }) => compareSandbox(context, data.id));
 export const getAdmin = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator(z.object({ section: z.enum(sections), offset: z.int().nonnegative() }))
-  .handler(({ data, context }) => loadAdmin(context, data.section, data.offset));
+  .validator(
+    z.object({
+      section: z.enum(sections),
+      offset: z.int().nonnegative(),
+      filter: deskFilter.optional(),
+    }),
+  )
+  .handler(({ data, context }) => loadAdmin(context, data.section, data.offset, data.filter));
 export const changeAdmin = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(editSchema)
