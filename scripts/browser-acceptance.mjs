@@ -63,6 +63,7 @@ try {
       "--strictPort",
     ],
     {
+      cwd: new URL("../", import.meta.url),
       env: {
         ...process.env,
         SUPABASE_URL: API_URL,
@@ -88,6 +89,7 @@ try {
     assert(attempt < 89 && server.exitCode === null);
     await wait(1000);
   }
+  step = "Chrome launch";
   browser = await chromium.launch({ channel: "chrome", headless: true });
   for (const width of [390, 1440]) {
     const contexts = [];
