@@ -1,5 +1,6 @@
 import { checked, requireStaff, type Caller } from "./access.server";
 import { everyPage } from "./pages.server";
+import { limitActions, securityEvent } from "./policy.server";
 import { unread, attachmentName, canHandle, type HistoryCursor, type Send } from "./messages";
 import { storeImage } from "./media.server";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
@@ -89,6 +90,7 @@ export async function history(
 
 export async function send(caller: Caller, input: Send, upload = false) {
   const { id, staff, start, body, clientId } = input;
+  limitActions("messages", caller.userId, 45);
   const db = caller.supabase;
   if (!upload && attachmentName.test(body)) throw new Error("Use the attachment picker.");
   if (start) {
@@ -174,6 +176,7 @@ export async function updateThread(
     if (error) throw new Error("Could not mark messages read.");
   } else {
     if (!staff || action === "read") throw new Error("Forbidden");
+    limitActions("mutation", caller.userId, 60);
     const fields =
       action === "assign"
         ? { assigned_to: caller.userId }
@@ -190,6 +193,7 @@ export async function updateThread(
         .select("id")
         .single(),
     );
+    securityEvent("staff_write", action);
   }
   return true;
 }

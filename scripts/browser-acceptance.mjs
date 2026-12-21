@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { execFileSync, spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { setTimeout as wait } from "node:timers/promises";
@@ -9,6 +9,24 @@ import { createClient } from "@supabase/supabase-js";
 
 const { chromium } = createRequire(import.meta.url)("playwright-core");
 const baseURL = "http://127.0.0.1:4175";
+function testTotp(secret) {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  const bits = [...secret.replace(/=+$/, "").toUpperCase()]
+    .map((symbol) => {
+      const value = alphabet.indexOf(symbol);
+      assert(value >= 0);
+      return value.toString(2).padStart(5, "0");
+    })
+    .join("");
+  const key = Buffer.from(bits.match(/.{8}/g).map((byte) => Number.parseInt(byte, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  const mac = createHmac("sha1", key).update(counter).digest();
+  return String((mac.readUInt32BE(mac[mac.length - 1] & 15) & 0x7fffffff) % 1000000).padStart(
+    6,
+    "0",
+  );
+}
 const ready = "button[aria-label^='Open chat']:enabled";
 const log = (message) => console.log("Browser acceptance |", message);
 let browser, server, database;
@@ -71,6 +89,8 @@ try {
       cwd: new URL("../", import.meta.url),
       env: {
         ...process.env,
+        URBAN_ENV: "test",
+        STAFF_REQUIRE_MFA: "true",
         SUPABASE_URL: API_URL,
         VITE_SUPABASE_URL: API_URL,
         SUPABASE_SERVICE_ROLE_KEY: SERVICE_ROLE_KEY,
@@ -129,6 +149,26 @@ try {
       await page.fill("#in-pass", credentials.password);
       await page.locator("form button[type=submit]").first().click();
       await page.waitForURL("**/account/bookings");
+      if (["admin", "support"].includes(role)) {
+        step = "MFA guard and enrollment " + role;
+        await page.goto("/admin/dashboard");
+        await page.waitForURL("**/account/profile");
+        await page.getByText("Sign-in security", { exact: true }).click();
+        const enrolled = page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname.endsWith("/auth/v1/factors") &&
+            response.request().method() === "POST",
+        );
+        await page.getByRole("button", { name: "Set up authenticator" }).click();
+        const factor = await (await enrolled).json();
+        assert(factor.totp?.secret);
+        if (Date.now() % 30000 > 26000) await wait(4100);
+        await page.getByLabel("Six-digit authenticator code").fill(testTotp(factor.totp.secret));
+        await page.getByRole("button", { name: "Verify", exact: true }).click();
+        await page
+          .getByText("Two-factor verification active for this session.", { exact: true })
+          .waitFor();
+      }
       return { page, context, userId, credentials };
     };
     const customer = await open("customer A");
@@ -330,6 +370,11 @@ try {
       assert(!result.error && result.data?.length === 0);
     }
     await stranger.auth.signOut();
+    step = "staff grant revocation";
+    await database`delete from user_roles where user_id=${support.userId} and role='support'`;
+    await desk.goto("/admin/messages");
+    await desk.waitForURL("**/account/profile");
+    log(width + " MFA enrollment, rejection before verification and staff grant revocation passed");
     step = "compare saved stays " + width;
     const second = randomUUID();
     await database`update properties set status='published' where id=${property}`;

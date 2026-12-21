@@ -1,4 +1,5 @@
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { currentPolicy, limitActions, securityEvent } from "./policy.server";
 import { checked, requireStaff, type Caller } from "./access.server";
 import { everyPage } from "./pages.server";
 import {
@@ -35,6 +36,7 @@ async function reservation(caller: Caller, id: string) {
 
 export async function decide(caller: Caller, command: z.infer<typeof decisionSchema>) {
   await requireStaff(caller, "bookings");
+  limitActions("mutation", caller.userId, 60);
   const { actions } = await reservation(caller, command.bookingId);
   if (!actions.includes(command.next))
     throw new Error("That action is not available for this booking.");
@@ -46,10 +48,12 @@ export async function decide(caller: Caller, command: z.infer<typeof decisionSch
   });
   if (result.error || result.data !== command.next)
     throw new Error("Booking not changed. Refresh to check its status.");
+  securityEvent("staff_write", command.next);
 }
 
 export async function edit(caller: Caller, command: Edit) {
   await requireStaff(caller, permission[command.kind]);
+  limitActions("mutation", caller.userId, 60);
   const db = caller.supabase;
   switch (command.kind) {
     case "destination":
@@ -450,6 +454,7 @@ export async function edit(caller: Caller, command: Edit) {
           .single(),
       );
   }
+  securityEvent("staff_write", command.kind);
 }
 
 export async function compareSandbox(caller: Caller, id: string) {
@@ -748,7 +753,7 @@ export async function loadAdmin(
         section,
         owners: owners.count,
         assurance: caller.claims?.aal === "aal2" ? "MFA verified" : "Single factor",
-        requireMfa: process.env["STAFF_REQUIRE_MFA"] === "true",
+        requireMfa: currentPolicy().requireMfa,
         role,
         userId: caller.userId,
         sandbox: paymongoConfigured(),

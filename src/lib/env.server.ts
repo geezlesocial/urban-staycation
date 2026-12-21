@@ -19,6 +19,8 @@ export function isPreviewHost(hostname: string): boolean {
 
 /** Demo rows are only ever shown on development and preview hosts. */
 export function includeDemoData(): boolean {
+  if (process.env["URBAN_ENV"] === "production" || process.env["URBAN_ENV"] === "staging")
+    return false;
   try {
     return isPreviewHost(new URL(getRequest().url).hostname);
   } catch {

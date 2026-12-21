@@ -1,9 +1,11 @@
 import { requireStaff, type Caller } from "./access.server";
 import { everyPage } from "./pages.server";
+import { limitActions } from "./policy.server";
 import { summarize, type ReportFilter } from "./reports";
 
 export async function report(caller: Caller, filter: ReportFilter) {
   await requireStaff(caller, "reports");
+  limitActions("report", caller.userId, 30);
   const db = caller.supabase;
   const { from, until, property } = filter;
   const places = await everyPage((first, last) =>

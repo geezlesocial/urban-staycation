@@ -99,6 +99,11 @@ export function SignInSecurity({ userId }: { userId: string }) {
             )}
           </form>
         )}
+        <p>
+          Lost your authenticator? Contact the verified business operator for identity recovery.
+          Never share your setup image or verification codes. Password reset alone cannot restore
+          staff access.
+        </p>
         <div>
           <Button
             variant="outline"
