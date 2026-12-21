@@ -208,6 +208,11 @@ try {
         diagnostic =
           "enrollStatus=" + factorResponse.status() + ", factors=" + authStatuses.join(",");
         const factor = await factorResponse.json();
+        diagnostic +=
+          ", code=" +
+          String(factor.code ?? factor.error_code ?? factor.error ?? "unknown")
+            .replace(/[^a-z0-9_]/gi, "")
+            .slice(0, 64);
         assert(factor.totp?.secret);
         diagnostic = "";
         step = "MFA code verification " + role;
