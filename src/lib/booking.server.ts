@@ -31,6 +31,7 @@ export type Snapshot = {
   cancellationPolicy: string;
   checkInTime: string;
   checkOutTime: string;
+  houseRules?: string[];
   instantBook: boolean;
 };
 
@@ -53,6 +54,7 @@ export async function createHold(input: HoldInput) {
     cancellationPolicy: p.cancellation_policy,
     checkInTime: p.check_in_time,
     checkOutTime: p.check_out_time,
+    houseRules: p.house_rules,
     instantBook: p.instant_book,
   };
   const { data, error } = await sb.rpc("create_booking_hold", {
@@ -201,7 +203,7 @@ export async function viewBooking(reference: string, token: string | undefined) 
     sb
       .from("properties")
       .select(
-        "name,slug,cover_image,neighbourhood,timezone,instant_book,destination:destinations(name)",
+        "name,slug,cover_image,neighbourhood,timezone,instant_book,house_rules,accessibility,amenities,destination:destinations(name)",
       )
       .eq("id", b.property_id)
       .single(),
@@ -249,6 +251,9 @@ export async function viewBooking(reference: string, token: string | undefined) 
     holdExpiresAt: b.hold_expires_at,
     serverNow: new Date().toISOString(),
     property: {
+      houseRules: prop.data.house_rules,
+      accessibility: prop.data.accessibility,
+      amenities: prop.data.amenities,
       name: prop.data?.name ?? "",
       slug: prop.data?.slug ?? "",
       coverImage: prop.data?.cover_image ?? null,

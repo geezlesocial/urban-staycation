@@ -162,6 +162,37 @@ export function GuestActions({ booking, verified }: { booking: Booking; verified
           )}
         </div>
       )}
+      <details className="rounded-xl bg-secondary p-4 [overflow-wrap:anywhere]">
+        <summary className="cursor-pointer font-bold">Guest handbook</summary>
+        <p className="mt-3 font-semibold">
+          {booking.property.name} · {booking.property.timezone}
+        </p>
+        <p>
+          Arrive from {booking.snapshot.checkInTime} on {formatDate(booking.arrival)}. Leave by{" "}
+          {booking.snapshot.checkOutTime} on {formatDate(booking.departure)}.
+        </p>
+        <h3 className="mt-3 font-sans text-sm font-bold">
+          {booking.snapshot.houseRules ? "House rules at booking" : "Current house rules"}
+        </h3>
+        {(booking.snapshot.houseRules ?? booking.property.houseRules).length ? (
+          <ul className="list-disc pl-5">
+            {(booking.snapshot.houseRules ?? booking.property.houseRules).map((rule, index) => (
+              <li key={index}>{rule}</li>
+            ))}
+          </ul>
+        ) : (
+          <p>Check with your host for house rules.</p>
+        )}
+        {booking.property.accessibility.length > 0 && (
+          <p className="mt-3">Accessibility · {booking.property.accessibility.join(", ")}</p>
+        )}
+        {booking.property.amenities.length > 0 && (
+          <p className="mt-3">Current amenities · {booking.property.amenities.join(", ")}</p>
+        )}
+        <p className="mt-3">
+          Contact your host for access instructions. Never post entry codes in public reviews.
+        </p>
+      </details>
       <Invoice booking={booking} />
       {actions.arrival && verified && (
         <div>
