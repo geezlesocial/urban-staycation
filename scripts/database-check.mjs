@@ -463,6 +463,61 @@ try {
   console.log(
     "PASS proposed owner identity guard, duplicate denial, last-owner protection and audit",
   );
+  await db.unsafe(
+    readFileSync(
+      new URL("../docs/managed-proposals/003_guest_arrival.sql", import.meta.url),
+      "utf8",
+    ),
+  );
+  const [arrivalUnit] = await db`insert into units(property_id,name,base_price_minor)
+    values(${property},'Arrival test',10000) returning id`;
+  const [arrivalStay] = await db`insert into bookings(reference,property_id,user_id,
+    guest_name,guest_email,guest_token_hash,status,arrival,departure,currency,
+    total_minor,deposit_minor,quote)
+    values('MUS-ARRIVAL1',${property},${guest},'Test Guest','guest@example.invalid',
+      'isolated','confirmed',(clock_timestamp() at time zone 'UTC')::date,
+      (clock_timestamp() at time zone 'UTC')::date+2,'PHP',20000,10000,'{}')
+    returning id`;
+  await db`insert into booking_units(booking_id,unit_id,unit_name)
+    values(${arrivalStay.id},${arrivalUnit.id},'Arrival test')`;
+  await db`insert into unit_allocations(unit_id,booking_id,stay,kind)
+    values(${arrivalUnit.id},${arrivalStay.id},
+      daterange((clock_timestamp() at time zone 'UTC')::date,
+        (clock_timestamp() at time zone 'UTC')::date+2,'[)'),'booking')`;
+  await assert.rejects(
+    asUser(guest, (sql) => sql`select public.request_guest_arrival(${arrivalStay.id})`),
+    /FORBIDDEN/,
+  );
+  await assert.rejects(
+    db.begin(async (sql) => {
+      await sql`set local role anon`;
+      await sql`select public.request_guest_arrival(${arrivalStay.id})`;
+    }),
+    /permission denied/,
+  );
+  await db`update auth.users set email_confirmed_at=now() where id=${guest}`;
+  await assert.rejects(
+    asUser(other, (sql) => sql`select public.request_guest_arrival(${arrivalStay.id})`),
+    /FORBIDDEN/,
+  );
+  const requests = await Promise.all([
+    asUser(guest, (sql) => sql`select public.request_guest_arrival(${arrivalStay.id}) as id`),
+    asUser(guest, (sql) => sql`select public.request_guest_arrival(${arrivalStay.id}) as id`),
+  ]);
+  assert.equal(requests[0][0].id, requests[1][0].id);
+  assert.equal(
+    (
+      await db`select count(*) from booking_events
+      where booking_id=${arrivalStay.id} and to_status='check_in_requested'`
+    )[0].count,
+    "1",
+  );
+  await db`update unit_allocations set status='released' where booking_id=${arrivalStay.id}`;
+  await assert.rejects(
+    asUser(guest, (sql) => sql`select public.request_guest_arrival(${arrivalStay.id})`),
+    /NO_ACTIVE_INVENTORY/,
+  );
+  console.log("PASS proposed guest arrival owner, inventory and concurrent idempotency checks");
   const manifest = async (client) => {
     const tables =
       await client`select schemaname,tablename,rowsecurity from pg_tables where schemaname in ('auth','public') order by 1,2`;

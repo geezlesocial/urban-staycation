@@ -6,6 +6,7 @@ import { guestOptions, type guestCommand } from "./guest-actions";
 import { createPaymongoCheckout, paymongoConfigured } from "@/lib/payments/paymongo.server";
 import { optionalUser } from "@/lib/supabase-public.server";
 import type { Quote } from "@/lib/pricing";
+import { currentPolicy } from "./policy.server";
 
 const admin = async () => (await import("@/integrations/supabase/client.server")).supabaseAdmin;
 
@@ -170,6 +171,24 @@ export async function guestAction(caller: Caller, command: z.infer<typeof guestC
         .single(),
     );
   } else {
+    const managed = process.env["MANAGED_GUEST_ARRIVAL_RPC_READY"] === "true";
+    if (currentPolicy().secure && !managed)
+      throw new Error(
+        "Arrival requests are unavailable until the managed transaction is verified.",
+      );
+    if (managed) {
+      const { error: requestError } = await (
+        caller.supabase as unknown as {
+          rpc(
+            name: "request_guest_arrival",
+            args: { p_booking: string },
+          ): Promise<{ error: { code?: string } | null }>;
+        }
+      ).rpc("request_guest_arrival", { p_booking: booking.id });
+      if (requestError)
+        throw new Error("Arrival request could not be saved. Refresh and try again.");
+      return true;
+    }
     checked(
       await db
         .from("booking_events")
