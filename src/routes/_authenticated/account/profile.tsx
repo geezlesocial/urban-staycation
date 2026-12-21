@@ -67,6 +67,7 @@ function Profile() {
             display_name: name.trim() || null,
             phone: phone.trim() || null,
             marketing_consent: marketing,
+            updated_at: new Date().toISOString(),
           });
           setBusy(false);
           if (error) return void toast.error("Your profile could not be saved.");

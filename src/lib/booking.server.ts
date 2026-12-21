@@ -103,7 +103,7 @@ export async function createHold(input: HoldInput) {
       code: "ERROR",
       message: "We could not hold those dates. Please try again.",
     };
-  return { ok: true as const, reference: row.reference, token };
+  return { ok: true as const, reference: row.reference, token: user?.email ? null : token };
 }
 
 async function authorise(reference: string, token: string | undefined) {

@@ -90,6 +90,7 @@ export const editSchema = z.discriminatedUnion("kind", [
         description: z.string().trim().max(8000),
         cancellation_policy: z.enum(["flexible", "moderate", "strict"]),
         instant_book: z.boolean(),
+        is_featured: z.boolean(),
         min_nights: nights,
         max_nights: nights,
         lead_days: z.int().min(0).max(365),
@@ -156,6 +157,15 @@ export const editSchema = z.discriminatedUnion("kind", [
     .refine((input) => input.arrival < input.departure, "End must follow start"),
   z.object({ kind: z.literal("release"), id }),
   z.object({ kind: z.literal("check_in"), id }),
+  z
+    .object({
+      kind: z.literal("customer"),
+      id,
+      name: z.string().trim().max(120),
+      phone: z.string().trim().max(40),
+      version: z.iso.datetime({ offset: true }),
+    })
+    .strict(),
   z.object({
     kind: z.literal("reservation"),
     id,
@@ -186,6 +196,7 @@ export const permission: Record<Edit["kind"], Section> = {
   release: "calendar",
   check_in: "bookings",
   reservation: "bookings",
+  customer: "customers",
   promotion: "promotions",
   review: "reviews",
   announcement: "settings",

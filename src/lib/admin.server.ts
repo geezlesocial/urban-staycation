@@ -2,7 +2,7 @@ import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { checked, requireStaff, type Caller } from "./access.server";
 import { eligibleActions, permission, type Edit, type Section, type decisionSchema } from "./admin";
 import { localToday } from "./catalog.server";
-import { paymongoConfigured } from "./payments/paymongo.server";
+import { paymongoConfigured, comparePayment } from "./payments/paymongo.server";
 import { draftPreviews, uploadsEnabled } from "./media.server";
 import type { z } from "zod";
 
@@ -207,6 +207,26 @@ export async function edit(caller: Caller, command: Edit) {
           .single(),
       );
       break;
+    case "customer": {
+      const grants = checked(
+        await db.from("user_roles").select("id").eq("user_id", command.id).limit(1),
+      );
+      if (grants.length) throw new Error("Staff profiles cannot be edited here.");
+      checked(
+        await supabaseAdmin
+          .from("profiles")
+          .update({
+            display_name: command.name || null,
+            phone: command.phone || null,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", command.id)
+          .eq("updated_at", command.version)
+          .select("id")
+          .single(),
+      );
+      break;
+    }
     case "reservation":
       checked(
         await supabaseAdmin
@@ -291,6 +311,32 @@ export async function edit(caller: Caller, command: Edit) {
           .select("key")
           .single(),
       );
+  }
+}
+
+export async function compareSandbox(caller: Caller, id: string) {
+  await requireStaff(caller, "payments");
+  const payment = checked(
+    await caller.supabase
+      .from("payments")
+      .select("provider_ref,status,amount_minor,currency,bookings(reference)")
+      .eq("id", id)
+      .eq("provider", "paymongo")
+      .in("kind", ["deposit", "full"])
+      .single(),
+  );
+  if (!payment.provider_ref || !paymongoConfigured())
+    throw new Error("Sandbox checkout unavailable.");
+  try {
+    return await comparePayment({
+      id: payment.provider_ref,
+      reference: payment.bookings.reference,
+      amount: payment.amount_minor,
+      currency: payment.currency,
+      status: payment.status,
+    });
+  } catch {
+    throw new Error("No verified paid checkout available. Check the sandbox provider directly.");
   }
 }
 
@@ -411,17 +457,35 @@ export async function loadAdmin(caller: Caller, section: Section, offset: number
         })),
       } as const;
     }
-    case "customers":
+    case "customers": {
+      const rows = checked(
+        await db
+          .from("profiles")
+          .select("id,display_name,phone,created_at,updated_at,marketing_consent")
+          .order("created_at", { ascending: false })
+          .order("id")
+          .range(offset, end),
+      );
+      const grants = rows.length
+        ? checked(
+            await db
+              .from("user_roles")
+              .select("user_id")
+              .in(
+                "user_id",
+                rows.map((row) => row.id),
+              ),
+          )
+        : [];
+      const staff = new Set(grants.map((grant) => grant.user_id));
       return {
         section,
-        rows: checked(
-          await db
-            .from("profiles")
-            .select("id,display_name,phone,created_at,marketing_consent")
-            .order("created_at", { ascending: false })
-            .range(offset, end),
-        ),
+        rows: rows.map((row) => ({
+          ...row,
+          editable: !staff.has(row.id) && Boolean(process.env["SUPABASE_SERVICE_ROLE_KEY"]),
+        })),
       } as const;
+    }
     case "staff":
       return {
         section,
@@ -454,7 +518,11 @@ export async function loadAdmin(caller: Caller, section: Section, offset: number
         .order("created_at", { ascending: false });
       if (section === "refunds")
         query = query.or("kind.eq.refund,status.in.(refunded,review,paid)");
-      return { section, rows: checked(await query.range(offset, end)) } as const;
+      return {
+        section,
+        rows: checked(await query.range(offset, end)),
+        sandbox: paymongoConfigured(),
+      } as const;
     }
     case "promotions":
       return {

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   checkoutSettings,
+  comparePayment,
   createPaymongoCheckout,
   paidEvent,
   signPaymongoPayload,
@@ -97,6 +98,23 @@ describe("Sandbox checkout", () => {
       Object.assign(copy.data.attributes.data.attributes, change);
       expect(paidEvent.safeParse(copy).success).toBe(false);
     }
+  });
+  it("reconciles against the server ledger without changing payments", async () => {
+    for (const [key, value] of Object.entries(settings)) vi.stubEnv(key, value);
+    const request = vi.fn(async () => Response.json({ data: session }));
+    vi.stubGlobal("fetch", request);
+    const local = {
+      id: session.id,
+      reference: session.attributes.reference_number,
+      amount: 12000,
+      currency: "PHP",
+      status: "paid",
+    };
+    expect(await comparePayment(local)).toContain("match the sandbox");
+    expect(await comparePayment({ ...local, status: "pending" })).toContain("not paid");
+    expect(await comparePayment({ ...local, amount: 1 })).toContain("differ");
+    await expect(comparePayment({ ...local, id: "../other" })).rejects.toThrow();
+    expect(request).toHaveBeenCalledTimes(3);
   });
   it("compares provider data and refuses foreign checkout URLs", async () => {
     for (const [key, value] of Object.entries(settings)) vi.stubEnv(key, value);

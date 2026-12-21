@@ -29,6 +29,9 @@ export function SiteFooter() {
           <Link to="/account/bookings" className="opacity-85 hover:opacity-100">
             Bookings
           </Link>
+          <Link to="/account/messages" className="opacity-85 hover:opacity-100">
+            Messages
+          </Link>
           <Link to="/account/wishlist" className="opacity-85 hover:opacity-100">
             Wishlist
           </Link>

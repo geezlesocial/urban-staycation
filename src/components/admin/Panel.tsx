@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatMoney, formatDate, STATUS_LABELS, label } from "@/lib/format";
-import { getAdmin, changeAdmin } from "@/lib/admin.functions";
+import { getAdmin, changeAdmin, reconcilePayment } from "@/lib/admin.functions";
 import { decideBooking } from "@/lib/booking.functions";
 import { editSchema, eligibleActions, type Section, type StaffRole } from "@/lib/admin";
 import { card, Form, Field, type DeskData, type Save } from "./forms";
@@ -212,6 +212,19 @@ function BlockDates({
   );
 }
 
+function CheckPayment({ id }: { id: string }) {
+  const check = useMutation({ mutationFn: () => reconcilePayment({ data: { id } }) });
+  return (
+    <div className="space-y-2">
+      <Button variant="outline" disabled={check.isPending} onClick={() => check.mutate()}>
+        Compare sandbox checkout
+      </Button>
+      {check.data && <p role="status">{check.data} No records changed.</p>}
+      {check.isError && <p role="alert">No verified result. Check the provider directly.</p>}
+    </div>
+  );
+}
+
 function Content({ data, save, decide }: { data: DeskData } & Actions) {
   switch (data.section) {
     case "dashboard":
@@ -298,6 +311,28 @@ function Content({ data, save, decide }: { data: DeskData } & Actions) {
                 Marketing: {row.marketing_consent ? "opted in" : "not opted in"}
               </p>
               <p>{row.id}</p>
+              {row.editable && (
+                <details key={row.updated_at}>
+                  <summary className="cursor-pointer font-semibold text-primary">
+                    Correct contact details
+                  </summary>
+                  <Form
+                    action="Update contact"
+                    submit={(fields) =>
+                      save({
+                        kind: "customer",
+                        id: row.id,
+                        version: row.updated_at,
+                        name: text(fields, "name"),
+                        phone: text(fields, "phone"),
+                      })
+                    }
+                  >
+                    <Field label="Display name" name="name" value={row.display_name} optional />
+                    <Field label="Phone" name="phone" value={row.phone} type="tel" optional />
+                  </Form>
+                </details>
+              )}
             </div>
           ))}
         </>
@@ -327,6 +362,11 @@ function Content({ data, save, decide }: { data: DeskData } & Actions) {
                   {event.outcome}
                 </p>
               ))}
+              {data.sandbox &&
+                row.provider === "paymongo" &&
+                ["deposit", "full"].includes(row.kind) && (
+                  <CheckPayment key={row.status} id={row.id} />
+                )}
             </article>
           ))}
         </>

@@ -46,6 +46,7 @@ function Listing({
             check_in_time: text(data, "in"),
             check_out_time: text(data, "out"),
             instant_book: data.has("instant"),
+            is_featured: data.has("featured"),
             cancellation_policy: text(data, "policy") as "flexible" | "moderate" | "strict",
             amenities: list(data, "amenities"),
             accessibility: list(data, "access"),
@@ -118,6 +119,10 @@ function Listing({
       <label>
         <input name="instant" type="checkbox" defaultChecked={property?.instant_book} /> Instant
         booking with verified payment
+      </label>
+      <label>
+        <input name="featured" type="checkbox" defaultChecked={property?.is_featured} /> Feature on
+        homepage when published
       </label>
     </Form>
   );
@@ -266,7 +271,10 @@ function Gallery({
       {[...property.property_images]
         .sort((left, right) => left.sort_order - right.sort_order)
         .map((photo) => (
-          <div key={photo.id} className="flex flex-wrap items-center gap-3 border-b py-3">
+          <div
+            key={photo.id + ":" + property.cover_image}
+            className="flex flex-wrap items-center gap-3 border-b py-3"
+          >
             <img
               className="h-20 w-28 rounded-lg object-cover"
               src={previews[photo.url] ?? photo.url}

@@ -77,6 +77,16 @@ describe("Staff authorisation", () => {
     expect(actions("confirmed", true)).toEqual(["completed"]);
   });
   it("rejects invalid dates, unsafe links and unbounded rates", () => {
+    const contact = {
+      kind: "customer",
+      id,
+      name: "Guest",
+      phone: "",
+      version: "2026-12-01T01:00:00Z",
+    };
+    expect(editSchema.safeParse(contact).success).toBe(true);
+    expect(editSchema.safeParse({ ...contact, role: "owner" }).success).toBe(false);
+    expect(editSchema.safeParse({ ...contact, marketing_consent: true }).success).toBe(false);
     expect(
       editSchema.safeParse({
         kind: "block",

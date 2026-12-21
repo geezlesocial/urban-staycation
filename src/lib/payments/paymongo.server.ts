@@ -61,16 +61,41 @@ export const paidEvent = z.object({
   }),
 });
 
-export async function verifyCheckout(session: z.infer<typeof paidSession>) {
+async function fetchPaidCheckout(id: string) {
   const config = checkoutSettings();
-  if (!config) throw new Error("PAYMENT_DISABLED");
-  const response = await fetch(`${API}/checkout_sessions/${session.id}`, {
+  if (!config || !paidSession.shape.id.safeParse(id).success) throw new Error("PAYMENT_DISABLED");
+  const response = await fetch(`${API}/checkout_sessions/${id}`, {
     headers: { Authorization: `Basic ${btoa(`${config.key}:`)}` },
     redirect: "error",
     signal: AbortSignal.timeout(10000),
   });
   if (!response.ok) throw new Error("PAYMENT_PROVIDER_ERROR");
-  const record = z.object({ data: paidSession }).parse(await response.json()).data;
+  return z.object({ data: paidSession }).parse(await response.json()).data;
+}
+
+export async function comparePayment(payment: {
+  id: string;
+  reference: string;
+  amount: number;
+  currency: string;
+  status: string;
+}) {
+  const result = await fetchPaidCheckout(payment.id);
+  const paid = result.attributes.payments[0].attributes;
+  if (
+    result.id !== payment.id ||
+    result.attributes.reference_number !== payment.reference ||
+    paid.amount !== payment.amount ||
+    paid.currency !== payment.currency
+  )
+    return "Provider details differ. Review the amount, currency and booking reference.";
+  return payment.status === "paid"
+    ? "Paid amount, currency and reference match the sandbox."
+    : "The sandbox shows payment but the ledger is not paid. Check the webhook before taking action.";
+}
+
+export async function verifyCheckout(session: z.infer<typeof paidSession>) {
+  const record = await fetchPaidCheckout(session.id);
   const actual = record.attributes.payments[0];
   const expected = session.attributes.payments[0];
   return (

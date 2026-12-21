@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { staffRole } from "./access.server";
 import { editSchema, sections } from "./admin";
-import { loadAdmin, edit } from "./admin.server";
+import { loadAdmin, edit, compareSandbox } from "./admin.server";
 import { uploadPhoto } from "./media.server";
 
 export const addPhoto = createServerFn({ method: "POST" })
@@ -14,6 +14,10 @@ export const addPhoto = createServerFn({ method: "POST" })
 export const getStaff = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(({ context }) => staffRole(context));
+export const reconcilePayment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(z.object({ id: z.uuid() }))
+  .handler(({ context, data }) => compareSandbox(context, data.id));
 export const getAdmin = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(z.object({ section: z.enum(sections), offset: z.int().nonnegative() }))

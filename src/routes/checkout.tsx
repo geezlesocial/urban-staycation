@@ -110,7 +110,7 @@ function Checkout() {
         void navigate({
           to: "/booking/$reference",
           params: { reference: r.reference },
-          search: { t: r.token },
+          search: r.token ? { t: r.token } : {},
         });
     },
   });
