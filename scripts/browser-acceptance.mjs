@@ -1,0 +1,232 @@
+import { strict as assert } from "node:assert";
+import { execFileSync, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { setTimeout as wait } from "node:timers/promises";
+import postgres from "postgres";
+import { createClient } from "@supabase/supabase-js";
+
+const { chromium } = createRequire(import.meta.url)("playwright-core");
+const baseURL = "http://127.0.0.1:4175";
+const ready = "button[aria-label^='Open chat']:enabled";
+const log = (message) => console.log("Browser acceptance |", message);
+let browser, server, database;
+let step = "isolation checks";
+try {
+  assert.equal(process.env.GITHUB_ACTIONS, "true");
+  assert.equal(process.env.RUNNER_ENVIRONMENT, "github-hosted");
+  const root = process.env.RUNNER_TEMP;
+  assert(root);
+  const settings = JSON.parse(
+    execFileSync(root + "/supabase", ["status", "-o", "json"], {
+      cwd: root + "/urban-stage",
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }),
+  );
+  const { API_URL, DB_URL, ANON_KEY, SERVICE_ROLE_KEY } = settings;
+  assert(API_URL === "http://127.0.0.1:54321" && ANON_KEY && SERVICE_ROLE_KEY);
+  const connection = new URL(DB_URL);
+  assert(
+    connection.protocol.startsWith("postgres") &&
+      connection.host === "127.0.0.1:54322" &&
+      connection.pathname === "/postgres" &&
+      !connection.search,
+  );
+  database = postgres(DB_URL, { max: 1, onnotice: () => {} });
+  assert(
+    (
+      await database`select to_regclass('public.bookings') is null and not exists(select 1 from auth.users) as empty`
+    )[0].empty,
+  );
+  step = "load core schema";
+  await database.unsafe(
+    readFileSync(
+      new URL("../drizzle/migrations/0000_core_booking_platform.sql", import.meta.url),
+      "utf8",
+    ),
+  );
+  await database`notify pgrst,'reload schema'`;
+  const auth = createClient(API_URL, SERVICE_ROLE_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  server = spawn(
+    process.execPath,
+    [
+      "node_modules/vite/bin/vite.js",
+      "dev",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "4175",
+      "--strictPort",
+    ],
+    {
+      env: {
+        ...process.env,
+        SUPABASE_URL: API_URL,
+        VITE_SUPABASE_URL: API_URL,
+        SUPABASE_SERVICE_ROLE_KEY: SERVICE_ROLE_KEY,
+        SUPABASE_PUBLISHABLE_KEY: ANON_KEY,
+        VITE_SUPABASE_PUBLISHABLE_KEY: ANON_KEY,
+        SUPABASE_PROJECT_ID: "local",
+        VITE_SUPABASE_PROJECT_ID: "local",
+        PAYMONGO_SANDBOX_ENABLED: "false",
+      },
+      stdio: "ignore",
+    },
+  );
+  step = "isolated app startup";
+  for (let attempt = 0; attempt < 90; attempt++) {
+    if (
+      await fetch(baseURL + "/auth")
+        .then((response) => response.ok)
+        .catch(() => false)
+    )
+      break;
+    assert(attempt < 89 && server.exitCode === null);
+    await wait(1000);
+  }
+  browser = await chromium.launch({ channel: "chrome", headless: true });
+  for (const width of [390, 1440]) {
+    const contexts = [];
+    const open = async (role) => {
+      step = "authentication " + role;
+      const context = await browser.newContext({
+        baseURL,
+        viewport: { width, height: 860 },
+        serviceWorkers: "block",
+      });
+      contexts.push(context);
+      await context.route("**/*", (route) =>
+        [baseURL, API_URL].includes(new URL(route.request().url()).origin)
+          ? route.continue()
+          : route.abort(),
+      );
+      const page = await context.newPage();
+      page.setDefaultTimeout(45000);
+      if (role === "visitor") return { page, context };
+      const credentials = {
+        email: randomUUID() + "@example.invalid",
+        password: randomUUID() + "A1!",
+      };
+      const account = await auth.auth.admin.createUser({ ...credentials, email_confirm: true });
+      assert(account.data.user && !account.error);
+      const userId = account.data.user.id;
+      if (["admin", "support"].includes(role))
+        await database`insert into public.user_roles(user_id,role) values(${userId},${role})`;
+      await page.goto("/auth");
+      await page.locator(ready).waitFor();
+      await page.fill("#in-email", credentials.email);
+      await page.fill("#in-pass", credentials.password);
+      await page.locator("form button[type=submit]").first().click();
+      await page.waitForURL("**/account/bookings");
+      return { page, context, userId, credentials };
+    };
+    const customer = await open("customer A");
+    const other = await open("customer B");
+    const manager = await open("admin");
+    const support = await open("support");
+    const visitor = await open("visitor");
+    step = "administrative route guards";
+    await visitor.page.goto("/admin/dashboard");
+    await visitor.page.waitForURL(/\/auth\?redirect/);
+    await other.page.goto("/admin/dashboard");
+    await other.page.waitForURL("**/account/profile");
+    await manager.page.goto("/admin/dashboard");
+    await manager.page
+      .locator("h1")
+      .filter({ hasText: /dashboard/i })
+      .waitFor();
+    log(width + " authenticated four accounts and checked visitor and customer guards");
+    const guest = customer.page,
+      desk = support.page;
+    const button = (page, name) => page.getByRole("button", { name, exact: true });
+    const subject = "Question " + randomUUID();
+    const answer = "Reply " + randomUUID();
+    const question = "Availability " + randomUUID();
+    const send = async (page, message) => {
+      await page.getByLabel("Message", { exact: true }).fill(message);
+      await button(page, "Send message").click();
+      await page.getByText(message, { exact: true }).waitFor();
+    };
+    step = "message submission and unread count";
+    await desk.goto("/admin/messages");
+    await desk.getByText(/No conversations yet|Choose a conversation/).waitFor();
+    let received = false;
+    guest.on("websocket", (socket) => {
+      if (socket.url().includes("/realtime/"))
+        socket.on("framereceived", (frame) => {
+          if (frame.payload.toString().includes(answer)) received = true;
+        });
+    });
+    await guest.goto("/account/messages");
+    await button(guest, "New conversation").click();
+    await guest.getByLabel("Subject").fill(subject);
+    await send(guest, question);
+    const row = desk.getByRole("button").filter({ hasText: subject });
+    await row.getByText("· 1 unread", { exact: true }).waitFor();
+    await row.click();
+    await desk.getByText(question, { exact: true }).waitFor();
+    await row.getByText("· 1 unread", { exact: true }).waitFor({ state: "detached" });
+    step = "assignment, response, realtime and receipt";
+    await button(desk, "Assign to me").click();
+    await button(desk, "Assigned to you").waitFor();
+    await send(desk, answer);
+    await guest.getByText(answer, { exact: true }).waitFor();
+    assert(received);
+    await desk
+      .getByText(/You .* · Read/)
+      .first()
+      .waitFor();
+    log(width + " messaging, unread count, assignment, realtime frame and receipt passed");
+    step = "network recovery and persistence";
+    await customer.context.setOffline(true);
+    const offline = "While offline " + randomUUID();
+    await send(desk, offline);
+    await customer.context.setOffline(false);
+    await guest.getByText(offline, { exact: true }).waitFor();
+    await guest.reload();
+    await guest.getByRole("button").filter({ hasText: subject }).click();
+    await guest.getByText(offline, { exact: true }).waitFor();
+    step = "resolution and isolation";
+    await button(desk, "Resolve").click();
+    await button(desk, "Reopen").waitFor();
+    await other.page.goto("/account/messages");
+    await button(other.page, "New conversation").waitFor();
+    assert.equal(await other.page.getByText(subject).count(), 0);
+    const stranger = createClient(API_URL, ANON_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    assert(!(await stranger.auth.signInWithPassword(other.credentials)).error);
+    const [thread] =
+      await database`select id,assigned_to,status from public.conversations where user_id=${customer.userId}`;
+    assert(thread.assigned_to === support.userId && thread.status === "resolved");
+    for (const [table, column] of [
+      ["conversations", "id"],
+      ["messages", "conversation_id"],
+    ]) {
+      const result = await stranger.from(table).select("id").eq(column, thread.id);
+      assert(!result.error && result.data?.length === 0);
+    }
+    await stranger.auth.signOut();
+    step = "logout";
+    await guest.goto("/account/profile");
+    await button(guest, "Sign out").click();
+    await guest.waitForFunction(
+      () => !Object.keys(localStorage).some((key) => key.endsWith("-auth-token")),
+    );
+    await guest.goto("/account/messages");
+    await guest.waitForURL(/\/auth\?redirect/);
+    for (const context of contexts) await context.close();
+    log(width + " reconnect, refresh, resolution, UI and RLS isolation, logout passed");
+  }
+} catch {
+  console.error("Isolated browser acceptance failed at " + step);
+  process.exitCode = 1;
+} finally {
+  await browser?.close();
+  server?.kill();
+  await database?.end();
+}

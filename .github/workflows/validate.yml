@@ -15,7 +15,7 @@ concurrency:
 jobs:
   validate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 16
+    timeout-minutes: 24
     env:
       SUPABASE_URL: http://127.0.0.1:54321
       VITE_SUPABASE_URL: http://127.0.0.1:54321
@@ -56,3 +56,17 @@ jobs:
         run: PG_BIN="$(pg_config --bindir)" node scripts/database-check.mjs
       - name: Production build
         run: bun run build
+      - name: Isolated browser acceptance
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/urban-stage"
+          curl -fsSL --retry 3 https://github.com/supabase/cli/releases/download/v3.7.0/supabase_3.7.0_linux_amd64.tar.gz -o "$RUNNER_TEMP/local.tgz"
+          echo "d2e87eaf79f96dce47c3fbfb116e0e83afdd8d4bc8c5ef83261d4eb074e6b3c1  $RUNNER_TEMP/local.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/local.tgz" -C "$RUNNER_TEMP" supabase
+          npm install --prefix "$RUNNER_TEMP/browser" --no-save --no-package-lock --ignore-scripts playwright-core@1.56.1
+          cd "$RUNNER_TEMP/urban-stage"
+          "$RUNNER_TEMP/supabase" init --yes >/dev/null 2>&1
+          trap '"$RUNNER_TEMP/supabase" stop --no-backup >/dev/null 2>&1' EXIT
+          "$RUNNER_TEMP/supabase" start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,mailpit >/dev/null 2>&1
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" node "$GITHUB_WORKSPACE/scripts/browser-acceptance.mjs"
