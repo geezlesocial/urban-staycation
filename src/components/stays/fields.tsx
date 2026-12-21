@@ -6,6 +6,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { formatDate, fromISODate, toISODate } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { intersects, type Nights } from "@/lib/availability";
 
 const fieldClass =
   "flex min-h-14 w-full items-center gap-3 rounded-xl border border-input bg-card px-4 text-left text-sm transition-colors hover:border-primary focus-visible:border-primary";
@@ -44,6 +45,8 @@ export function FieldShell({
 }
 
 export function DateRangeField({
+  occupied,
+  through,
   arrival,
   departure,
   onChange,
@@ -53,10 +56,13 @@ export function DateRangeField({
   arrival?: string | undefined;
   departure?: string | undefined;
   minDate?: string | undefined;
+  occupied?: Nights[] | undefined;
+  through?: string | undefined;
   className?: string | undefined;
   onChange: (arrival: string | undefined, departure: string | undefined) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [conflict, setConflict] = useState(false);
   const selected: DateRange | undefined = arrival
     ? { from: fromISODate(arrival), to: departure ? fromISODate(departure) : undefined }
     : undefined;
@@ -81,19 +87,44 @@ export function DateRangeField({
       <PopoverContent className="w-auto p-0" align="start">
         <Calendar
           mode="range"
+          modifiers={{ occupied: (date) => intersects(occupied ?? [], toISODate(date)) }}
+          modifiersClassNames={{ occupied: "line-through text-destructive bg-destructive/10" }}
           selected={selected}
           {...(selected?.from ? { defaultMonth: selected.from } : {})}
           disabled={{ before: minDate ? fromISODate(minDate) : new Date() }}
           onSelect={(range) => {
             const from = range?.from ? toISODate(range.from) : undefined;
             const to = range?.to ? toISODate(range.to) : undefined;
+            if (from && occupied && intersects(occupied, from, to)) {
+              setConflict(true);
+              return;
+            }
+            setConflict(false);
             onChange(from, to && to !== from ? to : undefined);
             if (from && to && to !== from) setOpen(false);
           }}
         />
+        {occupied && (
+          <div className="max-w-72 px-3 pb-2 text-xs" role="status">
+            {conflict
+              ? "Those nights are unavailable. Choose other dates."
+              : "Crossed-out nights are unavailable. You may check out on the first blocked day."}
+            {through && (
+              <p>Calendar preview before {formatDate(through)}. Confirm dates with a quote.</p>
+            )}
+          </div>
+        )}
         <div className="flex items-center justify-between border-t border-border px-3 py-2">
           <p className="text-xs text-muted-foreground">Pick check-in, then check-out.</p>
-          <Button variant="ghost" size="sm" onClick={() => onChange(undefined, undefined)}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setConflict(false);
+              onChange(undefined, undefined);
+            }}
+          >
             Clear
           </Button>
         </div>

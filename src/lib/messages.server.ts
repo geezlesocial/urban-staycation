@@ -1,5 +1,6 @@
 import { checked, requireStaff, type Caller } from "./access.server";
-import { unread, attachmentName, imageType, type Send } from "./messages";
+import { unread, attachmentName, type Send } from "./messages";
+import { storeImage } from "./media.server";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
 async function member(caller: Caller, staff: boolean, id: string) {
@@ -140,24 +141,8 @@ export async function updateThread(
   return true;
 }
 
-export async function storeImage(
-  bucket: "chat-attachments" | "property-images",
-  prefix: string,
-  file: File,
-) {
-  if (!(file instanceof File) || !file.size || file.size > 5 * 1024 * 1024)
-    throw new Error("Choose an image up to 5 MB.");
-  const ext = imageType(new Uint8Array(await file.slice(0, 12).arrayBuffer()));
-  const name = `${crypto.randomUUID()}.${ext}`;
-  const storage = supabaseAdmin.storage.from(bucket);
-  const { error } = await storage.upload(`${prefix}/${name}`, file, {
-    contentType: `image/${ext === "jpg" ? "jpeg" : ext}`,
-    upsert: false,
-  });
-  if (error) throw new Error("Image storage is unavailable. Try again later.");
-  return name;
-}
 export async function uploadChat(caller: Caller, id: string, staff: boolean, file: File) {
+  if (process.env["VITE_CHAT_ATTACHMENTS"] !== "true") throw new Error("Attachments disabled");
   await member(caller, staff, id);
   const name = await storeImage("chat-attachments", `${id}/${caller.userId}`, file);
   return send(
@@ -167,6 +152,7 @@ export async function uploadChat(caller: Caller, id: string, staff: boolean, fil
   );
 }
 export async function getAttachment(caller: Caller, id: string, staff: boolean, messageId: string) {
+  if (process.env["VITE_CHAT_ATTACHMENTS"] !== "true") throw new Error("Attachments disabled");
   await member(caller, staff, id);
   const message = checked(
     await caller.supabase

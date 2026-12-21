@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
+import { intersects, occupiedNights } from "@/lib/availability";
 import { canOpen, editSchema, eligibleActions, globalRole, sections } from "@/lib/admin";
 import { staffRole, requireStaff, type Caller } from "@/lib/access.server";
 import { routeTree } from "@/routeTree.gen";
@@ -27,6 +28,13 @@ function caller(role: string, verified = true) {
   } as unknown as Caller;
 }
 describe("Staff authorisation", () => {
+  it("marks occupied nights without blocking adjacent checkouts", () => {
+    const nights = occupiedNights("[2030-01-03,2030-01-05)");
+    expect(intersects(nights, "2030-01-01", "2030-01-03")).toBe(false);
+    expect(intersects(nights, "2030-01-03")).toBe(true);
+    expect(intersects(nights, "2030-01-01", "2030-01-07")).toBe(true);
+    expect(intersects(nights, "2030-01-05", "2030-01-06")).toBe(false);
+  });
   it("does not promote customers, scoped grants, housekeeping or unverified users", async () => {
     expect(
       globalRole([

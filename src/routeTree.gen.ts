@@ -27,6 +27,7 @@ import { Route as AuthenticatedAccountWishlistRouteImport } from './routes/_auth
 import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin/index'
 import { Route as AuthenticatedAdminSectionRouteImport } from './routes/_authenticated/admin/$section'
 import { Route as ApiPublicWebhooksPaymongoRouteImport } from './routes/api/public/webhooks/paymongo'
+import { Route as ApiPublicPhotosPropertyIdNameRouteImport } from './routes/api/public/photos/$propertyId/$name'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -123,6 +124,12 @@ const ApiPublicWebhooksPaymongoRoute =
     path: '/api/public/webhooks/paymongo',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicPhotosPropertyIdNameRoute =
+  ApiPublicPhotosPropertyIdNameRouteImport.update({
+    id: '/api/public/photos/$propertyId/$name',
+    path: '/api/public/photos/$propertyId/$name',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -142,6 +149,7 @@ export interface FileRoutesByFullPath {
   '/admin/$section': typeof AuthenticatedAdminSectionRoute
   '/admin/': typeof AuthenticatedAdminIndexRoute
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
+  '/api/public/photos/$propertyId/$name': typeof ApiPublicPhotosPropertyIdNameRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -160,6 +168,7 @@ export interface FileRoutesByTo {
   '/admin/$section': typeof AuthenticatedAdminSectionRoute
   '/admin': typeof AuthenticatedAdminIndexRoute
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
+  '/api/public/photos/$propertyId/$name': typeof ApiPublicPhotosPropertyIdNameRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -181,6 +190,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/$section': typeof AuthenticatedAdminSectionRoute
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
+  '/api/public/photos/$propertyId/$name': typeof ApiPublicPhotosPropertyIdNameRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -202,6 +212,7 @@ export interface FileRouteTypes {
     | '/admin/$section'
     | '/admin/'
     | '/api/public/webhooks/paymongo'
+    | '/api/public/photos/$propertyId/$name'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -220,6 +231,7 @@ export interface FileRouteTypes {
     | '/admin/$section'
     | '/admin'
     | '/api/public/webhooks/paymongo'
+    | '/api/public/photos/$propertyId/$name'
   id:
     | '__root__'
     | '/'
@@ -240,6 +252,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/$section'
     | '/_authenticated/admin/'
     | '/api/public/webhooks/paymongo'
+    | '/api/public/photos/$propertyId/$name'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -254,6 +267,7 @@ export interface RootRouteChildren {
   BookingReferenceRoute: typeof BookingReferenceRoute
   StaysSlugRoute: typeof StaysSlugRoute
   ApiPublicWebhooksPaymongoRoute: typeof ApiPublicWebhooksPaymongoRoute
+  ApiPublicPhotosPropertyIdNameRoute: typeof ApiPublicPhotosPropertyIdNameRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -384,6 +398,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicWebhooksPaymongoRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/photos/$propertyId/$name': {
+      id: '/api/public/photos/$propertyId/$name'
+      path: '/api/public/photos/$propertyId/$name'
+      fullPath: '/api/public/photos/$propertyId/$name'
+      preLoaderRoute: typeof ApiPublicPhotosPropertyIdNameRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -434,6 +455,7 @@ const rootRouteChildren: RootRouteChildren = {
   BookingReferenceRoute: BookingReferenceRoute,
   StaysSlugRoute: StaysSlugRoute,
   ApiPublicWebhooksPaymongoRoute: ApiPublicWebhooksPaymongoRoute,
+  ApiPublicPhotosPropertyIdNameRoute: ApiPublicPhotosPropertyIdNameRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

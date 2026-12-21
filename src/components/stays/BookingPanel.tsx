@@ -133,6 +133,12 @@ export function BookingPanel({
           arrival={search.in}
           departure={search.out}
           minDate={stay.today}
+          occupied={
+            stay.calendar
+              ? unitIds.flatMap((unitId) => stay.calendar?.occupied[unitId] ?? [])
+              : undefined
+          }
+          through={stay.calendar?.end}
           onChange={(a, b) => onSearch({ in: a, out: b })}
         />
         <GuestsField

@@ -11,6 +11,8 @@ import { editSchema, eligibleActions, type Section, type StaffRole } from "@/lib
 import { card, Form, Field, type DeskData, type Save } from "./forms";
 import { number, text } from "./values";
 import { Inventory } from "./Inventory";
+import { DateRangeField } from "@/components/stays/fields";
+import { occupiedNights } from "@/lib/availability";
 import { Inbox } from "@/components/messages/Inbox";
 
 type Decision = Parameters<typeof decideBooking>[0]["data"];
@@ -170,6 +172,46 @@ function Reservations({
   );
 }
 
+function BlockDates({
+  unit,
+  save,
+}: {
+  unit: Extract<DeskData, { section: "calendar" }>["rows"][number];
+  save: Save;
+}) {
+  const [arrival, setArrival] = useState<string>();
+  const [departure, setDeparture] = useState<string>();
+  return (
+    <form
+      className="grid gap-3 sm:grid-cols-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (arrival && departure)
+          save({
+            kind: "block",
+            unitId: unit.id,
+            arrival,
+            departure,
+            note: text(new FormData(event.currentTarget), "note"),
+          });
+      }}
+    >
+      <DateRangeField
+        minDate={unit.today}
+        arrival={arrival}
+        departure={departure}
+        occupied={unit.allocations.flatMap((item) => occupiedNights(item.stay))}
+        onChange={(start, end) => {
+          setArrival(start);
+          setDeparture(end);
+        }}
+      />
+      <Field name="note" label="Reason" />
+      <Button disabled={!arrival || !departure}>Block dates</Button>
+    </form>
+  );
+}
+
 function Content({ data, save, decide }: { data: DeskData } & Actions) {
   switch (data.section) {
     case "dashboard":
@@ -238,22 +280,7 @@ function Content({ data, save, decide }: { data: DeskData } & Actions) {
                     )}
                   </div>
                 ))}
-              <Form
-                action="Block dates"
-                submit={(fields) =>
-                  save({
-                    kind: "block",
-                    unitId: unit.id,
-                    arrival: text(fields, "start"),
-                    departure: text(fields, "end"),
-                    note: text(fields, "note"),
-                  })
-                }
-              >
-                <Field name="start" label="Start" type="date" />
-                <Field name="end" label="End" type="date" />
-                <Field name="note" label="Reason" />
-              </Form>
+              <BlockDates key={unit.allocations.length} unit={unit} save={save} />
             </details>
           ))}
         </>

@@ -4,6 +4,12 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { staffRole } from "./access.server";
 import { editSchema, sections } from "./admin";
 import { loadAdmin, edit } from "./admin.server";
+import { uploadPhoto } from "./media.server";
+
+export const addPhoto = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((value: FormData) => z.instanceof(FormData).parse(value))
+  .handler(({ context, data }) => uploadPhoto(context, data));
 
 export const getStaff = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

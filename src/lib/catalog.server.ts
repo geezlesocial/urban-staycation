@@ -1,4 +1,5 @@
 import { includeDemoData } from "@/lib/env.server";
+import { occupiedNights, type Nights } from "./availability";
 import { publicClient } from "@/lib/supabase-public.server";
 import { computeQuote, QuoteError, type Quote, type PricingPromo } from "@/lib/pricing";
 import { csv, PAGE_SIZE, type StaySearch } from "@/lib/search-params";
@@ -56,7 +57,9 @@ export async function loadHome() {
     .order("code");
   let rq = sb
     .from("reviews")
-    .select("id,author_name,rating,title,body,stayed_on,is_demo,property:properties(name,slug)")
+    .select(
+      "id,author_name,rating,title,body,stayed_on,is_demo,property:properties!inner(name,slug)",
+    )
     .eq("status", "published")
     .order("created_at", { ascending: false })
     .limit(6);
@@ -68,7 +71,8 @@ export async function loadHome() {
     rq = rq.eq("is_demo", false);
     fq = fq.eq("is_demo", false);
   }
-  const [p, d, o, r, f] = await Promise.all([pq, dq, oq, rq, fq]);
+  const [properties, d, o, r, f] = await Promise.all([pq, dq, oq, rq, fq]);
+  const p = properties.status === 0 || properties.status >= 500 ? await pq : properties;
   if (p.error) throw new Error("Could not load stays");
   const stays: StayCard[] = (p.data ?? [])
     .filter((x) => x.units.length > 0)
@@ -180,7 +184,9 @@ export async function searchCatalog(s: StaySearch) {
     ...(s.rating !== undefined ? { p_min_rating: s.rating } : {}),
     ...(s.deals ? { p_discounted: true } : {}),
   };
-  const { data, error } = await publicClient().rpc("search_properties", args);
+  const search = () => publicClient().rpc("search_properties", args);
+  const result = await search();
+  const { data, error } = result.status === 0 || result.status >= 500 ? await search() : result;
   if (error) {
     console.error(error);
     throw new Error("Search is unavailable right now");
@@ -227,7 +233,7 @@ export async function loadFilterOptions() {
 }
 
 async function loadPropertyFull(slug: string) {
-  const { data, error } = await publicClient()
+  const query = publicClient()
     .from("properties")
     .select(
       "*, destination:destinations(name,slug,region,country), images:property_images(url,alt,sort_order), units(id,name,bedrooms,beds,bed_summary,bathrooms,max_guests,base_price_minor,is_active), addons(id,name,description,price_minor,charge_per,is_active), rate_rules(label,kind,starts_on,ends_on,adjust_bps)",
@@ -235,6 +241,8 @@ async function loadPropertyFull(slug: string) {
     .eq("slug", slug)
     .eq("status", "published")
     .maybeSingle();
+  const response = await query;
+  const { data, error } = response.status === 0 || response.status >= 500 ? await query : response;
   if (error) {
     console.error(error);
     throw new Error("Could not load this stay");
@@ -243,11 +251,39 @@ async function loadPropertyFull(slug: string) {
   return data;
 }
 
+async function calendarNights(unitIds: string[], today: string) {
+  if (!unitIds.length || !process.env["SUPABASE_SERVICE_ROLE_KEY"]) return null;
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const until = new Date(today);
+  until.setUTCDate(until.getUTCDate() + 366);
+  const end = until.toISOString().slice(0, 10);
+  const { data, error } = await supabaseAdmin
+    .from("unit_allocations")
+    .select("stay,unit_id,expires_at")
+    .in("unit_id", unitIds)
+    .eq("status", "active")
+    .overlaps("stay", `[${today},${end})`)
+    .limit(1000);
+  if (error || data.length === 1000) return null;
+  const occupied: Record<string, Nights[]> = {};
+  for (const row of data) {
+    if (row.expires_at && Date.parse(row.expires_at) <= Date.now()) continue;
+    for (const range of occupiedNights(String(row.stay))) {
+      (occupied[row.unit_id] ??= []).push({
+        start: range.start < today ? today : range.start,
+        end: range.end > end ? end : range.end,
+      });
+    }
+  }
+  return { end, occupied };
+}
+
 export async function loadStay(slug: string) {
   const p = await loadPropertyFull(slug);
   if (!p) return null;
   const sb = publicClient();
-  const [reviews, similar] = await Promise.all([
+  const today = localToday(p.timezone);
+  const [reviews, similar, calendar] = await Promise.all([
     sb
       .from("reviews")
       .select("id,author_name,rating,title,body,stayed_on,is_demo")
@@ -255,7 +291,11 @@ export async function loadStay(slug: string) {
       .eq("status", "published")
       .order("created_at", { ascending: false })
       .limit(20),
-    searchCatalog({ dest: p.destination.slug }),
+    searchCatalog({ dest: p.destination.slug }).catch(() => ({ items: [] })),
+    calendarNights(
+      p.units.filter((unit) => unit.is_active).map((unit) => unit.id),
+      today,
+    ),
   ]);
   return {
     id: p.id,
@@ -285,7 +325,8 @@ export async function loadStay(slug: string) {
     ratingCount: p.rating_count,
     isDemo: p.is_demo,
     depositBps: p.deposit_bps,
-    today: localToday(p.timezone),
+    today,
+    calendar,
     images: [...p.images]
       .sort((a, b) => a.sort_order - b.sort_order)
       .map((i) => ({ url: i.url, alt: i.alt })),

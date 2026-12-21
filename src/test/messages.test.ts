@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { imageType, sendSchema, unread } from "@/lib/messages";
 import { history, updateThread, send } from "@/lib/messages.server";
 import type { Caller } from "@/lib/access.server";
+import { photoPath, publicPhoto } from "@/lib/media.server";
 
 const id = "edcc4127-9e9f-4b5a-8b8f-8cdcb1c04232";
 function member(userId: string) {
@@ -13,6 +14,13 @@ function member(userId: string) {
   return { userId, supabase: { from: () => query } } as unknown as Caller;
 }
 describe("Private inbox", () => {
+  it("keeps property files in the validated property namespace", async () => {
+    expect(photoPath.safeParse({ propertyId: id, name: id + ".webp" }).success).toBe(true);
+    for (const name of ["../" + id + ".png", id + ".svg", id + ".png.html", "/other.jpg"]) {
+      expect(photoPath.safeParse({ propertyId: id, name }).success).toBe(false);
+      expect((await publicPhoto({ propertyId: id, name })).status).toBe(404);
+    }
+  });
   it("counts only newer incoming messages", () => {
     const thread = { guest_last_read_at: "2026-12-15T09:30Z", staff_last_read_at: null };
     const messages = [

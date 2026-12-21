@@ -92,6 +92,7 @@ export function Chat() {
         <Button
           size="icon"
           className="relative size-12 rounded-full shadow-lg"
+          disabled={loading}
           aria-label={`Open chat, ${count} unread`}
           onClick={() => setOpen(true)}
         >

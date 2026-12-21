@@ -3,6 +3,7 @@ import { checked, requireStaff, type Caller } from "./access.server";
 import { eligibleActions, permission, type Edit, type Section, type decisionSchema } from "./admin";
 import { localToday } from "./catalog.server";
 import { paymongoConfigured } from "./payments/paymongo.server";
+import { draftPreviews, uploadsEnabled } from "./media.server";
 import type { z } from "zod";
 
 async function reservation(caller: Caller, id: string) {
@@ -171,8 +172,14 @@ export async function edit(caller: Caller, command: Edit) {
           .single(),
       );
       break;
-    case "block":
-      checked(await db.from("units").select("id").eq("id", command.unitId).single());
+    case "block": {
+      const unit = checked(
+        await db.from("units").select("id,properties(timezone)").eq("id", command.unitId).single(),
+      );
+      if (command.arrival < localToday(unit.properties.timezone))
+        throw new Error("Choose current or future dates.");
+      const release = await supabaseAdmin.rpc("release_expired_holds");
+      if (release.error) throw new Error("Availability could not be verified.");
       checked(
         await supabaseAdmin
           .from("unit_allocations")
@@ -186,6 +193,7 @@ export async function edit(caller: Caller, command: Edit) {
           .single(),
       );
       break;
+    }
     case "release":
       checked(
         await supabaseAdmin
@@ -293,6 +301,7 @@ export async function loadAdmin(caller: Caller, section: Section, offset: number
   switch (section) {
     case "dashboard": {
       const count = async (
+        label: string,
         table: "properties" | "bookings" | "units" | "conversations",
         field: string,
         value: string | boolean,
@@ -302,20 +311,17 @@ export async function loadAdmin(caller: Caller, section: Section, offset: number
           .select("id", { count: "exact", head: true })
           .eq(field, value);
         if (result.error || result.count === null) throw new Error("Could not load counts");
-        return result.count;
+        return { label, value: result.count };
       };
       const metrics = await Promise.all([
-        { label: "Open conversations", value: await count("conversations", "status", "open") },
+        count("Open conversations", "conversations", "status", "open"),
         ...(role === "support"
           ? []
           : [
-              {
-                label: "Booking requests",
-                value: await count("bookings", "status", "pending_request"),
-              },
-              { label: "Confirmed stays", value: await count("bookings", "status", "confirmed") },
-              { label: "Published stays", value: await count("properties", "status", "published") },
-              { label: "Active units", value: await count("units", "is_active", true) },
+              count("Booking requests", "bookings", "status", "pending_request"),
+              count("Confirmed stays", "bookings", "status", "confirmed"),
+              count("Published stays", "properties", "status", "published"),
+              count("Active units", "units", "is_active", true),
             ]),
       ]);
       return { section, metrics } as const;
@@ -332,7 +338,15 @@ export async function loadAdmin(caller: Caller, section: Section, offset: number
           .range(offset, end),
         db.from("destinations").select("id,name,is_demo").order("name"),
       ]);
-      return { section, rows: checked(properties), destinations: checked(destinations) } as const;
+      const rows = checked(properties);
+      return {
+        section,
+        rows,
+        destinations: checked(destinations),
+        uploads: uploadsEnabled(),
+        previews:
+          section === "properties" ? await draftPreviews(rows) : ({} as Record<string, string>),
+      } as const;
     }
     case "bookings":
     case "notifications": {
@@ -356,7 +370,9 @@ export async function loadAdmin(caller: Caller, section: Section, offset: number
       const units = checked(
         await db
           .from("units")
-          .select("id,name,properties(name),unit_allocations(id,stay,kind,status,note,expires_at)")
+          .select(
+            "id,name,properties(name,timezone),unit_allocations(id,stay,kind,status,note,expires_at)",
+          )
           .eq("unit_allocations.status", "active")
           .order("name")
           .order("id")
@@ -366,6 +382,7 @@ export async function loadAdmin(caller: Caller, section: Section, offset: number
         section,
         rows: units.map((unit) => ({
           ...unit,
+          today: localToday(unit.properties.timezone),
           allocations: unit.unit_allocations
             .filter((item) => !item.expires_at || Date.parse(item.expires_at) > Date.now())
             .map((item) => ({ ...item, stay: String(item.stay) })),

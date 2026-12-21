@@ -1,4 +1,7 @@
 import type { Tables } from "@/integrations/supabase/types";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { addPhoto } from "@/lib/admin.functions";
 import { Button } from "@/components/ui/button";
 import { formatMoney } from "@/lib/format";
 import { card, Field, Form, type DeskData, type Save } from "./forms";
@@ -234,7 +237,27 @@ function Prices({ property, save }: { property: Property; save: Save }) {
   );
 }
 
-function Gallery({ property, save }: { property: Property; save: Save }) {
+function Gallery({
+  property,
+  save,
+  uploads,
+  previews,
+}: {
+  property: Property;
+  save: Save;
+  uploads: boolean;
+  previews: Record<string, string>;
+}) {
+  const cache = useQueryClient();
+  const upload = useMutation({
+    mutationFn: (data: FormData) => addPhoto({ data }),
+    onSuccess: async () => {
+      toast.success("Photo uploaded. Choose a cover below.");
+      await cache.invalidateQueries({ queryKey: ["desk"] });
+      await cache.invalidateQueries({ queryKey: ["stay", property.slug] });
+    },
+    onError: () => toast.error("Photo not saved. Check the file type, size and storage access."),
+  });
   return (
     <details>
       <summary className="cursor-pointer py-3 font-semibold">
@@ -244,7 +267,12 @@ function Gallery({ property, save }: { property: Property; save: Save }) {
         .sort((left, right) => left.sort_order - right.sort_order)
         .map((photo) => (
           <div key={photo.id} className="flex flex-wrap items-center gap-3 border-b py-3">
-            <img className="h-20 w-28 rounded-lg object-cover" src={photo.url} alt={photo.alt} />
+            <img
+              className="h-20 w-28 rounded-lg object-cover"
+              src={previews[photo.url] ?? photo.url}
+              alt={photo.alt}
+              loading="lazy"
+            />
             <Form
               action="Update photo"
               submit={(data) =>
@@ -268,8 +296,30 @@ function Gallery({ property, save }: { property: Property; save: Save }) {
             </Form>
           </div>
         ))}
+      {uploads && (
+        <fieldset disabled={upload.isPending} className="min-w-0">
+          <Form
+            action={upload.isPending ? "Uploading…" : "Upload photo"}
+            submit={(data) => upload.mutate(data)}
+          >
+            <input type="hidden" name="propertyId" value={property.id} />
+            <input type="hidden" name="position" value={property.property_images.length} />
+            <label className="grid gap-2">
+              Photo (JPEG, PNG or WebP, up to 5 MB)
+              <input
+                className="w-full"
+                type="file"
+                required
+                accept="image/jpeg,image/png,image/webp"
+                name="photo"
+              />
+            </label>
+            <Field name="alt" label="Image description" />
+          </Form>
+        </fieldset>
+      )}
       <Form
-        action="Add photo"
+        action="Add hosted photo"
         submit={(data) =>
           save({
             kind: "image",
@@ -346,7 +396,12 @@ export function Inventory({ catalog, save }: { catalog: Catalog; save: Save }) {
               >
                 {property.status === "published" ? "Unpublish" : "Publish"}
               </Button>
-              <Gallery property={property} save={save} />
+              <Gallery
+                property={property}
+                save={save}
+                uploads={catalog.uploads}
+                previews={catalog.previews}
+              />
               <Listing property={property} save={save} destinations={destinations} />
             </>
           ) : (
