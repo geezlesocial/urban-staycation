@@ -587,20 +587,7 @@ export async function loadAdmin(caller: Caller, section: Section, offset: number
       } as const;
     }
     case "reports":
-      return {
-        section,
-        rows: checked(
-          await db
-            .from("bookings")
-            .select(
-              "id,reference,arrival,departure,currency,total_minor,status,properties(name,is_demo)",
-            )
-            .in("status", ["confirmed", "completed"])
-            .order("arrival", { ascending: false })
-            .order("id")
-            .range(offset, end),
-        ),
-      } as const;
+      return { section } as const;
     case "messages":
       return { section, userId: caller.userId } as const;
   }

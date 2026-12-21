@@ -11,6 +11,7 @@ import { editSchema, eligibleActions, type Section, type StaffRole } from "@/lib
 import { card, Form, Field, type DeskData, type Save } from "./forms";
 import { number, text } from "./values";
 import { Inventory } from "./Inventory";
+import { Reports } from "./Reports";
 import { DateRangeField } from "@/components/stays/fields";
 import { occupiedNights } from "@/lib/availability";
 import { Inbox } from "@/components/messages/Inbox";
@@ -522,31 +523,8 @@ function Content({ data, save, decide }: { data: DeskData } & Actions) {
           </p>
         </div>
       );
-    case "reports": {
-      const totals = new Map<string, number>();
-      for (const row of data.rows)
-        if (!row.properties.is_demo)
-          totals.set(row.currency, (totals.get(row.currency) ?? 0) + row.total_minor);
-      return (
-        <>
-          <p>
-            Confirmed and completed booking value on this page (excluding demos). This is not
-            collected revenue.
-          </p>
-          {[...totals].map(([currency, total]) => (
-            <p className="text-2xl font-bold" key={currency}>
-              {formatMoney(total, currency)}
-            </p>
-          ))}
-          {data.rows.map((row) => (
-            <div key={row.id} className={card}>
-              {row.reference} · {row.properties.name} {row.properties.is_demo ? "(demo)" : ""} ·{" "}
-              {row.arrival} – {row.departure} · {formatMoney(row.total_minor, row.currency)}
-            </div>
-          ))}
-        </>
-      );
-    }
+    case "reports":
+      return <Reports />;
     case "messages":
       return <Inbox key={data.userId} userId={data.userId} staff />;
   }

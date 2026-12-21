@@ -5,6 +5,13 @@ import { staffRole } from "./access.server";
 import { editSchema, sections } from "./admin";
 import { loadAdmin, edit, compareSandbox } from "./admin.server";
 import { uploadPhoto } from "./media.server";
+import { reportFilter } from "./reports";
+import { report } from "./reports.server";
+
+export const getReport = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(reportFilter)
+  .handler(({ data, context }) => report(context, data));
 
 export const addPhoto = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
