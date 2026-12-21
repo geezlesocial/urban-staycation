@@ -48,6 +48,11 @@ try {
     ),
   );
   await database`notify pgrst,'reload schema'`;
+  const destination = randomUUID();
+  const property = randomUUID();
+  await database`insert into destinations(id,name,slug,country,timezone) values(${destination},'QA','qa','Test','UTC')`;
+  await database`insert into properties(id,name,slug,property_type,destination_id,timezone,currency) values(${property},'QA stay','qa-stay','loft',${destination},'UTC','PHP')`;
+  await database`insert into units(property_id,name,base_price_minor) values(${property},'QA unit',10000)`;
   const auth = createClient(API_URL, SERVICE_ROLE_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
@@ -142,6 +147,58 @@ try {
       .filter({ hasText: /dashboard/i })
       .waitFor();
     log(width + " authenticated four accounts and checked visitor and customer guards");
+    const panel = manager.page;
+    step = "desk index redirect";
+    await panel.goto("/admin");
+    await panel.waitForURL("**/admin/dashboard");
+    const nav = panel.locator('nav[aria-label="Staff desk"]').first();
+    await nav.waitFor({ state: "attached" });
+    const paths = await nav.locator("a").evaluateAll((links) => links.map((link) => link.pathname));
+    assert.equal(new Set(paths).size, 18);
+    for (const path of paths) {
+      step = "staff desk " + path + " at " + width;
+      assert(/^\/admin\/[a-z-]+$/.test(path));
+      await panel.goto(path);
+      await panel.locator("section:has(> header h1) > fieldset").first().waitFor();
+      assert.equal(new URL(panel.url()).pathname, path);
+      if (path === "/admin/reports") {
+        const download = panel.waitForEvent("download");
+        await panel.getByRole("button", { name: /Export CSV/ }).click();
+        assert.equal(await (await download).failure(), null);
+      }
+      if (path === "/admin/promotions") {
+        step = "create, activate and pause scoped promotion " + width;
+        await panel.getByText("Create promotion", { exact: true }).click();
+        const form = panel.locator("form").filter({ hasText: "Save paused promotion" });
+        await form.locator("select[name=property]").selectOption(property);
+        const code = "QA-" + width;
+        for (const [name, value] of Object.entries({
+          code,
+          label: "QA offer",
+          value: "500",
+          limit: "20",
+          starts: "2025-01-01",
+          ends: "2099-12-31",
+        }))
+          await form.locator('[name="' + name + '"]').fill(value);
+        await form.getByRole("button").click();
+        const card = panel.locator("strong").filter({ hasText: code }).locator("..");
+        for (const label of ["Activate", "Pause"]) {
+          panel.once("dialog", (dialog) => dialog.accept());
+          await card.getByRole("button", { name: label, exact: true }).click();
+          await card
+            .getByRole("button", { name: label === "Activate" ? "Pause" : "Activate", exact: true })
+            .waitFor();
+        }
+        const [promotion] =
+          await database`select is_active,property_id from promotions where code=${code}`;
+        assert(promotion.property_id === property && promotion.is_active === false);
+      }
+      assert(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    log(
+      width + " admin index and 18 sections, promotion creation, activation, pause and CSV passed",
+    );
     const guest = customer.page,
       desk = support.page;
     const button = (page, name) => page.getByRole("button", { name, exact: true });
