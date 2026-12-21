@@ -183,7 +183,14 @@ try {
             new URL(response.url()).pathname.endsWith("/auth/v1/factors") &&
             response.request().method() === "POST",
         );
-        await setup.click();
+        await setup.click().catch(async () => {
+          diagnostic =
+            "clickBlocked, disabled=" +
+            (await setup.isDisabled()) +
+            ", factors=" +
+            authStatuses.join(",");
+          throw new Error("MFA setup click blocked");
+        });
         const factorResponse = await enrolled.catch(async () => {
           diagnostic =
             "factors=" +
@@ -198,8 +205,10 @@ try {
               .isVisible());
           throw new Error("MFA enrollment response missing");
         });
+        diagnostic = "enrollStatus=" + factorResponse.status() + ", factors=" + authStatuses.join(",");
         const factor = await factorResponse.json();
         assert(factor.totp?.secret);
+        diagnostic = "";
         step = "MFA code verification " + role;
         if (Date.now() % 30000 > 26000) await wait(4100);
         await page.getByLabel("Six-digit authenticator code").fill(testTotp(factor.totp.secret));
