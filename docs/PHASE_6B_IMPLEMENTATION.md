@@ -1,10 +1,10 @@
 # Phase 6B implementation checkpoint
 
-- **State:** In progress; payment atomicity is verified in disposable CI PostgreSQL. A transactional booking amendment proposal and disposable integration cases are prepared; Actions #60 must validate the SQL and races.
+- **State:** In progress; payment atomicity is verified in disposable CI PostgreSQL. Amendment proposal 005 and its integration cases are prepared. Actions #60 exposed a test-fixture privilege mismatch before proposal execution; the fixture now calls the existing staff decision RPC as `service_role`, and the next run must validate the proposal and races.
 - **Starting commit:** `98adcdb9981cb2c4acd239411a7e23eb845339d5`
 - **Last verified head:** `c31b50ff625bd910b7dd217e6f66c532b38b851e`
 - **Branch / pull request:** `feature/platform-foundation-admin` / [draft #1](https://github.com/geezlesocial/urban-staycation/pull/1)
-- **Latest completed Actions:** [run #59](https://github.com/geezlesocial/urban-staycation/actions/runs/51012030286) passed secret scanning, dependency audit, TypeScript, ESLint, 62 unit/routing/authorization tests, disposable PostgreSQL, production build, and baseline plus hardened authenticated Chromium acceptance. It validated `c31b50f`; run #60 will validate the new amendment proposal.
+- **Latest completed Actions:** [run #59](https://github.com/geezlesocial/urban-staycation/actions/runs/51012030286) passed secret scanning, dependency audit, TypeScript, ESLint, 62 unit/routing/authorization tests, disposable PostgreSQL, production build, and baseline plus hardened authenticated Chromium acceptance. It validated `c31b50f`. [Run #60](https://github.com/geezlesocial/urban-staycation/actions/runs/51017366309) failed in the fixture before proposal 005 was applied because a synthetic staff decision ran under the wrong database role; the fixture is corrected for the next run.
 - **Database:** No hosted database changes. The proposal below is subject to Lovable's managed-database workflow.
 
 ## Payment and inventory settlement
@@ -26,7 +26,7 @@ Run #58 applied proposal 004 only to disposable CI PostgreSQL and passed settlem
 
 Proposal [005_transactional_booking_amendments.sql](managed-proposals/005_transactional_booking_amendments.sql) defines an atomic amendment boundary for confirmed bookings. It checks verified customer or property-scoped staff authority, stale booking revisions, current payment obligations, guest capacity, property-local stay rules, add-on and promotion eligibility, and a server-generated quote context against the locked live pricing rows. It changes booking details and unit allocations together and appends immutable before/after price snapshots.
 
-The SQL is proposal-only. `scripts/database-check.mjs` now applies it only after payment settlement in the isolated PostgreSQL harness and exercises actor scoping, pricing staleness, payment blocking, direct RPC denial, audit snapshots, inventory replacement and overlapping concurrent changes. Local PostgreSQL binaries are unavailable, so these cases await the next CI run. No customer mutation control or server call has been connected; keep the operation disabled until the managed database owner applies and verifies the contract. The full interface and exact quote context are documented in [booking amendments](PHASE_6B_BOOKING_AMENDMENTS.md).
+The SQL is proposal-only. `scripts/database-check.mjs` applies it only after payment settlement in the isolated PostgreSQL harness and exercises actor scoping, pricing staleness, payment blocking, direct RPC denial, audit snapshots, inventory replacement, promotion rollback and overlapping concurrent changes. Run #60 failed before reaching proposal 005 because the fixture called the hardened staff decision under the superuser role; the fixture now uses the required `service_role`, and the next CI run must execute the contract. No customer mutation control or server call has been connected; keep the operation disabled until the managed database owner applies and verifies the contract. The full interface and exact quote context are documented in [booking amendments](PHASE_6B_BOOKING_AMENDMENTS.md).
 
 ## Remaining Phase 6B work
 
@@ -48,6 +48,6 @@ Chromium reproduced a hydration timing failure: immediately after a full `/auth`
 
 - Local on Windows/E after adding the proposal harness: `bun run lint`, `bunx tsc --noEmit`, `bun run test` (62/62 across 15 files), `bun run build`, `node --check scripts/database-check.mjs`, and `git diff --check` passed.
 - CI run #59 on the prior verified head passed disposable PostgreSQL settlement tests and baseline/hardened authenticated Chromium acceptance. Browser identities and email were synthetic; Mailpit captured the confirmation flow.
-- The new amendment SQL integration cases have not yet run at this checkpoint; run #60 is pending. The harness's JavaScript syntax check passed locally.
+- The new amendment SQL integration cases have not yet reached execution; run #60 failed in test setup before proposal application. The harness's JavaScript syntax check passed locally.
 - Local PostgreSQL integration binaries are unavailable. The integration result is GitHub-hosted disposable PostgreSQL, not the Lovable database.
 - No hosted Supabase, business-controlled staging, genuine PayMongo merchant test, real payment, or production deployment was used.

@@ -885,8 +885,11 @@ try {
       'amendment@example.invalid',null,1,0,0,null,'PHP',20000,10000,
       '{}'::jsonb,null,'amendment-test',15)`;
     await db`select finalize_booking_hold(${created.reference},'pending_request')`;
-    await db`select staff_decide_booking(id,'confirmed',${owner},'Accepted for amendment testing')
-      from bookings where reference=${created.reference}`;
+    await db.begin(async (sql) => {
+      await sql`set local role service_role`;
+      await sql`select staff_decide_booking(id,'confirmed',${owner},'Accepted for amendment testing')
+        from bookings where reference=${created.reference}`;
+    });
     return (
       await db`select id,reference,user_id,updated_at::text as updated_at,arrival,departure
       from bookings where reference=${created.reference}`
