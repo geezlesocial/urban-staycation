@@ -197,6 +197,23 @@ try {
           }),
         ),
     );
+    diagnostic =
+      "viewport=" +
+      width +
+      "x" +
+      height +
+      ", scrollWidth=" +
+      layout.scrollWidth +
+      ", titleTop=" +
+      layout.titleTop +
+      ", headerBottom=" +
+      layout.headerBottom +
+      ", searchBottom=" +
+      layout.searchBottom +
+      ", chatWithinViewport=" +
+      layout.chatWithinViewport +
+      ", chatOverlapsSearch=" +
+      layout.chatOverlapsSearch;
     assert.equal(layout.viewport, width);
     assert(
       layout.scrollWidth <= width + 1,
@@ -219,6 +236,7 @@ try {
       !layout.chatOverlapsSearch,
       "Floating chat overlaps homepage search at " + width + "x" + height,
     );
+    diagnostic = "";
     log("homepage viewport " + width + "x" + height + " passed");
   }
   await viewportPage.close();
