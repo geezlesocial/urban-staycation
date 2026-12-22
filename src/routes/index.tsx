@@ -15,8 +15,9 @@ import { FaqList } from "@/components/stays/FaqList";
 import { Newsletter } from "@/components/stays/Newsletter";
 import { SearchBar } from "@/components/stays/SearchBar";
 import { StayCard } from "@/components/stays/StayCard";
-import { formatDate, formatMoney } from "@/lib/format";
+import { formatDate } from "@/lib/format";
 import { homeQuery } from "@/lib/queries";
+import { DisplayMoney } from "@/components/currency/DisplayMoney";
 
 export const Route = createFileRoute("/")({
   loader: ({ context }) => context.queryClient.ensureQueryData(homeQuery),
@@ -246,7 +247,11 @@ function Home() {
                 className="flex flex-col rounded-2xl border border-champagne/50 bg-card p-7 shadow-soft"
               >
                 <p className="font-display text-4xl font-semibold text-primary">
-                  {o.kind === "percent" ? `${o.value / 100}%` : formatMoney(o.value, "PHP")}
+                  {o.kind === "percent" ? (
+                    `${o.value / 100}%`
+                  ) : (
+                    <DisplayMoney amountMinor={o.value} currency="PHP" />
+                  )}
                   <span className="ml-2 text-base text-muted-foreground">off</span>
                 </p>
                 <h3 className="mt-3 text-lg font-semibold">{o.label}</h3>

@@ -8,14 +8,16 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getQuote } from "@/lib/catalog.functions";
 import type { loadStay } from "@/lib/catalog.server";
-import { formatMoney } from "@/lib/format";
 import type { Quote } from "@/lib/pricing";
 import type { StaySearch } from "@/lib/search-params";
 import { DateRangeField, GuestsField } from "./fields";
+import { DisplayMoney } from "@/components/currency/DisplayMoney";
+import { useCurrency } from "@/components/currency/useCurrency";
 
 export type Stay = NonNullable<Awaited<ReturnType<typeof loadStay>>>;
 
 export function QuoteLines({ quote }: { quote: Quote }) {
+  const { currency: displayCurrency } = useCurrency();
   const lines = quote.lines.flatMap((line) =>
     line.key === "tax" && quote.taxSnapshot?.lines.length
       ? quote.taxSnapshot.lines.map((tax) => ({
@@ -26,35 +28,47 @@ export function QuoteLines({ quote }: { quote: Quote }) {
       : [line],
   );
   return (
-    <dl className="space-y-2 text-sm">
-      {lines.map((l) => (
-        <div key={l.key} className="flex justify-between gap-4">
-          <dt className="text-muted-foreground">{l.label}</dt>
-          <dd className={l.amountMinor < 0 ? "font-semibold text-primary" : "font-semibold"}>
-            {l.amountMinor < 0 ? "−" : ""}
-            {formatMoney(Math.abs(l.amountMinor), quote.currency)}
+    <>
+      {displayCurrency !== quote.currency && (
+        <p className="mb-3 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
+          Converted amounts are estimates using public reference rates. Your quote and any payment
+          remain in {quote.currency}.
+        </p>
+      )}
+      <dl className="space-y-2 text-sm">
+        {lines.map((l) => (
+          <div key={l.key} className="flex justify-between gap-4">
+            <dt className="text-muted-foreground">{l.label}</dt>
+            <dd className={l.amountMinor < 0 ? "font-semibold text-primary" : "font-semibold"}>
+              {l.amountMinor < 0 ? "−" : ""}
+              <DisplayMoney amountMinor={Math.abs(l.amountMinor)} currency={quote.currency} />
+            </dd>
+          </div>
+        ))}
+        <div className="flex justify-between gap-4 border-t border-border pt-3 text-base">
+          <dt className="font-extrabold">Total</dt>
+          <dd className="font-extrabold" data-testid="quote-total">
+            <DisplayMoney amountMinor={quote.totalMinor} currency={quote.currency} />
           </dd>
         </div>
-      ))}
-      <div className="flex justify-between gap-4 border-t border-border pt-3 text-base">
-        <dt className="font-extrabold">Total</dt>
-        <dd className="font-extrabold" data-testid="quote-total">
-          {formatMoney(quote.totalMinor, quote.currency)}
-        </dd>
-      </div>
-      {quote.balanceMinor > 0 && (
-        <>
-          <div className="flex justify-between gap-4">
-            <dt className="text-muted-foreground">Deposit to confirm</dt>
-            <dd className="font-semibold">{formatMoney(quote.depositMinor, quote.currency)}</dd>
-          </div>
-          <div className="flex justify-between gap-4">
-            <dt className="text-muted-foreground">Balance before arrival</dt>
-            <dd className="font-semibold">{formatMoney(quote.balanceMinor, quote.currency)}</dd>
-          </div>
-        </>
-      )}
-    </dl>
+        {quote.balanceMinor > 0 && (
+          <>
+            <div className="flex justify-between gap-4">
+              <dt className="text-muted-foreground">Deposit to confirm</dt>
+              <dd className="font-semibold">
+                <DisplayMoney amountMinor={quote.depositMinor} currency={quote.currency} />
+              </dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt className="text-muted-foreground">Balance before arrival</dt>
+              <dd className="font-semibold">
+                <DisplayMoney amountMinor={quote.balanceMinor} currency={quote.currency} />
+              </dd>
+            </div>
+          </>
+        )}
+      </dl>
+    </>
   );
 }
 
@@ -133,7 +147,7 @@ export function BookingPanel({
       <p className="text-sm text-muted-foreground">
         from{" "}
         <span className="font-display text-3xl font-semibold text-foreground">
-          {formatMoney(lowest, stay.currency)}
+          <DisplayMoney amountMinor={lowest} currency={stay.currency} />
         </span>{" "}
         per night
       </p>
@@ -192,7 +206,7 @@ export function BookingPanel({
                   )}
                 </span>
                 <span className="shrink-0 font-semibold">
-                  {formatMoney(u.basePriceMinor, stay.currency)}
+                  <DisplayMoney amountMinor={u.basePriceMinor} currency={stay.currency} />
                 </span>
               </label>
             );
@@ -218,7 +232,7 @@ export function BookingPanel({
                   )}
                 </span>
                 <span className="shrink-0 text-muted-foreground">
-                  {formatMoney(a.priceMinor, stay.currency)}
+                  <DisplayMoney amountMinor={a.priceMinor} currency={stay.currency} />
                   {a.chargePer === "night" ? " / night" : a.chargePer === "guest" ? " / guest" : ""}
                 </span>
               </label>

@@ -8,6 +8,7 @@ const valid = {
   STAGING_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_synthetic",
   STAGING_SUPABASE_PROJECT_ID: "stagingref",
   STAGING_STAFF_POLICY_VERIFIED: "true",
+  STAGING_CURRENCY_CONVERSION_ENABLED: "true",
   CLOUDFLARE_API_TOKEN: "synthetic-cloudflare-token",
   CLOUDFLARE_ACCOUNT_ID: "synthetic-account-id",
   STAGING_SUPABASE_SERVICE_ROLE_KEY: "synthetic-server-only-key",

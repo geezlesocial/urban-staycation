@@ -27,16 +27,10 @@ import { BookingPanel, type Stay } from "@/components/stays/BookingPanel";
 import { Rating, StayCard } from "@/components/stays/StayCard";
 import { useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
-import {
-  ACCESS_LABELS,
-  AMENITY_LABELS,
-  CANCELLATION,
-  formatDate,
-  formatMoney,
-  label,
-} from "@/lib/format";
+import { ACCESS_LABELS, AMENITY_LABELS, CANCELLATION, formatDate, label } from "@/lib/format";
 import { stayQuery } from "@/lib/queries";
 import { compact, parseStaySearch, type StaySearch } from "@/lib/search-params";
+import { DisplayMoney } from "@/components/currency/DisplayMoney";
 
 export const Route = createFileRoute("/stays/$slug")({
   validateSearch: parseStaySearch,
@@ -281,7 +275,7 @@ function StayPage() {
                   </p>
                   {u.bedSummary && <p className="text-sm text-muted-foreground">{u.bedSummary}</p>}
                   <p className="mt-3 text-sm font-bold">
-                    {formatMoney(u.basePriceMinor, stay.currency)}{" "}
+                    <DisplayMoney amountMinor={u.basePriceMinor} currency={stay.currency} />{" "}
                     <span className="font-medium text-muted-foreground">base rate per night</span>
                   </p>
                 </li>
@@ -436,7 +430,10 @@ function StayPage() {
           <p className="text-sm text-muted-foreground">
             from{" "}
             <span className="block text-lg font-extrabold text-foreground">
-              {formatMoney(Math.min(...stay.units.map((u) => u.basePriceMinor)), stay.currency)}{" "}
+              <DisplayMoney
+                amountMinor={Math.min(...stay.units.map((u) => u.basePriceMinor))}
+                currency={stay.currency}
+              />{" "}
               <span className="text-xs font-medium text-muted-foreground">/ night</span>
             </span>
           </p>

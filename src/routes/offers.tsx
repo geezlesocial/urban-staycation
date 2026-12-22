@@ -1,7 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import { formatDate, formatMoney } from "@/lib/format";
+import { formatDate } from "@/lib/format";
+import { DisplayMoney } from "@/components/currency/DisplayMoney";
 import { homeQuery } from "@/lib/queries";
 
 export const Route = createFileRoute("/offers")({
@@ -59,7 +60,11 @@ function Offers() {
               className="flex flex-col rounded-2xl border border-champagne/50 bg-card p-8 shadow-soft"
             >
               <p className="font-display text-5xl font-semibold text-primary">
-                {o.kind === "percent" ? `${o.value / 100}%` : formatMoney(o.value, "PHP")}
+                {o.kind === "percent" ? (
+                  `${o.value / 100}%`
+                ) : (
+                  <DisplayMoney amountMinor={o.value} currency="PHP" />
+                )}
               </p>
               <h2 className="mt-4 text-xl font-semibold">{o.label}</h2>
               <p className="mt-2 text-sm text-muted-foreground">{o.description}</p>

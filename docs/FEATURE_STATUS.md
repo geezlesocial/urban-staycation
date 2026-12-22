@@ -4,6 +4,8 @@ This is a capability matrix, not a release certificate. Phase 6C starts from `03
 
 Phase 7A adds a production-policy regression fix and a disabled-by-default manual Cloudflare staging delivery workflow. No owner-controlled Supabase or hosting environment has been provisioned, and no hosted workflow has run. See the [Phase 7A status](PHASE_7A_STATUS.md) and [business owner setup](BUSINESS_OWNER_SETUP.md). This does not change the status of database-dependent business modules below.
 
+Phase 7B.1 adds opt-in display-only Frankfurter reference currency estimates. Reservation, payment, refund and accounting currencies stay unchanged. Durable rate snapshots, cross-instance caching and hosted acceptance remain open; see the [advanced feature rollout](ADVANCED_FEATURES.md) and [currency conversion status](CURRENCY_CONVERSION.md).
+
 Phase 5 adds proposed managed authorization and owner controls plus an application path for managed conversation RPCs. These proposals do not turn read-only staff, refund, housekeeping, maintenance or notification routes into completed write workflows. See the [managed handoff](PHASE_5_MANAGED_HANDOFF.md) before classifying any of those operations as ready.
 
 ## How to read the matrix

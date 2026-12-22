@@ -3,6 +3,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { randomUUID, createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { createServer } from "node:http";
 import { setTimeout as wait } from "node:timers/promises";
 import postgres from "postgres";
 import { createClient } from "@supabase/supabase-js";
@@ -59,7 +60,7 @@ async function waitForConfirmationLink(email) {
   }
   throw new Error("Synthetic registration confirmation email did not arrive in Mailpit.");
 }
-let browser, server, database;
+let browser, server, database, rateServer;
 let step = "isolation checks";
 let diagnostic = "";
 try {
@@ -116,6 +117,37 @@ try {
   await database`insert into destinations(id,name,slug,country,timezone) values(${destination},'QA','qa','Test','UTC')`;
   await database`insert into properties(id,name,slug,property_type,destination_id,timezone,currency) values(${property},'QA stay','qa-stay','loft',${destination},'UTC','PHP')`;
   await database`insert into units(property_id,name,base_price_minor) values(${property},'QA unit',10000)`;
+  await database`update properties set status='published',is_featured=true where id=${property}`;
+  rateServer = createServer((request, response) => {
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    if (url.pathname !== "/v2/rates") {
+      response.writeHead(404).end();
+      return;
+    }
+    const base = (url.searchParams.get("base") ?? "").toUpperCase();
+    const quotes = (url.searchParams.get("quotes") ?? "")
+      .split(",")
+      .map((code) => code.toUpperCase());
+    const date = new Date().toISOString().slice(0, 10);
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(
+      JSON.stringify(
+        quotes.map((quote) => ({
+          date,
+          base,
+          quote,
+          rate: quote === "USD" ? 0.0175 : quote === "EUR" ? 0.016 : 1.25,
+        })),
+      ),
+    );
+  });
+  await new Promise((resolve, reject) => {
+    rateServer.once("error", reject);
+    rateServer.listen(0, "127.0.0.1", resolve);
+  });
+  const rateAddress = rateServer.address();
+  assert(rateAddress && typeof rateAddress === "object");
+  const rateApi = "http://127.0.0.1:" + rateAddress.port;
   const auth = createClient(API_URL, SERVICE_ROLE_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
@@ -145,6 +177,8 @@ try {
         VITE_SUPABASE_PROJECT_ID: "local",
         MANAGED_CONVERSATION_RPC_READY: hardenedContract ? "true" : "false",
         PAYMONGO_SANDBOX_ENABLED: "false",
+        CURRENCY_CONVERSION_ENABLED: "true",
+        FRANKFURTER_API_BASE_URL: rateApi,
       },
       stdio: "ignore",
     },
@@ -173,6 +207,17 @@ try {
   await viewportPage.locator(".home-hero__title").waitFor();
   await viewportPage.locator('form[aria-label="Find a stay"]').waitFor();
   await viewportPage.locator(ready).waitFor();
+  step = "currency selector and display-only estimate";
+  await viewportPage.getByRole("button", { name: "Choose display currency" }).click();
+  await viewportPage.getByLabel("Search currencies").fill("USD");
+  await viewportPage.locator("[cmdk-item]").filter({ hasText: "USD" }).click();
+  await viewportPage.getByText("estimate", { exact: true }).first().waitFor();
+  assert.equal(
+    await viewportPage.evaluate(() => localStorage.getItem("urban.display-currency.v1")),
+    "USD",
+  );
+  assert((await viewportPage.getByText("Original:").count()) > 0);
+  log("searchable display currency, saved preference, and original-currency estimate passed");
   const homepageViewports = [
     [1280, 720],
     [1366, 768],
@@ -282,6 +327,17 @@ try {
     diagnostic = "";
     log("homepage viewport " + width + "x" + height + " passed");
   }
+  step = "mobile currency selector";
+  await viewportPage.setViewportSize({ width: 390, height: 844 });
+  await viewportPage.getByRole("button", { name: "Open menu" }).click();
+  await viewportPage.getByRole("button", { name: "Choose display currency" }).click();
+  await viewportPage.getByLabel("Search currencies").fill("GBP");
+  await viewportPage.locator("[cmdk-item]").filter({ hasText: "GBP" }).click();
+  assert.equal(
+    await viewportPage.evaluate(() => localStorage.getItem("urban.display-currency.v1")),
+    "GBP",
+  );
+  log("mobile menu currency selection and saved preference passed");
   await viewportPage.close();
   for (const width of [390, 1440]) {
     const contexts = [];
@@ -611,6 +667,12 @@ try {
           "true",
         );
       }
+      if (path === "/admin/settings") {
+        step = "authorized currency rate refresh " + width;
+        await panel.getByRole("heading", { name: "International display currency" }).waitFor();
+        await panel.getByRole("button", { name: "Refresh reference rates" }).click();
+        await panel.getByText("Reference rates refreshed", { exact: true }).waitFor();
+      }
       if (path === "/admin/pricing") {
         step = "rate and extra management " + width;
         await panel.locator("summary").filter({ hasText: "QA stay" }).first().click();
@@ -846,5 +908,6 @@ try {
 } finally {
   await browser?.close();
   server?.kill();
+  if (rateServer?.listening) await new Promise((resolve) => rateServer.close(resolve));
   await database?.end();
 }

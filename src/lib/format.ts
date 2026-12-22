@@ -1,10 +1,7 @@
+import { formatMinorAmount } from "./currency";
+
 export function formatMoney(minor: number, currency: string): string {
-  return new Intl.NumberFormat("en-PH", {
-    style: "currency",
-    currency,
-    minimumFractionDigits: minor % 100 === 0 ? 0 : 2,
-    maximumFractionDigits: 2,
-  }).format(minor / 100);
+  return formatMinorAmount(minor, currency);
 }
 
 /** Formats a date-only ISO string (YYYY-MM-DD) without shifting it by the viewer's time zone. */

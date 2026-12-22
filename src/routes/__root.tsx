@@ -19,6 +19,7 @@ import { MobileTabs } from "@/components/layout/MobileTabs";
 import { Chat } from "@/components/messages/Chat";
 import { Toaster } from "@/components/ui/sonner";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { CurrencyProvider } from "@/components/currency/CurrencyProvider";
 
 function NotFoundComponent() {
   return (
@@ -145,27 +146,29 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <a
-          href="#main"
-          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground"
-        >
-          Skip to content
-        </a>
-        <SiteHeader />
-        <main id="main" className="min-h-[60vh]">
-          {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-          <Outlet />
-        </main>
-        {!desk && (
-          <>
-            <SiteFooter />
-            <MobileTabs />
-            <Chat />
-          </>
-        )}
-        <Toaster position="top-center" richColors />
-      </AuthProvider>
+      <CurrencyProvider>
+        <AuthProvider>
+          <a
+            href="#main"
+            className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground"
+          >
+            Skip to content
+          </a>
+          <SiteHeader />
+          <main id="main" className="min-h-[60vh]">
+            {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+            <Outlet />
+          </main>
+          {!desk && (
+            <>
+              <SiteFooter />
+              <MobileTabs />
+              <Chat />
+            </>
+          )}
+          <Toaster position="top-center" richColors />
+        </AuthProvider>
+      </CurrencyProvider>
     </QueryClientProvider>
   );
 }

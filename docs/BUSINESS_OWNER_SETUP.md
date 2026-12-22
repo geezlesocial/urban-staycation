@@ -66,6 +66,7 @@ Add these **environment variables**:
 | `STAGING_SUPABASE_PUBLISHABLE_KEY` | The staging publishable key; this is public client configuration |
 | `STAGING_SUPABASE_PROJECT_ID` | The exact project ref from the staging URL |
 | `STAGING_STAFF_POLICY_VERIFIED` | `false` until the managed or owner-approved independent authorization contract passes staging denial tests; set `true` only after evidence is recorded |
+| `STAGING_CURRENCY_CONVERSION_ENABLED` | `false` until synthetic display-rate fallback and currency isolation checks pass; then `true` to show non-binding reference estimates |
 
 Add these **staging environment secrets**:
 
@@ -81,7 +82,7 @@ To deploy later, open **Actions → Controlled staging delivery → Run workflow
 
 ## Step 5: runtime and feature settings
 
-The workflow installs these server values as Worker secrets: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_PROJECT_ID`, `URBAN_ENV=staging`, `URBAN_EXPECTED_DATABASE_HOST`, `URBAN_EXPECTED_DATABASE_PROJECT_ID`, `STAFF_POLICY_VERIFIED`, `PAYMENT_LIVE_PROCESSING_ENABLED=false`, and `SUPABASE_SERVICE_ROLE_KEY`. The service-role key must be from the staging project only.
+The workflow installs these server values as Worker secrets: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_PROJECT_ID`, `URBAN_ENV=staging`, `URBAN_EXPECTED_DATABASE_HOST`, `URBAN_EXPECTED_DATABASE_PROJECT_ID`, `STAFF_POLICY_VERIFIED`, `PAYMENT_LIVE_PROCESSING_ENABLED=false`, `CURRENCY_CONVERSION_ENABLED`, and `SUPABASE_SERVICE_ROLE_KEY`. The service-role key must be from the staging project only. Currency estimates use the free Frankfurter v2 public API without an API key and must remain visibly non-binding.
 
 Keep these disabled until their storage/RLS or provider acceptance is complete:
 

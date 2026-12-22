@@ -22,6 +22,7 @@ import { Reports } from "./Reports";
 import { DateRangeField } from "@/components/stays/fields";
 import { occupiedNights } from "@/lib/availability";
 import { Inbox } from "@/components/messages/Inbox";
+import { CurrencyRates } from "@/components/admin/CurrencyRates";
 
 type Decision = Parameters<typeof decideBooking>[0]["data"];
 type Actions = { save: Save; decide: (command: Decision) => void };
@@ -589,6 +590,7 @@ function Content({ data, save, decide }: { data: DeskData } & Actions) {
     case "settings":
       return (
         <>
+          <CurrencyRates />
           <div className={card}>
             <Form
               submit={(fields) => save({ kind: "settings", minutes: number(fields, "minutes") })}

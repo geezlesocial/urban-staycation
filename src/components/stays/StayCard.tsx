@@ -1,9 +1,9 @@
 import { Link } from "@tanstack/react-router";
 import { Star, Zap } from "lucide-react";
 import type { StayCard as Stay } from "@/lib/catalog.server";
-import { formatMoney } from "@/lib/format";
 import { compact, type StaySearch } from "@/lib/search-params";
 import { cn } from "@/lib/utils";
+import { DisplayMoney } from "@/components/currency/DisplayMoney";
 
 export function Rating({
   value,
@@ -120,7 +120,7 @@ export function StayCard({
           <p className="text-right text-sm text-muted-foreground">
             from{" "}
             <span className="block text-lg font-extrabold text-foreground">
-              {formatMoney(stay.fromPriceMinor, stay.currency)}
+              <DisplayMoney amountMinor={stay.fromPriceMinor} currency={stay.currency} />
             </span>
             per night
           </p>

@@ -16,6 +16,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/co
 import { useAuth } from "@/hooks/use-auth";
 import { announcementQuery } from "@/lib/queries";
 import { cn } from "@/lib/utils";
+import { CurrencySelector } from "@/components/currency/CurrencySelector";
 
 const NAV = [
   { to: "/search", label: "Stays" },
@@ -86,6 +87,9 @@ export function SiteHeader() {
             ))}
           </nav>
           <div className="flex items-center gap-2">
+            <div className="hidden md:block">
+              <CurrencySelector />
+            </div>
             {user ? (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -142,6 +146,12 @@ export function SiteHeader() {
                   </SheetTitle>
                 </SheetHeader>
                 <nav aria-label="Menu" className="mt-4 flex flex-col px-4">
+                  <div className="border-b border-border py-3">
+                    <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Display currency
+                    </p>
+                    <CurrencySelector compact />
+                  </div>
                   {NAV.map((n) => (
                     <Link
                       key={n.to}

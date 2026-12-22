@@ -9,6 +9,7 @@ const requiredNames = [
   "STAGING_SUPABASE_PUBLISHABLE_KEY",
   "STAGING_SUPABASE_PROJECT_ID",
   "STAGING_STAFF_POLICY_VERIFIED",
+  "STAGING_CURRENCY_CONVERSION_ENABLED",
   "CLOUDFLARE_API_TOKEN",
   "CLOUDFLARE_ACCOUNT_ID",
   "STAGING_SUPABASE_SERVICE_ROLE_KEY",
@@ -19,6 +20,8 @@ export function stagingConfigurationErrors(env: Environment): string[] {
   const errors = requiredNames.filter((name) => !env[name]?.trim());
   if (env["STAGING_DEPLOYMENT_ENABLED"] !== "true") errors.push("STAGING_DEPLOYMENT_ENABLED");
   if (env["STAGING_STAFF_POLICY_VERIFIED"] !== "true") errors.push("STAGING_STAFF_POLICY_VERIFIED");
+  if (!new Set(["true", "false"]).has(env["STAGING_CURRENCY_CONVERSION_ENABLED"] ?? ""))
+    errors.push("STAGING_CURRENCY_CONVERSION_ENABLED");
 
   const originText = env["STAGING_PUBLIC_ORIGIN"];
   if (originText) {
