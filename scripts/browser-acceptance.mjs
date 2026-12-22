@@ -114,6 +114,7 @@ try {
         VITE_SUPABASE_PUBLISHABLE_KEY: ANON_KEY,
         SUPABASE_PROJECT_ID: "local",
         VITE_SUPABASE_PROJECT_ID: "local",
+        MANAGED_CONVERSATION_RPC_READY: hardenedContract ? "true" : "false",
         PAYMONGO_SANDBOX_ENABLED: "false",
       },
       stdio: "ignore",
