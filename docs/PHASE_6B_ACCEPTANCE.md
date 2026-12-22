@@ -2,9 +2,9 @@
 
 This record distinguishes application behavior and disposable CI from managed staging and production. **PENDING** is not a pass.
 
-Latest fully successful workflow head: `54f4991ae9f958a34e67f5426ecf33f8dcd2b56d` (run #67). Run #66 on `65843599d9ad06ff360b454c35201ff8032f916c` exposed a promotion lock-upgrade deadlock in proposal 005. The correction in `54f4991` passed the full disposable PostgreSQL and browser workflow in run #67.
+Latest fully successful workflow head: `07bc02adc0e9bcb9ad5486135d1371085b302d45` (run #68). Run #66 on `65843599d9ad06ff360b454c35201ff8032f916c` exposed a promotion lock-upgrade deadlock in proposal 005. The correction passed in run #67; run #68 also passed both database proposals and browser acceptance with the refund fixtures included.
 
-Latest fully successful workflow: [GitHub Actions run #67](https://github.com/geezlesocial/urban-staycation/actions/runs/51092585993) passed secret scan, frozen install, dependency audit, TypeScript, ESLint, unit/routing/authorization tests, disposable PostgreSQL proposals 004 and 005, production build, and isolated browser acceptance for the implementation head above. Run #66's promotion lock-upgrade deadlock was corrected and the correction passed in #67. The later refund transport changes are not included in run #67 and await the next CI run.
+Latest fully successful workflow: [GitHub Actions run #68](https://github.com/geezlesocial/urban-staycation/actions/runs/51112274944) passed secret scan, frozen install, dependency audit, TypeScript, ESLint, all 92 unit/routing/authorization tests, disposable PostgreSQL proposals 004 and 005, production build, and baseline plus hardened isolated browser acceptance for the implementation head above. The browser scenarios used synthetic identities at mobile and desktop sizes. Refund fixtures are mocked provider-contract checks, not genuine provider sandbox refunds.
 
 | Capability                                            | Status                                             | Evidence / next check                                                                                                                                                                                                                                                             |
 | ----------------------------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -40,11 +40,11 @@ Latest fully successful workflow: [GitHub Actions run #67](https://github.com/ge
 - `bun run build`: passed.
 - `node --check scripts/database-check.mjs` and `scripts/browser-acceptance.mjs`: passed.
 - `git diff --check`: passed. ESLint reported zero warnings in the passing run.
-- Local PostgreSQL binaries are unavailable. GitHub run #67 passed proposal 004/005 on disposable CI PostgreSQL. This is not managed staging. The refund fixtures are mocked provider-contract tests only and do not prove genuine merchant sandbox behavior.
+- Local PostgreSQL binaries are unavailable. GitHub run #68 passed proposal 004/005 on disposable CI PostgreSQL. This is not managed staging. The refund fixtures are mocked provider-contract tests only and do not prove genuine merchant sandbox behavior.
 
 ## Isolated browser evidence
 
-Runs #58, #59, #65 and #67 used isolated Supabase/Mailpit and synthetic identities only. Run #67 passed baseline and hardened browser acceptance at 390px and 1440px. These runs cover the configured isolated browser scenarios, not all viewport widths, new amendment mutations, genuine gateway transactions/refunds, hosted Lovable, or business staging acceptance.
+Runs #58, #59, #65, #67 and #68 used isolated Supabase/Mailpit and synthetic identities only. Run #68 passed baseline and hardened browser acceptance, including 320, 360, 390, 412, 768, 1024, 1280, 1366, 1440 and 1920 pixel layouts, registration and authorization checks, staff desk sections, promotion operations, messaging, MFA, customer flows, reconnect and RLS isolation. These results do not establish genuine gateway transactions/refunds, hosted Lovable, or business staging acceptance.
 
 ## Remaining release gates
 

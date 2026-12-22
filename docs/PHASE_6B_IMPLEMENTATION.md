@@ -1,10 +1,10 @@
 # Phase 6B implementation checkpoint
 
-- **State:** In progress. Run #67 passed the full workflow on `54f4991`, including the corrected proposal 005 promotion lock. New refund transport code is locally verified but awaits its own CI run. No additional provider has customer checkout or booking-settlement wiring.
+- **State:** In progress. Run #68 passed the full workflow on `07bc02a`, including the corrected proposal 005 promotion lock and final refund transport fixtures. No additional provider has customer checkout or booking-settlement wiring.
 - **Starting commit for this continuation:** `35d439b138ed52291a1cb069a0c4767a0d5e5a59`
-- **Latest fully CI-tested code head:** `54f4991ae9f958a34e67f5426ecf33f8dcd2b56d` (run #67 passed); current refund transport changes follow this SHA and are not yet on GitHub.
+- **Latest fully CI-tested code head:** `07bc02adc0e9bcb9ad5486135d1371085b302d45` (run #68 passed).
 - **Branch / pull request:** `feature/platform-foundation-admin` / [draft #1](https://github.com/geezlesocial/urban-staycation/pull/1)
-- **Latest successful full workflow:** [run #67](https://github.com/geezlesocial/urban-staycation/actions/runs/51092585993) passed every configured gate on `54f4991`, including secret scan, dependency audit, TypeScript, ESLint, unit/routing/authorization tests, proposal 004 and 005 disposable PostgreSQL checks, production build, and isolated browser acceptance. Run #66's promotion lock-upgrade deadlock was fixed in `54f4991` and passed in #67.
+- **Latest successful full workflow:** [run #68](https://github.com/geezlesocial/urban-staycation/actions/runs/51112274944) passed every configured gate on `07bc02a`, including secret scan, dependency audit, TypeScript, ESLint, 92 unit/routing/authorization tests, proposal 004 and 005 disposable PostgreSQL checks, production build, and baseline/hardened isolated browser acceptance. Run #66's promotion lock-upgrade deadlock was corrected in `54f4991` and passed in #67.
 - **Database:** No hosted database changes. The proposal below is subject to Lovable's managed-database workflow.
 
 ## Multi-gateway payment addition
@@ -53,7 +53,7 @@ Chromium reproduced a hydration timing failure: immediately after a full `/auth`
 ## Latest local and CI verification
 
 - Local Windows/E: ESLint passed with zero warnings and `bunx --no-install tsc --noEmit` passed after the Paystack response correction. The single-worker full suite passed 91 tests across 18 files before the final Paystack mismatch test; the updated focused refund suite then passed 9/9. `bun run build` passed after the response correction. The default parallel Windows Vitest run had two worker-startup timeouts; the single-worker rerun completed.
-- CI run #67 on `54f4991` passed disposable PostgreSQL and baseline/hardened authenticated Chromium acceptance. Browser identities and email were synthetic; Mailpit captured the confirmation flow. New refund transport code is not included in run #67 and awaits a subsequent workflow.
+- CI run #68 on `07bc02a` passed disposable PostgreSQL and baseline/hardened authenticated Chromium acceptance. Browser identities and email were synthetic; Mailpit captured the confirmation flow. The workflow passed all 92 unit/routing/authorization tests. Provider refund tests use HTTP fixtures; no merchant sandbox refund was submitted.
 - Run #67 passed proposal 004 and 005 disposable PostgreSQL suites. These runs validate checked-in proposals against disposable CI PostgreSQL only, not the managed Lovable schema.
 - Local PostgreSQL integration binaries are unavailable. The proposal tests require GitHub-hosted disposable PostgreSQL and are not results from Lovable or business staging. The six-gateway tests are mocked provider-contract tests only.
 - The amendment UI remains hidden because `MANAGED_BOOKING_AMENDMENT_RPC_READY` is unset. No hosted Supabase change, business-controlled staging, genuine gateway merchant test, real payment, or production deployment was used.
