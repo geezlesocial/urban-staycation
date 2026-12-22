@@ -6,6 +6,8 @@
 - Branch: `feature/platform-foundation-admin`
 - Draft PR: [#1](https://github.com/geezlesocial/urban-staycation/pull/1), targeting `develop`
 - Initial Phase 7A commit: `36e0b4b0892a1f19e66430fb8ff9507669684d7c`
+- Phase 7A implementation verification head: `0ee355607e9659b2ef7954e626008d21ffa58c4a`
+- [GitHub Actions #72](https://github.com/geezlesocial/urban-staycation/actions/runs/51158280744) passed on that exact head.
 - Hosted owner-controlled staging: **not provisioned or accepted**
 - Production and live payment processing: **NO-GO**
 
@@ -66,9 +68,10 @@ Supabase Free is useful for synthetic rehearsal only: 500 MB DB, 1 GB Storage, 5
 | ESLint | Passed after formatting corrections; zero errors. |
 | TypeScript | Passed. |
 | Vitest | 124 tests across 20 files passed. |
-| Local PostgreSQL integration | Not run: PostgreSQL binaries unavailable on the workstation. Use the isolated GitHub runner. |
+| Dependency audit | Passed locally (558 packages; no high or critical advisories). |
+| PostgreSQL integration | Local run unavailable because PostgreSQL binaries are absent. GitHub Actions #72 passed disposable PostgreSQL integration on the exact verified head. |
 | Production build | Passed; Nitro emitted the Cloudflare module preset with Node compatibility. This is build evidence, not a hosted runtime test. |
-| Browser / viewport acceptance | Prior synthetic CI acceptance remains baseline; rerun on this final commit in GitHub Actions. No hosted browser acceptance. |
+| Browser / viewport acceptance | GitHub Actions #72 passed synthetic baseline and hardened browser acceptance at 390 and 1440 px, including authentication, authorization, admin mutations, messaging, realtime and isolation. Homepage layout passed 14 viewport sizes from 320 through 1920 px. No hosted browser acceptance. |
 | Staging workflow static/config checks | YAML parsed, immutable action SHA confirmed, and CLI guard passed against synthetic values. Actual deployment workflow not run; external GitHub environment and staging credentials do not exist. |
 | Hosted database / provider acceptance | Not run. |
 
