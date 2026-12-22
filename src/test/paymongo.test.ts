@@ -42,7 +42,9 @@ describe("Sandbox checkout", () => {
   const settings = {
     PAYMONGO_SECRET_KEY: "sk_test_fixture",
     PAYMONGO_WEBHOOK_SECRET: "fixture",
+    PAYMONGO_ORGANIZATION_ID: "org_test_fixture",
     PAYMONGO_SANDBOX_ENABLED: "true",
+    PAYMONGO_ATOMIC_SETTLEMENT_RPC_READY: "true",
     PAYMONGO_RETURN_ORIGIN: "http://localhost:8080",
     PAYMONGO_METHODS: "card,gcash,paymaya",
   };
@@ -62,7 +64,12 @@ describe("Sandbox checkout", () => {
   const event = {
     data: {
       id: "event",
-      attributes: { livemode: false, type: "checkout_session.payment.paid", data: session },
+      attributes: {
+        livemode: false,
+        type: "checkout_session.payment.paid",
+        organization_id: "org_test_fixture",
+        data: session,
+      },
     },
   };
   afterEach(() => {
@@ -74,7 +81,9 @@ describe("Sandbox checkout", () => {
     for (const override of [
       { PAYMONGO_SECRET_KEY: "sk_live_fixture" },
       { PAYMONGO_SANDBOX_ENABLED: "false" },
+      { PAYMONGO_ATOMIC_SETTLEMENT_RPC_READY: "false" },
       { PAYMONGO_WEBHOOK_SECRET: "" },
+      { PAYMONGO_ORGANIZATION_ID: "" },
       { PAYMONGO_METHODS: "wire" },
       { PAYMONGO_METHODS: undefined },
       { PAYMONGO_METHODS: "" },
@@ -205,5 +214,57 @@ describe("Sandbox checkout", () => {
     expect(JSON.parse(request.mock.calls[2]?.[1].body).data.attributes.success_url).toBe(
       "http://localhost:8080/booking/MUS-12345678",
     );
+  });
+  it("requires the provider session payment currency and paid status to match", async () => {
+    for (const [key, value] of Object.entries(settings)) vi.stubEnv(key, value);
+    const [providerPayment] = session.attributes.payments;
+    if (!providerPayment) throw new Error("The provider fixture must include a payment.");
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          Response.json({
+            data: {
+              ...session,
+              attributes: {
+                ...session.attributes,
+                payments: [
+                  {
+                    ...providerPayment,
+                    attributes: { ...providerPayment.attributes, currency: "USD" },
+                  },
+                ],
+              },
+            },
+          }),
+        )
+        .mockResolvedValueOnce(
+          Response.json({
+            data: {
+              ...session,
+              attributes: {
+                ...session.attributes,
+                payments: [
+                  {
+                    ...providerPayment,
+                    attributes: { ...providerPayment.attributes, status: "pending" },
+                  },
+                ],
+              },
+            },
+          }),
+        ),
+    );
+    expect(await verifyCheckout(session)).toBe(false);
+    expect(await verifyCheckout(session)).toBe(false);
+  });
+  it("surfaces provider verification failures for webhook retry", async () => {
+    for (const [key, value] of Object.entries(settings)) vi.stubEnv(key, value);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockRejectedValue(new DOMException("Timed out", "TimeoutError")),
+    );
+    await expect(verifyCheckout(session)).rejects.toThrow("Timed out");
   });
 });

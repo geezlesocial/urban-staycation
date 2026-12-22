@@ -526,6 +526,296 @@ try {
     /NO_ACTIVE_INVENTORY/,
   );
   console.log("PASS proposed guest arrival owner, inventory and concurrent idempotency checks");
+  await db.unsafe(
+    readFileSync(
+      new URL("../docs/managed-proposals/004_atomic_payment_settlement.sql", import.meta.url),
+      "utf8",
+    ),
+  );
+  const prepareAtomicPayment = async ({ day = 120, status = "pending" } = {}) => {
+    const unitId = randomUUID();
+    await db`insert into units(id,property_id,name,base_price_minor)
+      values(${unitId},${property},'Atomic payment test',10000)`;
+    const [created] = await db`select * from create_booking_hold(
+      ${property},array[${unitId}::uuid],current_date+${day},current_date+${day + 2},
+      ${guest},'Payment Guest','guest@example.invalid',null,1,0,0,null,
+      'PHP',20000,10000,'{}',null,'atomic-test',15)`;
+    await db`select finalize_booking_hold(${created.reference},'awaiting_payment',30)`;
+    const providerRef = `cs_${randomUUID().replaceAll("-", "")}`;
+    await db`insert into payments(booking_id,provider,provider_ref,kind,amount_minor,
+      currency,idempotency_key)
+      select id,'paymongo',${providerRef},'deposit',10000,currency,${providerRef}
+      from bookings where reference=${created.reference}`;
+    if (status !== "pending")
+      await db`update payments set status=${status} where provider_ref=${providerRef}`;
+    return { reference: created.reference, providerRef, unitId };
+  };
+  const settleAtomic = (
+    fixture,
+    eventId,
+    { amount = 10000, currency = "PHP", reference = fixture.reference, verified = true } = {},
+  ) =>
+    db`select public.record_provider_payment(
+      'paymongo',${eventId},'checkout_session.payment.paid',${fixture.providerRef},
+      ${amount},${currency},${JSON.stringify({
+        session: fixture.providerRef,
+        payment: `pay_${fixture.providerRef.slice(3)}`,
+        reference_number: reference,
+        livemode: false,
+        signature_verified: true,
+        provider_session_verified: verified,
+      })}::jsonb) as result`;
+  const persistedState = async (reference) =>
+    (
+      await db`select bookings.status as booking,payments.status as payment,
+      count(unit_allocations.id) filter (where unit_allocations.status='active') as active,
+      count(unit_allocations.id) filter (where unit_allocations.status='active'
+        and unit_allocations.kind='booking' and unit_allocations.expires_at is null) as confirmed
+      from bookings join payments on payments.booking_id=bookings.id
+      left join unit_allocations on unit_allocations.booking_id=bookings.id
+      where bookings.reference=${reference} group by bookings.status,payments.status`
+    )[0];
+
+  const validAtomic = await prepareAtomicPayment();
+  assert.equal((await settleAtomic(validAtomic, "phase6b-valid"))[0].result, "confirmed");
+  assert.deepEqual(await persistedState(validAtomic.reference), {
+    booking: "confirmed",
+    payment: "paid",
+    active: "1",
+    confirmed: "1",
+  });
+  assert.equal(
+    (
+      await db`select count(*) from notification_outbox
+      where event_key='paymongo:phase6b-valid:confirmed'`
+    )[0].count,
+    "1",
+  );
+  assert.equal((await settleAtomic(validAtomic, "phase6b-valid"))[0].result, "duplicate");
+  assert.equal((await settleAtomic(validAtomic, "phase6b-second-event"))[0].result, "already_paid");
+  assert.equal(
+    (
+      await db`select count(*) from notification_outbox
+      where booking_id=(select id from bookings where reference=${validAtomic.reference})
+        and event_type='payment.confirmed'`
+    )[0].count,
+    "1",
+  );
+
+  const wrongAmount = await prepareAtomicPayment();
+  assert.equal(
+    (await settleAtomic(wrongAmount, "phase6b-wrong-amount", { amount: 9999 }))[0].result,
+    "mismatch_review",
+  );
+  assert.deepEqual(await persistedState(wrongAmount.reference), {
+    booking: "awaiting_payment",
+    payment: "review",
+    active: "1",
+    confirmed: "0",
+  });
+  const wrongCurrency = await prepareAtomicPayment();
+  assert.equal(
+    (await settleAtomic(wrongCurrency, "phase6b-wrong-currency", { currency: "USD" }))[0].result,
+    "mismatch_review",
+  );
+  const wrongReference = await prepareAtomicPayment();
+  assert.equal(
+    (
+      await settleAtomic(wrongReference, "phase6b-wrong-reference", {
+        reference: "MUS-XXXXXXXX",
+      })
+    )[0].result,
+    "reference_mismatch_review",
+  );
+  const unverifiedProvider = await prepareAtomicPayment();
+  assert.equal(
+    (await settleAtomic(unverifiedProvider, "phase6b-provider-mismatch", { verified: false }))[0]
+      .result,
+    "provider_mismatch_review",
+  );
+
+  const failedThenPaid = await prepareAtomicPayment({ status: "failed" });
+  assert.equal(
+    (await settleAtomic(failedThenPaid, "phase6b-failed-then-paid"))[0].result,
+    "confirmed",
+  );
+  const refunded = await prepareAtomicPayment();
+  await db`update payments set status='refunded' where provider_ref=${refunded.providerRef}`;
+  assert.equal(
+    (await settleAtomic(refunded, "phase6b-refunded-payment"))[0].result,
+    "payment_state_review",
+  );
+  assert.deepEqual(await persistedState(refunded.reference), {
+    booking: "awaiting_payment",
+    payment: "refunded",
+    active: "1",
+    confirmed: "0",
+  });
+
+  const expiredAtomic = await prepareAtomicPayment();
+  await db`update bookings set hold_expires_at=clock_timestamp()-interval '1 millisecond'
+    where reference=${expiredAtomic.reference}`;
+  assert.equal((await settleAtomic(expiredAtomic, "phase6b-expired"))[0].result, "late_review");
+  assert.deepEqual(await persistedState(expiredAtomic.reference), {
+    booking: "expired",
+    payment: "review",
+    active: "0",
+    confirmed: "0",
+  });
+  assert.equal(
+    (
+      await db`select count(*) from booking_events
+      where booking_id=(select id from bookings where reference=${expiredAtomic.reference})
+        and to_status='expired'`
+    )[0].count,
+    "1",
+  );
+
+  const releasedInventory = await prepareAtomicPayment();
+  await db`update unit_allocations set status='released'
+    where booking_id=(select id from bookings where reference=${releasedInventory.reference})`;
+  const [competingHold] = await db`select * from create_booking_hold(
+    ${property},array[${releasedInventory.unitId}::uuid],
+    (select arrival from bookings where reference=${releasedInventory.reference}),
+    (select departure from bookings where reference=${releasedInventory.reference}),
+    ${other},'Other Guest','other@example.invalid',null,1,0,0,null,
+    'PHP',20000,10000,'{}',null,'competitor',15)`;
+  assert.equal(
+    (await settleAtomic(releasedInventory, "phase6b-inventory-released"))[0].result,
+    "inventory_review",
+  );
+  assert.equal(
+    (await db`select status from bookings where reference=${competingHold.reference}`)[0].status,
+    "hold",
+  );
+  assert.equal(
+    (
+      await db`select count(*) from unit_allocations
+      where booking_id=(select id from bookings where reference=${competingHold.reference})
+        and status='active'`
+    )[0].count,
+    "1",
+  );
+
+  const concurrentDuplicate = await prepareAtomicPayment();
+  const duplicateResults = await Promise.all([
+    settleAtomic(concurrentDuplicate, "phase6b-concurrent-duplicate"),
+    settleAtomic(concurrentDuplicate, "phase6b-concurrent-duplicate"),
+  ]);
+  assert.deepEqual(duplicateResults.map((rows) => rows[0].result).sort(), [
+    "confirmed",
+    "duplicate",
+  ]);
+  const concurrentEvents = await prepareAtomicPayment();
+  const eventResults = await Promise.all([
+    settleAtomic(concurrentEvents, "phase6b-concurrent-event-a"),
+    settleAtomic(concurrentEvents, "phase6b-concurrent-event-b"),
+  ]);
+  assert.deepEqual(eventResults.map((rows) => rows[0].result).sort(), [
+    "already_paid",
+    "confirmed",
+  ]);
+  assert.equal(
+    (
+      await db`select count(*) from notification_outbox
+      where booking_id=(select id from bookings where reference=${concurrentEvents.reference})
+        and event_type='payment.confirmed'`
+    )[0].count,
+    "1",
+  );
+
+  const holdWait = await prepareAtomicPayment();
+  let bookingLockReady;
+  const bookingLockAcquired = new Promise((resolve) => {
+    bookingLockReady = resolve;
+  });
+  const lockTransaction = db.begin(async (sql) => {
+    await sql`update bookings set hold_expires_at=clock_timestamp()+interval '150 milliseconds'
+      where reference=${holdWait.reference}`;
+    bookingLockReady();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  });
+  await bookingLockAcquired;
+  const waitingSettlement = settleAtomic(holdWait, "phase6b-expiry-after-lock-wait");
+  await lockTransaction;
+  assert.equal((await waitingSettlement)[0].result, "late_review");
+  assert.deepEqual(await persistedState(holdWait.reference), {
+    booking: "expired",
+    payment: "review",
+    active: "0",
+    confirmed: "0",
+  });
+
+  const cleanupRace = await prepareAtomicPayment();
+  await db`update bookings set hold_expires_at=clock_timestamp()-interval '1 second'
+    where reference=${cleanupRace.reference}`;
+  await Promise.all([
+    settleAtomic(cleanupRace, "phase6b-cleanup-race"),
+    db`select public.release_expired_holds()`,
+  ]);
+  assert.deepEqual(await persistedState(cleanupRace.reference), {
+    booking: "expired",
+    payment: "review",
+    active: "0",
+    confirmed: "0",
+  });
+
+  const rollback = await prepareAtomicPayment();
+  await db.unsafe(`create function public.phase6b_reject_outbox() returns trigger
+    language plpgsql as $$begin
+      if new.event_key like 'paymongo:phase6b-rollback-%' then
+        raise exception 'PHASE6B_TEST_OUTBOX_FAILURE';
+      end if;
+      return new;
+    end$$;
+    create trigger phase6b_reject_outbox before insert on public.notification_outbox
+      for each row execute function public.phase6b_reject_outbox();`);
+  await assert.rejects(
+    settleAtomic(rollback, "phase6b-rollback-confirmation"),
+    /PHASE6B_TEST_OUTBOX_FAILURE/,
+  );
+  await db.unsafe(`drop trigger phase6b_reject_outbox on public.notification_outbox;
+    drop function public.phase6b_reject_outbox()`);
+  assert.deepEqual(await persistedState(rollback.reference), {
+    booking: "awaiting_payment",
+    payment: "pending",
+    active: "1",
+    confirmed: "0",
+  });
+  assert.equal(
+    (
+      await db`select count(*) from payment_events where provider='paymongo'
+      and event_id='phase6b-rollback-confirmation'`
+    )[0].count,
+    "0",
+  );
+  assert.equal(
+    (
+      await db`select count(*) from notification_outbox
+      where event_key='paymongo:phase6b-rollback-confirmation:confirmed'`
+    )[0].count,
+    "0",
+  );
+
+  const unknownPayment = randomUUID();
+  assert.equal(
+    (
+      await db`select public.record_provider_payment('paymongo',${"phase6b-unknown-payment"},
+        'checkout_session.payment.paid',${unknownPayment},10000,'PHP',
+        '{"livemode":false,"signature_verified":true,"provider_session_verified":true}'::jsonb) as result`
+    )[0].result,
+    "unknown_payment",
+  );
+  assert.equal(
+    (
+      await db`select count(*) from notification_outbox
+      where event_key='paymongo:phase6b-unknown-payment:manual-review'`
+    )[0].count,
+    "1",
+  );
+  console.log(
+    "PASS proposed atomic payment settlement: exact amount/currency/reference, failed retry, refunded-state denial, expiry after lock wait, released inventory, concurrent duplicate and distinct events, cleanup race, durable review, and full rollback",
+  );
   const manifest = async (client) => {
     const tables =
       await client`select schemaname,tablename,rowsecurity from pg_tables where schemaname in ('auth','public') order by 1,2`;

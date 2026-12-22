@@ -5,6 +5,7 @@ import {
   verifyCheckout,
   verifyPaymongoSignature,
 } from "@/lib/payments/paymongo.server";
+import { z } from "zod";
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 
@@ -33,6 +34,14 @@ export const Route = createFileRoute("/api/public/webhooks/paymongo")({
         } catch {
           return json({ error: "invalid_json" }, 400);
         }
+        const envelope = z
+          .object({
+            data: z.object({ attributes: z.object({ type: z.string().min(1).max(150) }) }),
+          })
+          .safeParse(payload);
+        if (!envelope.success) return json({ error: "invalid_event" }, 400);
+        if (envelope.data.data.attributes.type !== "checkout_session.payment.paid")
+          return json({ ignored: true });
         const parsed = paidEvent.safeParse(payload);
         if (!parsed.success) return json({ error: "unsupported_event" }, 422);
         const event = parsed.data.data;
@@ -41,24 +50,15 @@ export const Route = createFileRoute("/api/public/webhooks/paymongo")({
           (attempt) => attempt.attributes.status === "paid",
         );
         if (!payment) return json({ error: "paid_attempt_missing" }, 422);
-        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-        const { data: local, error: lookup } = await supabaseAdmin
-          .from("payments")
-          .select("status,bookings!inner(reference)")
-          .eq("provider", "paymongo")
-          .eq("provider_ref", session.id)
-          .maybeSingle();
-        if (lookup || !local) return json({ error: "payment_unavailable" }, 503);
-        if (local.bookings.reference !== session.attributes.reference_number)
-          return json({ error: "reference_mismatch" }, 409);
-        if (local.status !== "pending") return json({ outcome: "already_processed" });
+        let providerSessionVerified = false;
         try {
-          if (!(await verifyCheckout(session))) return json({ error: "unverified_payment" }, 409);
+          providerSessionVerified =
+            event.attributes.organization_id === config.organizationId &&
+            (await verifyCheckout(session));
         } catch {
           return json({ error: "verification_unavailable" }, 503);
         }
-        const release = await supabaseAdmin.rpc("release_expired_holds");
-        if (release.error) return json({ error: "hold_check_failed" }, 503);
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const { data, error } = await supabaseAdmin.rpc("record_provider_payment", {
           p_provider: "paymongo",
           p_event_id: event.id,
@@ -66,7 +66,14 @@ export const Route = createFileRoute("/api/public/webhooks/paymongo")({
           p_provider_ref: session.id,
           p_amount: payment.attributes.amount,
           p_currency: payment.attributes.currency,
-          p_payload: { session: session.id, payment: payment.id, livemode: false },
+          p_payload: {
+            session: session.id,
+            payment: payment.id,
+            reference_number: session.attributes.reference_number,
+            livemode: false,
+            signature_verified: true,
+            provider_session_verified: providerSessionVerified,
+          },
         });
         return error ? json({ error: "processing_failed" }, 500) : json({ outcome: data });
       },

@@ -6,10 +6,13 @@ export function checkoutSettings(env: Record<string, string | undefined> = proce
   const key = env["PAYMONGO_SECRET_KEY"];
   const webhook = env["PAYMONGO_WEBHOOK_SECRET"];
   const origin = env["PAYMONGO_RETURN_ORIGIN"];
+  const organizationId = env["PAYMONGO_ORGANIZATION_ID"];
   if (
     env["PAYMONGO_SANDBOX_ENABLED"] !== "true" ||
+    env["PAYMONGO_ATOMIC_SETTLEMENT_RPC_READY"] !== "true" ||
     !key?.startsWith("sk_test_") ||
     !webhook ||
+    !organizationId ||
     !origin ||
     !URL.canParse(origin)
   )
@@ -25,30 +28,34 @@ export function checkoutSettings(env: Record<string, string | undefined> = proce
     ...new Set((env["PAYMONGO_METHODS"] ?? "").split(",").map((method) => method.trim())),
   ];
   if (!methods.every((method) => ["card", "gcash", "paymaya"].includes(method))) return null;
-  return { key, webhook, origin, methods };
+  return { key, webhook, origin, organizationId, methods };
 }
 
 export function paymongoConfigured(): boolean {
   return checkoutSettings() !== null;
 }
 
-const paidSession = z.object({
+const paymentAttempt = z.object({
+  id: z.string().min(1).max(150),
+  attributes: z.object({
+    status: z.string().min(1).max(40),
+    livemode: z.literal(false),
+    amount: z.int().positive().max(2147483647),
+    currency: z.string().regex(/^[A-Z]{3}$/),
+  }),
+});
+const providerSession = z.object({
   id: z.string().regex(/^cs_[A-Za-z0-9_-]+$/),
   attributes: z.object({
     livemode: z.literal(false),
     reference_number: z.string().regex(/^MUS-[A-Z0-9]{8}$/),
+    payments: z.array(paymentAttempt).min(1).max(50),
+  }),
+});
+const paidSession = providerSession.extend({
+  attributes: providerSession.shape.attributes.extend({
     payments: z
-      .array(
-        z.object({
-          id: z.string().min(1).max(150),
-          attributes: z.object({
-            status: z.string().min(1).max(40),
-            livemode: z.literal(false),
-            amount: z.int().positive().max(2147483647),
-            currency: z.literal("PHP"),
-          }),
-        }),
-      )
+      .array(paymentAttempt)
       .min(1)
       .max(50)
       .refine(
@@ -63,6 +70,7 @@ export const paidEvent = z.object({
     attributes: z.object({
       livemode: z.literal(false),
       type: z.literal("checkout_session.payment.paid"),
+      organization_id: z.string().min(1).max(150).optional(),
       data: paidSession,
     }),
   }),
@@ -74,14 +82,14 @@ async function fetchPaidCheckout(id: string) {
   const response = await fetch(`${API}/checkout_sessions/${id}`, {
     headers: { Authorization: `Basic ${btoa(`${config.key}:`)}` },
     redirect: "error",
-    signal: AbortSignal.timeout(10000),
+    signal: AbortSignal.timeout(4500),
   });
   if (!response.ok) throw new Error("PAYMENT_PROVIDER_ERROR");
-  return z.object({ data: paidSession }).parse(await response.json()).data;
+  return z.object({ data: providerSession }).parse(await response.json()).data;
 }
 
 function paidPayment(payments: z.infer<typeof paidSession>["attributes"]["payments"]) {
-  return payments.find((payment) => payment.attributes.status === "paid")!;
+  return payments.find((payment) => payment.attributes.status === "paid");
 }
 
 export async function comparePayment(payment: {
@@ -92,7 +100,9 @@ export async function comparePayment(payment: {
   status: string;
 }) {
   const result = await fetchPaidCheckout(payment.id);
-  const paid = paidPayment(result.attributes.payments).attributes;
+  const paidAttempt = paidPayment(result.attributes.payments);
+  if (!paidAttempt) return "The sandbox does not currently report a paid payment.";
+  const paid = paidAttempt.attributes;
   if (
     result.id !== payment.id ||
     result.attributes.reference_number !== payment.reference ||
@@ -105,15 +115,20 @@ export async function comparePayment(payment: {
     : "The sandbox shows payment but the ledger is not paid. Check the webhook before taking action.";
 }
 
-export async function verifyCheckout(session: z.infer<typeof paidSession>) {
+export async function verifyCheckout(input: unknown) {
+  const session = paidSession.parse(input);
   const record = await fetchPaidCheckout(session.id);
   const actual = paidPayment(record.attributes.payments);
   const expected = paidPayment(session.attributes.payments);
   return (
+    actual !== undefined &&
+    expected !== undefined &&
     record.id === session.id &&
     record.attributes.reference_number === session.attributes.reference_number &&
     actual.id === expected.id &&
-    actual.attributes.amount === expected.attributes.amount
+    actual.attributes.amount === expected.attributes.amount &&
+    actual.attributes.currency === expected.attributes.currency &&
+    actual.attributes.status === "paid"
   );
 }
 
