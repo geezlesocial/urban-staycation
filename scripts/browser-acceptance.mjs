@@ -9,6 +9,7 @@ import { createClient } from "@supabase/supabase-js";
 
 const { chromium } = createRequire(import.meta.url)("playwright-core");
 const baseURL = "http://127.0.0.1:4175";
+const mailpitURL = "http://127.0.0.1:54324";
 const hardenedContract = process.env.HARDENED_DATABASE_CONTRACT === "true";
 function testTotp(secret) {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -30,6 +31,33 @@ function testTotp(secret) {
 }
 const ready = "button[aria-label^='Open chat']:enabled";
 const log = (message) => console.log("Browser acceptance |", message);
+async function waitForConfirmationLink(email) {
+  for (let attempt = 0; attempt < 80; attempt++) {
+    const inbox = await fetch(mailpitURL + "/api/v1/messages?limit=100");
+    assert(inbox.ok, "Disposable Mailpit inbox is unavailable.");
+    const summary = await inbox.json();
+    const matching = summary.messages?.find((message) =>
+      message.To?.some((recipient) => recipient.Address?.toLowerCase() === email.toLowerCase()),
+    );
+    if (matching?.ID) {
+      const response = await fetch(
+        mailpitURL + "/api/v1/message/" + encodeURIComponent(matching.ID),
+      );
+      assert(response.ok, "Disposable confirmation email could not be read.");
+      const message = await response.json();
+      const body = [message.HTML, message.Text]
+        .filter((part) => typeof part === "string")
+        .join("\n")
+        .replace(/&amp;/gi, "&");
+      const link = [...body.matchAll(/https?:\/\/[^\s"'<>]+/gi)]
+        .map(([value]) => value)
+        .find((value) => value.includes("/auth/v1/verify?"));
+      if (link) return new URL(link);
+    }
+    await wait(250);
+  }
+  throw new Error("Synthetic registration confirmation email did not arrive in Mailpit.");
+}
 let browser, server, database;
 let step = "isolation checks";
 let diagnostic = "";
@@ -262,6 +290,8 @@ try {
         baseURL,
         viewport: { width, height: 860 },
         serviceWorkers: "block",
+        hasTouch: width === 390,
+        isMobile: width === 390,
       });
       contexts.push(context);
       await context.route("**/*", (route) =>
@@ -276,17 +306,159 @@ try {
         email: randomUUID() + "@example.invalid",
         password: randomUUID() + "A1!",
       };
-      const account = await auth.auth.admin.createUser({ ...credentials, email_confirm: true });
-      assert(account.data.user && !account.error);
-      const userId = account.data.user.id;
+      let userId;
+      if (role === "customer A") {
+        step = "registration mode switching at " + width;
+        await page.goto("/auth");
+        await page.locator(ready).waitFor();
+        const signInTab = page.getByRole("tab", { name: "Sign in" });
+        const signUpTab = page.getByRole("tab", { name: "Create account" });
+        await signUpTab.click();
+        await page.waitForURL((url) => url.searchParams.get("mode") === "signup");
+        await page.locator("#up-name").waitFor({ state: "visible" });
+        assert.equal(await signUpTab.getAttribute("aria-selected"), "true");
+        await page.fill("#up-pass", "temporary password");
+        await signInTab.click();
+        await page.waitForURL((url) => url.searchParams.get("mode") === "signin");
+        assert.equal(await page.locator("#in-pass").inputValue(), "");
+        await signUpTab.click();
+        await page.waitForURL((url) => url.searchParams.get("mode") === "signup");
+        await page.goto("/auth?mode=signin&redirect=%2Faccount%2Fbookings");
+        await signUpTab.click();
+        await page.waitForURL(
+          (url) =>
+            url.searchParams.get("mode") === "signup" &&
+            url.searchParams.get("redirect") === "/account/bookings",
+        );
+        await page.goBack();
+        await page.waitForURL((url) => url.searchParams.get("mode") === "signin");
+        assert.equal(await signInTab.getAttribute("aria-selected"), "true");
+        await page.goForward();
+        await page.waitForURL((url) => url.searchParams.get("mode") === "signup");
+        assert.equal(await signUpTab.getAttribute("aria-selected"), "true");
+        await signUpTab.focus();
+        await page.keyboard.press("ArrowLeft");
+        await page.waitForURL((url) => url.searchParams.get("mode") === "signin");
+        await page.keyboard.press("ArrowRight");
+        await page.waitForURL((url) => url.searchParams.get("mode") === "signup");
+        if (width === 390) {
+          await signInTab.focus();
+          const bounds = await signUpTab.boundingBox();
+          assert(bounds);
+          await page.touchscreen.tap(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+          await page.waitForURL((url) => url.searchParams.get("mode") === "signup");
+        }
+
+        step = "direct registration URL and refresh at " + width;
+        await page.goto("/auth?mode=signup&redirect=%2Faccount%2Fbookings");
+        await page.reload();
+        await page.locator("#up-name").waitFor({ state: "visible" });
+        assert.equal(
+          await page.getByRole("tab", { name: "Create account" }).getAttribute("aria-selected"),
+          "true",
+        );
+        assert.equal(await page.locator("#up-name").isEnabled(), true);
+        assert.equal(await page.locator("#up-email").isEnabled(), true);
+        assert.equal(await page.locator("#up-pass").isEnabled(), true);
+        await page.getByRole("button", { name: "Show password" }).click();
+        assert.equal(await page.locator("#up-pass").getAttribute("type"), "text");
+        await page.getByRole("button", { name: "Hide password" }).click();
+        assert.equal(await page.locator("#up-pass").getAttribute("type"), "password");
+
+        step = "registration field validation at " + width;
+        await page.fill("#up-name", "Synthetic Customer");
+        await page.fill("#up-email", "not-an-email");
+        await page.fill("#up-pass", credentials.password);
+        await page.fill("#up-confirm", credentials.password);
+        assert.equal(
+          await page.locator("#up-email").evaluate((input) => input.checkValidity()),
+          false,
+        );
+        await page.fill("#up-email", credentials.email);
+        await page.fill("#up-confirm", "a different password");
+        await page.getByRole("button", { name: "Create account", exact: true }).click();
+        await page.getByRole("alert").filter({ hasText: "Passwords do not match." }).waitFor();
+        const beforeInvalidSignup = await auth.auth.admin.listUsers({ page: 1, perPage: 1000 });
+        assert(!beforeInvalidSignup.data.users.some((user) => user.email === credentials.email));
+
+        step = "synthetic registration and email verification at " + width;
+        await page.fill("#up-confirm", credentials.password);
+        await page.getByRole("button", { name: "Create account", exact: true }).click();
+        await page
+          .getByRole("status")
+          .filter({ hasText: "Check your email for a link to confirm your account" })
+          .waitFor();
+        const registered = await auth.auth.admin.listUsers({ page: 1, perPage: 1000 });
+        const user = registered.data.users.find((item) => item.email === credentials.email);
+        assert(user && !user.email_confirmed_at);
+        userId = user.id;
+        const [savedProfile] = await database`
+          select display_name from public.profiles where id=${userId}
+        `;
+        assert.equal(savedProfile?.display_name, "Synthetic Customer");
+        const resent = page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname.endsWith("/auth/v1/resend") &&
+            response.request().method() === "POST",
+        );
+        await wait(1100);
+        await page.getByRole("button", { name: "Resend verification email" }).click();
+        assert.equal((await resent).status(), 200);
+        await page
+          .getByRole("status")
+          .filter({ hasText: "a new confirmation link has been sent" })
+          .waitFor();
+        await page.getByRole("tab", { name: "Sign in" }).click();
+        await page.locator("#in-email").fill(credentials.email);
+        await page.locator("#in-pass").fill(credentials.password);
+        await page.getByRole("button", { name: "Sign in", exact: true }).click();
+        await page
+          .getByRole("alert")
+          .filter({ hasText: "Please confirm your email first" })
+          .waitFor();
+        step = "confirmation link delivery and verification at " + width;
+        const confirmationLink = await waitForConfirmationLink(credentials.email);
+        assert.equal(confirmationLink.origin, API_URL);
+        await page.goto(confirmationLink.toString());
+        await page.waitForURL((url) => url.origin === baseURL);
+        const [confirmedAccount] = await database`
+          select email_confirmed_at from auth.users where id=${userId}
+        `;
+        assert(confirmedAccount?.email_confirmed_at);
+        await page.goto("/account/profile");
+        const signOut = page.getByRole("button", { name: "Sign out" });
+        if (await signOut.isVisible().catch(() => false)) {
+          await signOut.click();
+          await page.waitForURL(/\/auth(?:\?|$)/);
+        }
+        await page.goto("/auth?mode=signin");
+        await page.locator("#in-email").fill(credentials.email);
+        await page.locator("#in-pass").fill(credentials.password);
+        await page.getByRole("button", { name: "Sign in", exact: true }).click();
+        await page.waitForURL("**/account/bookings");
+        const [ordinaryRoles] = await database`
+          select count(*)::int as count from public.user_roles where user_id=${userId}
+        `;
+        assert.equal(ordinaryRoles.count, 0);
+        log(
+          width +
+            " registration tabs, URL history, touch/keyboard, validation, verification and sign-in passed",
+        );
+      } else {
+        const account = await auth.auth.admin.createUser({ ...credentials, email_confirm: true });
+        assert(account.data.user && !account.error);
+        userId = account.data.user.id;
+      }
       if (["admin", "support"].includes(role))
         await database`insert into public.user_roles(user_id,role) values(${userId},${role})`;
-      await page.goto("/auth");
-      await page.locator(ready).waitFor();
-      await page.fill("#in-email", credentials.email);
-      await page.fill("#in-pass", credentials.password);
-      await page.locator("form button[type=submit]").first().click();
-      await page.waitForURL("**/account/bookings");
+      if (role !== "customer A") {
+        await page.goto("/auth");
+        await page.locator(ready).waitFor();
+        await page.fill("#in-email", credentials.email);
+        await page.fill("#in-pass", credentials.password);
+        await page.locator("form button[type=submit]").first().click();
+        await page.waitForURL("**/account/bookings");
+      }
       if (["admin", "support"].includes(role)) {
         const authStatuses = [];
         page.on("response", (response) => {

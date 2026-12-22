@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { Logo } from "@/components/brand/Logo";
@@ -9,17 +9,23 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/hooks/use-auth";
 import { lovable } from "@/integrations/lovable/index";
 import { supabase } from "@/integrations/supabase/client";
+import { registrationSchema } from "@/lib/auth/registration";
 
 export const Route = createFileRoute("/auth")({
-  validateSearch: (q: Record<string, unknown>): { redirect?: string } => {
+  validateSearch: (
+    q: Record<string, unknown>,
+  ): { redirect?: string; mode?: "signin" | "signup" } => {
     const r = q["redirect"];
-    return typeof r === "string" &&
+    const redirect =
+      typeof r === "string" &&
       r.startsWith("/") &&
       !r.startsWith("//") &&
       !r.includes(String.fromCharCode(92)) &&
       !/\s/.test(r)
-      ? { redirect: r }
-      : {};
+        ? r
+        : undefined;
+    const mode = q["mode"] === "signup" || q["mode"] === "signin" ? q["mode"] : undefined;
+    return { ...(redirect ? { redirect } : {}), ...(mode ? { mode } : {}) };
   },
   head: () => ({
     meta: [
@@ -76,20 +82,37 @@ function GoogleButton() {
 }
 
 function AuthPage() {
-  const { redirect } = Route.useSearch();
+  const { redirect, mode } = Route.useSearch();
   const navigate = useNavigate();
   const { user } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
+  const [passwordVisible, setPasswordVisible] = useState(false);
+  const [confirmPasswordVisible, setConfirmPasswordVisible] = useState(false);
+  const [verificationEmail, setVerificationEmail] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const requestPending = useRef(false);
+  const activeMode = mode ?? "signin";
+  useEffect(() => {
+    setPassword("");
+    setConfirmPassword("");
+    setPasswordVisible(false);
+    setConfirmPasswordVisible(false);
+    setError(null);
+    setNotice(null);
+    setVerificationEmail(null);
+  }, [activeMode]);
   useEffect(() => {
     if (user) void navigate({ to: redirect ?? "/account/bookings", replace: true });
   }, [user, redirect, navigate]);
 
   const run = async (fn: () => Promise<string | null>) => {
+    if (requestPending.current) return;
+    requestPending.current = true;
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -99,6 +122,7 @@ function AuthPage() {
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
     } finally {
+      requestPending.current = false;
       setBusy(false);
     }
   };
@@ -115,17 +139,53 @@ function AuthPage() {
     });
   const signUp = () =>
     run(async () => {
-      if (password.length < 8) throw new Error("Use a password of at least 8 characters.");
-      const { data, error: e } = await supabase.auth.signUp({
-        email,
+      const input = registrationSchema.safeParse({
+        name,
+        email: email.trim(),
         password,
-        options: { emailRedirectTo: window.location.origin, data: { display_name: name.trim() } },
+        confirmPassword,
       });
-      if (e) throw new Error(e.message);
+      if (!input.success) throw new Error(input.error.issues[0]?.message ?? "Check your details.");
+      const { data, error: e } = await supabase.auth.signUp({
+        email: input.data.email,
+        password: input.data.password,
+        options: {
+          emailRedirectTo: window.location.origin,
+          data: { display_name: input.data.name },
+        },
+      });
+      if (e) throw new Error("We couldn't create your account. Check your details and try again.");
+      setVerificationEmail(input.data.email);
       return data.session
         ? null
         : "Check your email for a link to confirm your account, then sign in.";
     });
+  const resendVerification = () =>
+    run(async () => {
+      if (!verificationEmail) throw new Error("Enter your registration email first.");
+      const { error: resendError } = await supabase.auth.resend({
+        type: "signup",
+        email: verificationEmail,
+        options: { emailRedirectTo: window.location.origin },
+      });
+      if (resendError)
+        throw new Error("We couldn't resend the verification email. Try again later.");
+      return "If the account is still unverified, a new confirmation link has been sent.";
+    });
+  const changeMode = (nextMode: "signin" | "signup") => {
+    if (nextMode === activeMode) return;
+    setPassword("");
+    setConfirmPassword("");
+    setPasswordVisible(false);
+    setConfirmPasswordVisible(false);
+    setError(null);
+    setNotice(null);
+    setVerificationEmail(null);
+    void navigate({
+      to: "/auth",
+      search: { ...(redirect ? { redirect } : {}), mode: nextMode },
+    });
+  };
   const reset = () =>
     run(async () => {
       if (!email) throw new Error("Enter your email address above first.");
@@ -153,17 +213,16 @@ function AuthPage() {
           <span className="h-px flex-1 bg-border" />
         </div>
         <Tabs
-          defaultValue="in"
-          onValueChange={() => {
-            setError(null);
-            setNotice(null);
+          value={activeMode}
+          onValueChange={(value) => {
+            if (value === "signin" || value === "signup") changeMode(value);
           }}
         >
           <TabsList className="grid w-full grid-cols-2">
-            <TabsTrigger value="in">Sign in</TabsTrigger>
-            <TabsTrigger value="up">Create account</TabsTrigger>
+            <TabsTrigger value="signin">Sign in</TabsTrigger>
+            <TabsTrigger value="signup">Create account</TabsTrigger>
           </TabsList>
-          <TabsContent value="in">
+          <TabsContent value="signin">
             <form
               className="mt-4 grid gap-4"
               onSubmit={(e) => {
@@ -185,15 +244,26 @@ function AuthPage() {
               </div>
               <div>
                 <Label htmlFor="in-pass">Password</Label>
-                <Input
-                  id="in-pass"
-                  type="password"
-                  required
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="mt-1.5 h-11"
-                />
+                <div className="relative mt-1.5">
+                  <Input
+                    id="in-pass"
+                    type={passwordVisible ? "text" : "password"}
+                    required
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="h-11 pr-16"
+                  />
+                  <button
+                    type="button"
+                    className="absolute inset-y-0 right-3 rounded px-2 text-xs font-semibold text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                    aria-label={passwordVisible ? "Hide password" : "Show password"}
+                    aria-pressed={passwordVisible}
+                    onClick={() => setPasswordVisible((visible) => !visible)}
+                  >
+                    {passwordVisible ? "Hide" : "Show"}
+                  </button>
+                </div>
               </div>
               <Button type="submit" className="h-11 font-bold" disabled={busy}>
                 {busy ? "Signing in…" : "Sign in"}
@@ -208,7 +278,7 @@ function AuthPage() {
               </Button>
             </form>
           </TabsContent>
-          <TabsContent value="up">
+          <TabsContent value="signup">
             <form
               className="mt-4 grid gap-4"
               onSubmit={(e) => {
@@ -241,23 +311,65 @@ function AuthPage() {
               </div>
               <div>
                 <Label htmlFor="up-pass">Password</Label>
-                <Input
-                  id="up-pass"
-                  type="password"
-                  required
-                  minLength={8}
-                  autoComplete="new-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  aria-describedby="up-pass-h"
-                  className="mt-1.5 h-11"
-                />
+                <div className="relative mt-1.5">
+                  <Input
+                    id="up-pass"
+                    type={passwordVisible ? "text" : "password"}
+                    required
+                    minLength={8}
+                    autoComplete="new-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    aria-describedby="up-pass-h"
+                    className="h-11 pr-16"
+                  />
+                  <button
+                    type="button"
+                    className="absolute inset-y-0 right-3 rounded px-2 text-xs font-semibold text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                    aria-label={passwordVisible ? "Hide password" : "Show password"}
+                    aria-pressed={passwordVisible}
+                    onClick={() => setPasswordVisible((visible) => !visible)}
+                  >
+                    {passwordVisible ? "Hide" : "Show"}
+                  </button>
+                </div>
                 <p id="up-pass-h" className="mt-1 text-xs text-muted-foreground">
                   At least 8 characters.
                 </p>
               </div>
+              <div>
+                <Label htmlFor="up-confirm">Confirm password</Label>
+                <div className="relative mt-1.5">
+                  <Input
+                    id="up-confirm"
+                    type={confirmPasswordVisible ? "text" : "password"}
+                    required
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    className="h-11 pr-16"
+                  />
+                  <button
+                    type="button"
+                    className="absolute inset-y-0 right-3 rounded px-2 text-xs font-semibold text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                    aria-label={confirmPasswordVisible ? "Hide confirmation" : "Show confirmation"}
+                    aria-pressed={confirmPasswordVisible}
+                    onClick={() => setConfirmPasswordVisible((visible) => !visible)}
+                  >
+                    {confirmPasswordVisible ? "Hide" : "Show"}
+                  </button>
+                </div>
+              </div>
               <Button type="submit" className="h-11 font-bold" disabled={busy}>
                 {busy ? "Creating…" : "Create account"}
+              </Button>
+              <Button
+                type="button"
+                variant="link"
+                className="h-auto p-0 text-sm"
+                onClick={() => changeMode("signin")}
+              >
+                Already have an account? Sign in
               </Button>
             </form>
           </TabsContent>
@@ -271,9 +383,20 @@ function AuthPage() {
           </p>
         )}
         {notice && (
-          <p role="status" className="mt-4 rounded-xl bg-accent p-3 text-sm font-semibold">
-            {notice}
-          </p>
+          <div role="status" className="mt-4 rounded-xl bg-accent p-3 text-sm font-semibold">
+            <p>{notice}</p>
+            {verificationEmail && (
+              <Button
+                type="button"
+                variant="link"
+                className="mt-2 h-auto p-0 text-sm"
+                disabled={busy}
+                onClick={() => void resendVerification()}
+              >
+                Resend verification email
+              </Button>
+            )}
+          </div>
         )}
       </div>
     </div>

@@ -1,0 +1,35 @@
+# Phase 6B implementation checkpoint
+
+- **State:** In progress; payment atomicity is the active priority.
+- **Starting commit:** `98adcdb9981cb2c4acd239411a7e23eb845339d5`
+- **Branch / pull request:** `feature/platform-foundation-admin` / [draft #1](https://github.com/geezlesocial/urban-staycation/pull/1)
+- **Database:** No hosted database changes. The proposal below is subject to Lovable's managed-database workflow.
+
+## Payment and inventory settlement
+
+The existing webhook called `release_expired_holds()` and `record_provider_payment()` separately. The prior settlement function accepted an `awaiting_payment` booking without checking the hold deadline or the complete reserved inventory. It also returned early for some local payment states before recording the signed provider event.
+
+The application now has a guarded settlement path:
+
+- A signed PayMongo event is checked against the configured test organization and a server-side test-key session lookup. The remote response must match session, reference, paid payment ID, amount, currency, test mode and paid status. The lookup is bounded to 4.5 seconds; transient errors return a retryable server error.
+- The separate expiry-cleanup call and local-state early returns have been removed from the webhook. One database function call is the settlement boundary.
+- A paid event that fails provider, reference, amount, currency, inventory or hold checks is recorded for reconciliation by the proposed contract instead of being silently dropped.
+- Checkout requires both existing sandbox opt-in and `PAYMONGO_ATOMIC_SETTLEMENT_RPC_READY=true`. The latter must only be set after the managed RPC has been reconciled, applied and verified in the intended environment.
+- [004_atomic_payment_settlement.sql](managed-proposals/004_atomic_payment_settlement.sql) proposes a locked booking → payment → inventory flow, a database-clock decision after lock waits, exact allocation validation, one payment/booking transition, event deduplication and a durable notification outbox. It is proposal-only.
+- `scripts/database-check.mjs` now contains isolated cases for normal settlement, retries, mismatches, expired and released inventory, concurrency, cleanup races and transactional rollback.
+
+These changes do not establish hosted database acceptance or a genuine PayMongo merchant test. See [Phase 6B acceptance](PHASE_6B_ACCEPTANCE.md) and [blockers](PHASE_6B_BLOCKERS.md).
+
+## Remaining Phase 6B work
+
+Transactional booking amendments, refund and balance workflows, property and media operations, support workspace completion, housekeeping and maintenance, notification delivery workers, broader role lifecycle, customer self-service, independent staging and responsive acceptance remain in progress or not implemented. Existing Phase 6 acceptance results remain valid only for the checkpoint and tests named in [Phase 6 implementation](PHASE_6_IMPLEMENTATION.md); this document does not extend those results to Phase 6B features.
+
+## Managed database change procedure
+
+Do not edit `drizzle/`, `supabase/migrations/`, or generated Supabase types. Reconcile proposal 004 with the current managed catalog, apply its reviewed equivalent through Lovable, regenerate types there, and run the documented synthetic staging checks. Keep the new application flag unset until that sequence passes. No live account, production database, credential or payment was changed for this implementation.
+
+## Customer authentication correction
+
+The registration mode is controlled by the validated mode search parameter. /auth remains compatible and defaults to sign-in; direct sign-in and registration URLs are /auth?mode=signin and /auth?mode=signup. Mode changes use client-side router navigation while preserving a validated return path. Browser history changes follow the URL, and password fields are cleared whenever the selected mode changes.
+
+The registration form validates name, email, password length and confirmation before using the existing Supabase sign-up API. It prevents duplicate submissions, shows accessible error and status feedback, supports email confirmation resend, and never writes a staff role. The isolated browser suite retrieves the synthetic confirmation link from Mailpit and uses it before testing sign-in. Browser verification for this revision is pending CI.

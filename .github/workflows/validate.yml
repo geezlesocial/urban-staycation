@@ -21,7 +21,7 @@ jobs:
       VITE_SUPABASE_URL: http://127.0.0.1:54321
       SUPABASE_PUBLISHABLE_KEY: sb_publishable_localtest
       VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_localtest
-      PAYMONGO_SANDBOX_ENABLED: 'false'
+      PAYMONGO_SANDBOX_ENABLED: "false"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -37,11 +37,11 @@ jobs:
           "$RUNNER_TEMP/gitleaks" git --redact --log-opts="${BASE_SHA:+$BASE_SHA..}HEAD" .
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
-          node-version: '22.23.4'
+          node-version: "22.23.4"
           package-manager-cache: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
-          bun-version: '1.5.0'
+          bun-version: "1.5.0"
       - name: Frozen dependencies
         run: bun install --frozen-lockfile
       - name: Dependency advisories
@@ -70,10 +70,13 @@ jobs:
           test -f "$RUNNER_TEMP/urban-stage/supabase/config.jsonc"
           "$RUNNER_TEMP/supabase" config convert --to toml --yes >/dev/null
           test -f "$RUNNER_TEMP/urban-stage/supabase/config.toml"
+          sed -i '/^\[auth\]$/,/^\[/ s#^site_url = .*#site_url = "http://127.0.0.1:4175"#; /^\[auth\]$/,/^\[/ s#^additional_redirect_urls = .*#additional_redirect_urls = ["http://127.0.0.1:4175/**", "http://localhost:4175/**", "http://127.0.0.1:8080/**", "http://localhost:8080/**"]#' "$RUNNER_TEMP/urban-stage/supabase/config.toml"
+          sed -i '/^\[auth.email\]/,/^\[/ s/^enable_confirmations = false/enable_confirmations = true/' "$RUNNER_TEMP/urban-stage/supabase/config.toml"
           sed -i '/^\[auth.mfa.totp\]/,/^\[/ s/^\(enroll_enabled\|verify_enabled\) = false/\1 = true/' "$RUNNER_TEMP/urban-stage/supabase/config.toml"
+          grep -q '^enable_confirmations = true$' "$RUNNER_TEMP/urban-stage/supabase/config.toml"
           "$RUNNER_TEMP/supabase" config validate >/dev/null
           trap '"$RUNNER_TEMP/supabase" stop --no-backup >/dev/null 2>&1' EXIT
-          "$RUNNER_TEMP/supabase" start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,mailpit >/dev/null 2>&1
+          "$RUNNER_TEMP/supabase" start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor >/dev/null 2>&1
           NODE_PATH="$RUNNER_TEMP/browser/node_modules" node "$GITHUB_WORKSPACE/scripts/browser-acceptance.mjs"
           node "$GITHUB_WORKSPACE/scripts/prepare-hardened-browser.mjs"
           HARDENED_DATABASE_CONTRACT=true NODE_PATH="$RUNNER_TEMP/browser/node_modules" node "$GITHUB_WORKSPACE/scripts/browser-acceptance.mjs"
