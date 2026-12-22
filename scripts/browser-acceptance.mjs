@@ -638,9 +638,20 @@ try {
     for (const context of contexts) await context.close();
     log(width + " reconnect, refresh, resolution, UI and RLS isolation, logout passed");
   }
-} catch {
+} catch (error) {
+  const errorMessage = (error instanceof Error ? error.name + ": " + error.message : String(error))
+    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[redacted-email]")
+    .replace(
+      /\b(?:Bearer\s+)?(?:eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_.-]+|sb_(?:secret|publishable)_[A-Za-z0-9_-]+)/gi,
+      "[redacted-token]",
+    )
+    .slice(0, 1000);
   console.error(
-    "Isolated browser acceptance failed at " + step + (diagnostic ? " (" + diagnostic + ")" : ""),
+    "Isolated browser acceptance failed at " +
+      step +
+      (diagnostic ? " (" + diagnostic + ")" : "") +
+      ": " +
+      errorMessage,
   );
   process.exitCode = 1;
 } finally {
