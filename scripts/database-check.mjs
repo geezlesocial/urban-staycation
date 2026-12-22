@@ -941,7 +941,7 @@ try {
   });
   assert.equal(amendmentResult[0].result, "amended");
   const amendedState = (
-    await db`select status,arrival,departure,total_minor,deposit_minor,
+    await db`select status,arrival::text as arrival,departure::text as departure,total_minor,deposit_minor,
     quote->'quote'->>'totalMinor' as quote_total from bookings where id=${amendmentFixture.id}`
   )[0];
   assert.deepEqual(amendedState, {
