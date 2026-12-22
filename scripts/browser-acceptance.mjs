@@ -621,6 +621,7 @@ try {
     await admin.goto("/admin/bookings");
     const reservation = admin.locator("details").filter({ hasText: hold.reference }).first();
     await reservation.waitFor();
+    await reservation.locator("summary").click();
     admin.once("dialog", (dialog) => dialog.accept());
     await reservation.getByRole("button", { name: "Approve request" }).click();
     await reservation.getByText("Confirmed", { exact: true }).waitFor();
