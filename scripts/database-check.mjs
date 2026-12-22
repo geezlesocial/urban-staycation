@@ -537,7 +537,7 @@ try {
     await db`insert into units(id,property_id,name,base_price_minor)
       values(${unitId},${property},'Atomic payment test',10000)`;
     const [created] = await db`select * from create_booking_hold(
-      ${property},array[${unitId}::uuid],current_date+${day},current_date+${day + 2},
+      ${property},array[${unitId}::uuid],current_date+${day}::integer,current_date+${day + 2}::integer,
       ${guest},'Payment Guest','guest@example.invalid',null,1,0,0,null,
       'PHP',20000,10000,'{}',null,'atomic-test',15)`;
     await db`select finalize_booking_hold(${created.reference},'awaiting_payment',30)`;
