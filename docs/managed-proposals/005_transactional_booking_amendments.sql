@@ -14,10 +14,18 @@ begin
     or to_regclass('public.booking_units') is null
     or to_regclass('public.unit_allocations') is null
     or to_regclass('public.payments') is null
-    or to_regclass('public.user_roles') is null then
+    or to_regclass('public.user_roles') is null
+    or to_regclass('auth.mfa_factors') is null
+    or to_regclass('public.notification_outbox') is null then
     raise exception 'BOOKING_AMENDMENT_BASELINE_CHANGED';
   end if;
 end $$;
+
+alter table public.notification_outbox
+  drop constraint if exists notification_outbox_event_type_check;
+alter table public.notification_outbox
+  add constraint notification_outbox_event_type_check
+  check (event_type in ('payment.confirmed','payment.manual_review','booking.amended'));
 
 -- Each accepted amendment preserves both price snapshots and inventory IDs.
 -- Rows are append-only through grants and the mutation RPC; they are visible
@@ -59,9 +67,11 @@ create policy "Customers and scoped staff read booking amendments"
 -- quote path, never accepted directly from browser input. The exact context
 -- contract is documented in docs/PHASE_6B_BOOKING_AMENDMENTS.md. This function
 -- compares that context to locked live pricing rows before committing.
--- Lock order is booking -> payments -> allocations -> pricing tables. The
--- table SHARE locks close the insert/update phantom window for pricing rules,
--- addons, units, properties and promotions during this short transaction.
+-- Lock order is booking -> payments -> allocations -> pricing table locks ->
+-- sorted current/target unit rows -> promotion and pricing rows. Acquiring all
+-- affected unit rows in one global order serializes cross-booking amendments
+-- before the exclusion constraint is reached, avoiding a two-writer deadlock.
+-- Table SHARE locks close the insert/update phantom window for pricing rows.
 create function public.amend_confirmed_booking(
   p_booking uuid,
   p_actor uuid,
@@ -99,7 +109,9 @@ declare
   v_valid_allocations integer;
   v_today date;
   v_verified boolean;
+  v_mfa_ready boolean;
   v_authorized boolean;
+  v_amendment_id bigint;
 begin
   if p_booking is null or p_actor is null or p_expected_updated_at is null
     or p_arrival is null or p_departure is null
@@ -135,9 +147,15 @@ begin
       and not coalesce(u.is_anonymous,false)
   ) into v_verified;
   if not v_verified then raise exception 'VERIFIED_IDENTITY_REQUIRED'; end if;
-  select
-    v_booking.user_id = p_actor
-    or exists (
+  if v_booking.user_id = p_actor then
+    v_authorized := true;
+  else
+    select exists (
+      select 1 from auth.mfa_factors f
+      where f.user_id = p_actor and f.status = 'verified'
+    ) into v_mfa_ready;
+    if not coalesce(v_mfa_ready,false) then raise exception 'STAFF_MFA_REQUIRED'; end if;
+    select exists (
       select 1 from public.user_roles r
       where r.user_id = p_actor
         and (
@@ -146,6 +164,7 @@ begin
           or (r.role = 'staff' and r.property_id = v_booking.property_id)
         )
     ) into v_authorized;
+  end if;
   if not coalesce(v_authorized,false) then raise exception 'FORBIDDEN'; end if;
 
   -- A pending or settled payment creates a balance/refund obligation that this
@@ -181,6 +200,13 @@ begin
   -- insertion of a new seasonal rule or addon while the quote is in flight.
   lock table public.properties, public.units, public.rate_rules,
     public.addons, public.promotions in share mode;
+  perform u.id from public.units u
+    where u.id in (
+      select bu.unit_id from public.booking_units bu where bu.booking_id = v_booking.id
+      union
+      select requested.unit_id from unnest(p_unit_ids) as requested(unit_id)
+    )
+    order by u.id for update of u;
   perform pr.id from public.promotions pr
     where pr.id = any(array_remove(array[v_booking.promotion_id,p_promotion],null))
     order by pr.id for update of pr;
@@ -344,6 +370,12 @@ begin
     total_minor = p_total_minor,deposit_minor = p_deposit_minor,
     quote = p_quote,promotion_id = p_promotion,updated_at = clock_timestamp()
     where id = v_booking.id;
+  insert into public.booking_events(booking_id,from_status,to_status,actor_id,note)
+    values (
+      v_booking.id,'confirmed','confirmed',p_actor,
+      format('Reservation amended: %s to %s, %s guests, %s %s.',
+        p_arrival,p_departure,v_guest_count,v_property.currency,p_total_minor)
+    );
 
   select coalesce(jsonb_agg(bu.unit_id order by bu.unit_id),'[]'::jsonb)
     into v_after_units from public.booking_units bu where bu.booking_id = v_booking.id;
@@ -354,7 +386,19 @@ begin
     'totalMinor',p_total_minor,'depositMinor',p_deposit_minor,'quote',p_quote
   );
   insert into public.booking_amendments(booking_id,actor_id,reason,before_state,after_state)
-    values (v_booking.id,p_actor,btrim(p_reason),v_before,v_after);
+    values (v_booking.id,p_actor,btrim(p_reason),v_before,v_after)
+    returning id into v_amendment_id;
+  insert into public.notification_outbox(event_key,event_type,booking_id,payload)
+    values (
+      'booking-amended:' || v_booking.id::text || ':' || v_amendment_id::text,
+      'booking.amended',
+      v_booking.id,
+      jsonb_build_object(
+        'reference',v_booking.reference,'amendmentId',v_amendment_id,
+        'actorId',p_actor,'arrival',p_arrival,'departure',p_departure,
+        'totalMinor',p_total_minor,'currency',v_property.currency
+      )
+    );
   return 'amended';
 end $$;
 

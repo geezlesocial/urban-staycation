@@ -891,7 +891,8 @@ try {
         from bookings where reference=${created.reference}`;
     });
     return (
-      await db`select id,reference,user_id,updated_at::text as updated_at,arrival,departure
+      await db`select id,reference,user_id,updated_at::text as updated_at,
+      arrival::text as arrival,departure::text as departure
       from bookings where reference=${created.reference}`
     )[0];
   };
@@ -970,6 +971,22 @@ try {
   assert.equal(amendmentAudit.after_state.totalMinor, 36000);
   assert.equal(amendmentAudit.before_state.unitIds[0], amendmentUnits[0]);
   assert.equal(amendmentAudit.after_state.unitIds[0], amendmentUnits[1]);
+  assert.equal(
+    (
+      await db`select count(*) from notification_outbox
+        where booking_id=${amendmentFixture.id} and event_type='booking.amended'`
+    )[0].count,
+    "1",
+    "A committed amendment must create one durable notification event.",
+  );
+  assert.equal(
+    (
+      await db`select count(*) from booking_events where booking_id=${amendmentFixture.id}
+        and note like 'Reservation amended:%'`
+    )[0].count,
+    "1",
+    "A committed amendment must append a customer-visible reservation history event.",
+  );
   await asUser(other, async (sql) =>
     assert.equal(
       (await sql`select id from booking_amendments where booking_id=${amendmentFixture.id}`).length,
@@ -1020,6 +1037,32 @@ try {
       context: freshContext,
     }),
     /VERIFIED_IDENTITY_REQUIRED/,
+  );
+  await assert.rejects(
+    callAmendment({
+      booking: currentAmendment,
+      actor: manager,
+      arrival: amendmentNextDates.arrival,
+      departure: amendmentNextDates.departure,
+      unitId: amendmentUnits[2],
+      context: freshContext,
+    }),
+    /FORBIDDEN/,
+  );
+  const staffWithoutMfa = randomUUID();
+  await db`insert into auth.users(id,email_confirmed_at) values(${staffWithoutMfa},now())`;
+  await db`insert into user_roles(user_id,role,property_id)
+    values(${staffWithoutMfa},'staff',${property})`;
+  await assert.rejects(
+    callAmendment({
+      booking: currentAmendment,
+      actor: staffWithoutMfa,
+      arrival: amendmentNextDates.arrival,
+      departure: amendmentNextDates.departure,
+      unitId: amendmentUnits[2],
+      context: freshContext,
+    }),
+    /STAFF_MFA_REQUIRED/,
   );
   await db`insert into payments(booking_id,provider,kind,status,amount_minor,currency,idempotency_key)
     values(${amendmentFixture.id},'test','full','pending',1,'PHP',
@@ -1072,6 +1115,68 @@ try {
         '{}'::jsonb,'Unauthorized direct call')`,
     ),
     /permission denied for function amend_confirmed_booking/,
+  );
+
+  const rollbackSourceUnit = randomUUID();
+  const rollbackTargetUnit = randomUUID();
+  await db`insert into units(id,property_id,name,base_price_minor,max_guests)
+    values(${rollbackSourceUnit},${property},'Rollback source',8000,2),
+      (${rollbackTargetUnit},${property},'Rollback target',8000,2)`;
+  const rollbackBooking = await createConfirmedAmendmentFixture(guest, rollbackSourceUnit, 260);
+  await db.unsafe(`
+    create function public.phase6b_reject_amendment_notice() returns trigger
+    language plpgsql as $$begin
+      if new.event_type = 'booking.amended' then
+        raise exception 'PHASE6B_AMENDMENT_OUTBOX_FAILURE';
+      end if;
+      return new;
+    end$$;
+    create trigger phase6b_reject_amendment_notice before insert on public.notification_outbox
+      for each row execute function public.phase6b_reject_amendment_notice();`);
+  const rollbackDates = (
+    await db`select (current_date+270)::text as arrival,(current_date+272)::text as departure`
+  )[0];
+  await assert.rejects(
+    callAmendment({
+      booking: rollbackBooking,
+      actor: guest,
+      arrival: rollbackDates.arrival,
+      departure: rollbackDates.departure,
+      unitId: rollbackTargetUnit,
+      total: 16000,
+      deposit: 8000,
+      context: await amendmentContext(rollbackTargetUnit),
+    }),
+    /PHASE6B_AMENDMENT_OUTBOX_FAILURE/,
+  );
+  await db.unsafe(`drop trigger phase6b_reject_amendment_notice on public.notification_outbox;
+    drop function public.phase6b_reject_amendment_notice()`);
+  const rolledBackAmendment = (
+    await db`select arrival::text as arrival,departure::text as departure,total_minor
+      from bookings where id=${rollbackBooking.id}`
+  )[0];
+  assert.equal(rolledBackAmendment.arrival, rollbackBooking.arrival);
+  assert.equal(rolledBackAmendment.departure, rollbackBooking.departure);
+  assert.equal(rolledBackAmendment.total_minor, 20000);
+  assert.equal(
+    (
+      await db`select count(*) from unit_allocations where booking_id=${rollbackBooking.id}
+        and unit_id=${rollbackSourceUnit} and status='active'`
+    )[0].count,
+    "1",
+  );
+  assert.equal(
+    (await db`select count(*) from booking_amendments where booking_id=${rollbackBooking.id}`)[0]
+      .count,
+    "0",
+  );
+  assert.equal(
+    (
+      await db`select count(*) from booking_events where booking_id=${rollbackBooking.id}
+        and note like 'Reservation amended:%'`
+    )[0].count,
+    "0",
+    "The failed transaction must not leave a visible history event.",
   );
 
   const sharedUnit = randomUUID();
