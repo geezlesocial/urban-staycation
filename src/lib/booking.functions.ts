@@ -6,6 +6,11 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { cancelByGuest, confirmHold, createHold, viewBooking, guestAction } from "./booking.server";
 import { guestCommand } from "./guest-actions";
 import { quoteRequestSchema } from "./catalog.functions";
+import { applyBookingAmendment, previewBookingAmendment } from "./booking-amendments.server";
+import {
+  acceptedBookingAmendmentSchema,
+  bookingAmendmentInputSchema,
+} from "./booking-amendment-input";
 
 const access = z.object({
   reference: z.string().regex(/^MUS-[A-Z0-9]{8}$/),
@@ -44,6 +49,16 @@ export const confirmBooking = createServerFn({ method: "POST" })
 export const cancelBooking = createServerFn({ method: "POST" })
   .validator((d) => access.parse(d))
   .handler(async ({ data }) => cancelByGuest(data.reference, data.token));
+
+export const previewBookingChange = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d) => bookingAmendmentInputSchema.parse(d))
+  .handler(({ data, context }) => previewBookingAmendment(context, data));
+
+export const acceptBookingChange = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d) => acceptedBookingAmendmentSchema.parse(d))
+  .handler(({ data, context }) => applyBookingAmendment(context, data));
 
 export const decideBooking = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

@@ -1,10 +1,15 @@
 import type { Json } from "@/integrations/supabase/types";
-import { buildQuote, localToday, type QuoteRequest } from "@/lib/catalog.server";
+import {
+  buildQuote,
+  localToday,
+  type AmendmentPricingContext,
+  type QuoteRequest,
+} from "@/lib/catalog.server";
 import type { z } from "zod";
 import { checked, type Caller } from "./access.server";
 import { guestOptions, type guestCommand } from "./guest-actions";
 import { createPaymongoCheckout, paymongoConfigured } from "@/lib/payments/paymongo.server";
-import { optionalUser } from "@/lib/supabase-public.server";
+import { optionalUser, verifiedOptionalUser } from "@/lib/supabase-public.server";
 import type { Quote } from "@/lib/pricing";
 import { currentPolicy } from "./policy.server";
 
@@ -34,6 +39,7 @@ export type Snapshot = {
   checkOutTime: string;
   houseRules?: string[];
   instantBook: boolean;
+  pricingContext?: AmendmentPricingContext;
 };
 
 export async function createHold(input: HoldInput) {
@@ -225,7 +231,7 @@ export async function viewBooking(reference: string, token: string | undefined) 
     const again = await sb.from("bookings").select("*").eq("id", b.id).single();
     if (again.data) b = again.data;
   }
-  const [prop, events, payments, review] = await Promise.all([
+  const [prop, events, payments, review, bookedUnits, propertyUnits] = await Promise.all([
     sb
       .from("properties")
       .select(
@@ -246,9 +252,35 @@ export async function viewBooking(reference: string, token: string | undefined) 
     user && user.id === b.user_id && b.status === "completed"
       ? sb.from("reviews").select("status").eq("booking_id", b.id).maybeSingle()
       : null,
+    sb.from("booking_units").select("unit_id,unit_name").eq("booking_id", b.id).order("unit_id"),
+    sb
+      .from("units")
+      .select("id,name,max_guests,is_active")
+      .eq("property_id", b.property_id)
+      .eq("is_active", true)
+      .order("name"),
   ]);
-  if (prop.error || events.error || payments.error || review?.error)
+  if (
+    prop.error ||
+    events.error ||
+    payments.error ||
+    review?.error ||
+    bookedUnits.error ||
+    propertyUnits.error
+  )
     throw new Error("Booking details unavailable");
+  const amendmentCandidate =
+    process.env["MANAGED_BOOKING_AMENDMENT_RPC_READY"] === "true" &&
+    currentPolicy().allowed &&
+    user?.id === b.user_id &&
+    b.status === "confirmed" &&
+    payments.data.every((payment) => payment.status === "failed");
+  const amendmentIdentity = amendmentCandidate ? await verifiedOptionalUser() : null;
+  const amendmentReady =
+    amendmentCandidate &&
+    amendmentIdentity?.id === user?.id &&
+    Boolean(amendmentIdentity.emailConfirmedAt) &&
+    !amendmentIdentity.isAnonymous;
   const online = paymongoConfigured() && b.currency === "PHP" && b.deposit_minor > 0;
   const instant = (b.quote as unknown as Snapshot)?.instantBook === true;
   return {
@@ -267,6 +299,7 @@ export async function viewBooking(reference: string, token: string | undefined) 
     adults: b.adults,
     children: b.children,
     infants: b.infants,
+    updatedAt: b.updated_at,
     guestName: b.guest_name,
     guestEmail: b.guest_email,
     currency: b.currency,
@@ -303,6 +336,15 @@ export async function viewBooking(reference: string, token: string | undefined) 
     /** How this hold can be completed: pay online (when a provider is configured) or send a request to the host. */
     nextStep: (instant && online ? "pay" : "request") as "pay" | "request",
     onlinePaymentAvailable: online,
+    canAmend: amendmentReady,
+    unitIds: bookedUnits.data.map((unit) => unit.unit_id),
+    unitOptions: amendmentReady
+      ? propertyUnits.data.map((unit) => ({
+          id: unit.id,
+          name: unit.name,
+          maxGuests: unit.max_guests,
+        }))
+      : [],
   };
 }
 

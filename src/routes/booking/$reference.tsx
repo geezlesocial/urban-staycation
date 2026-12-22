@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { QuoteLines } from "@/components/stays/BookingPanel";
 import { GuestActions } from "@/components/stays/GuestActions";
+import { BookingAmendmentPanel } from "@/components/stays/BookingAmendmentPanel";
 import { useAuth } from "@/hooks/use-auth";
 import { cancelBooking, confirmBooking, getBooking } from "@/lib/booking.functions";
 import { CANCELLATION, formatDate, formatMoney, label, STATUS_LABELS } from "@/lib/format";
@@ -132,6 +133,7 @@ function BookingPage() {
           Message the host about this booking
         </Link>
       )}
+      {b.canAmend && <BookingAmendmentPanel key={b.updatedAt} booking={b} onSaved={refresh} />}
 
       {b.status === "hold" && b.holdExpiresAt && (
         <div

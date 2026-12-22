@@ -2,12 +2,18 @@
 
 ## Current state
 
-`docs/managed-proposals/005_transactional_booking_amendments.sql` is a reviewable
-proposal. It has not been applied to Lovable or any hosted database. No
-customer-facing amendment control is enabled and no application server call is
-connected to the proposed RPC. The proposal is not an operational feature until
-the managed owner reconciles it against the live catalog, applies it through
-Lovable, and completes the staging checks below.
+The customer amendment interface and server quote/accept path are implemented.
+They remain hidden and reject writes unless the server-only
+`MANAGED_BOOKING_AMENDMENT_RPC_READY=true` flag is set after the managed owner
+reconciles and applies proposal 005 through Lovable and verifies it in staging.
+Proposal 005 has not been applied to Lovable or any hosted database. The
+application path has passed local static, unit and production-build checks, but
+has not yet passed its full disposable PostgreSQL workflow or hosted acceptance.
+
+The currently exposed path is limited to the authenticated, verified customer
+who owns a confirmed reservation with no payment rows except failed attempts.
+Staff mutation UI and balance collection are not connected. The page explicitly
+states that it takes no payment and any balance must be arranged with the team.
 
 ## Proposed transaction contract
 
@@ -22,10 +28,13 @@ The function:
 
 - Requires a confirmed booking and a verified, non-anonymous Auth identity.
 - Allows the booking customer, a global owner/admin, or staff assigned to that
-  booking's property. Support and unrelated property staff are denied.
-- Locks the booking, its payment rows, its active allocations, then the pricing
-  tables. A booking with any payment other than a failed attempt is held for
-  payment/refund review.
+  booking's property. Non-customer staff need a verified MFA factor; support
+  and unrelated property staff are denied. Staff session assurance must also
+  be checked by the application before any future staff interface calls it.
+- Locks the booking, its payment rows, active allocations, pricing tables, and
+  all current/target units in stable UUID order. This serializes competing
+  amendments before inventory replacement. A booking with any payment other
+  than a failed attempt is held for payment/refund review.
 - Rechecks date bounds, property-local lead time, minimum/maximum stay, unit
   ownership and activity, guest capacity, add-on eligibility, promotion limits,
   and that every current allocation matches the confirmed booking.
@@ -38,6 +47,9 @@ The function:
   Customers can read their own history; owners/admins and assigned property
   staff can read only their authorized property's history. There is no direct
   insert/update/delete grant for application roles.
+- Appends a customer-visible `booking_events` history entry and a durable
+  `booking.amended` notification-outbox event in the same transaction. Delivery
+  workers and delivery status are still outstanding.
 
 ## Pricing context contract
 
@@ -78,21 +90,24 @@ Each unit object contains `id`, `name`, `basePriceMinor`, `maxGuests`, and
 and `isActive`. The full context must appear both as the RPC parameter and at
 `p_quote.pricingContext`; the database compares both against current rows.
 
-The server must authorize the current Supabase identity before using its
-service-role client, load the booking and its current `updated_at`, compute the
-new quote with the shared `computeQuote` engine, and include the quote's
+The server authorizes the current verified Supabase identity before using its
+service-role client, loads the booking and its current `updated_at`, computes
+the new quote with the shared `computeQuote` engine, and includes the quote's
 currency, nights, guest count, total, deposit, balance, and promotion code in
 `p_quote.quote`. Never accept these values or the context directly from browser
 input. The service-role key remains server-only. A failed or stale transaction
 must prompt the server to reload and quote again; the client must never retry
 with a changed price without presenting it to the customer.
 
-The current application has no amendment server function or user interface.
-That work must add an availability query which ignores only this booking's own
-allocations, preserve current add-ons and promotion selection, compare payment
-obligations, call the RPC only after the managed readiness gate is verified,
-and invalidate booking/account queries after success. Until then, mutations
-remain unavailable.
+The customer interface supports date, guest-count and unit changes, preserves
+existing add-ons and promotions, checks availability while excluding only this
+booking's own allocations, displays a server-calculated total, and requires an
+explicit accept action. The final server call recomputes the quote, verifies
+the accepted total and booking revision, then calls the transactional RPC.
+Booking queries are invalidated after success. The managed readiness gate is
+still unset, so the application is not currently operational against the
+managed database. Payment-bearing reservations remain routed to staff review;
+refunds and outstanding-balance collection are future work.
 
 ## Disposable PostgreSQL verification
 
@@ -112,6 +127,10 @@ isolated ephemeral PostgreSQL database and cover:
   succeeds and the other is rejected by inventory protection.
 - Promotion count changes and rollback if inventory or validation fails.
 
-Passing disposable PostgreSQL checks proves the proposal against the checked-in
-baseline only. It does not verify the live Lovable schema, hosted RLS, or staging
-behavior.
+The prior CI attempts applied the proposal to disposable PostgreSQL and passed
+the first amendment mutation. The latest integration run then reproduced a
+deadlock between two bookings targeting one unit. The proposal now takes sorted
+unit row locks and adds coverage for this race, staff MFA, atomic history and
+outbox rollback. Those latest cases are awaiting CI. Passing disposable
+PostgreSQL checks proves the proposal against the checked-in baseline only; it
+does not verify the live Lovable schema, hosted RLS, or staging behavior.

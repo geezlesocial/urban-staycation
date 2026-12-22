@@ -1,5 +1,6 @@
 import { localDate } from "./stay-date";
 import { includeDemoData } from "@/lib/env.server";
+import { availableAmendmentUnitIds } from "@/lib/amendment-availability";
 import { occupiedNights, type Nights } from "./availability";
 import { publicClient } from "@/lib/supabase-public.server";
 import { computeQuote, QuoteError, type Quote, type PricingPromo } from "@/lib/pricing";
@@ -232,7 +233,7 @@ async function loadPropertyFull(slug: string) {
   const query = publicClient()
     .from("properties")
     .select(
-      "*, destination:destinations(name,slug,region,country), images:property_images(url,alt,sort_order), units(id,name,bedrooms,beds,bed_summary,bathrooms,max_guests,base_price_minor,is_active), addons(id,name,description,price_minor,charge_per,is_active), rate_rules(label,kind,starts_on,ends_on,adjust_bps)",
+      "*, destination:destinations(name,slug,region,country), images:property_images(url,alt,sort_order), units(id,name,bedrooms,beds,bed_summary,bathrooms,max_guests,base_price_minor,is_active), addons(id,name,description,price_minor,charge_per,is_active), rate_rules(id,label,kind,starts_on,ends_on,adjust_bps)",
     )
     .eq("slug", slug)
     .eq("status", "published")
@@ -374,15 +375,74 @@ export type QuoteRequest = {
 };
 export type QuoteFailure = { ok: false; code: string; message: string; availableUnitIds: string[] };
 export type QuoteSuccess = { ok: true; quote: Quote; availableUnitIds: string[] };
+export type AmendmentPricingContext = {
+  version: 1;
+  property: {
+    currency: string;
+    timezone: string;
+    baseOccupancy: number;
+    extraGuestFeeMinor: number;
+    cleaningFeeMinor: number;
+    serviceFeeBps: number;
+    taxBps: number;
+    depositBps: number;
+    weekendBps: number;
+    weeklyDiscountBps: number;
+    monthlyDiscountBps: number;
+    minNights: number;
+    maxNights: number;
+    leadDays: number;
+  };
+  units: Array<{
+    id: string;
+    name: string;
+    basePriceMinor: number;
+    maxGuests: number;
+    isActive: boolean;
+  }>;
+  rateRules: Array<{
+    id: string;
+    label: string;
+    kind: string;
+    startsOn: string;
+    endsOn: string;
+    adjustBps: number;
+  }>;
+  addons: Array<{
+    id: string;
+    name: string;
+    priceMinor: number;
+    chargePer: string;
+    isActive: boolean;
+  }>;
+  promotion: {
+    id: string;
+    code: string;
+    label: string;
+    kind: string;
+    value: number;
+    minNights: number;
+    maxRedemptions: number | null;
+    startsOn: string | null;
+    endsOn: string | null;
+    propertyId: string | null;
+    isDemo: boolean;
+    isActive: boolean;
+  } | null;
+};
 type Built =
   | QuoteFailure
   | (QuoteSuccess & {
       property: NonNullable<Awaited<ReturnType<typeof loadPropertyFull>>>;
       promoId: string | null;
       unitNames: string[];
+      pricingContext: AmendmentPricingContext;
     });
 
-export async function buildQuote(req: QuoteRequest): Promise<Built> {
+export async function buildQuote(
+  req: QuoteRequest,
+  options?: { excludeBookingId?: string; preservePromotionId?: string },
+): Promise<Built> {
   const p = await loadPropertyFull(req.slug);
   if (!p)
     return {
@@ -399,16 +459,39 @@ export async function buildQuote(req: QuoteRequest): Promise<Built> {
   });
   if (!(req.departure > req.arrival))
     return fail("INVALID_DATES", "Choose a check-out date after check-in.");
-  const { data: avail, error } = await publicClient().rpc("available_unit_ids", {
-    p_property: p.id,
-    p_arrival: req.arrival,
-    p_departure: req.departure,
-  });
-  if (error) {
-    console.error(error);
-    return fail("ERROR", "Availability could not be checked. Please try again.");
+  let availableUnitIds: string[];
+  if (options?.excludeBookingId) {
+    const activeUnitIds = p.units.filter((unit) => unit.is_active).map((unit) => unit.id);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: allocations, error } = await supabaseAdmin
+      .from("unit_allocations")
+      .select("unit_id,booking_id,expires_at")
+      .in("unit_id", activeUnitIds)
+      .eq("status", "active")
+      .overlaps("stay", `[${req.arrival},${req.departure})`)
+      .limit(1000);
+    if (error || allocations.length === 1000) {
+      if (error) console.error(error);
+      return fail("ERROR", "Availability could not be checked. Please try again.");
+    }
+    availableUnitIds = availableAmendmentUnitIds(
+      activeUnitIds,
+      allocations,
+      options.excludeBookingId,
+      Date.now(),
+    );
+  } else {
+    const { data: avail, error } = await publicClient().rpc("available_unit_ids", {
+      p_property: p.id,
+      p_arrival: req.arrival,
+      p_departure: req.departure,
+    });
+    if (error) {
+      console.error(error);
+      return fail("ERROR", "Availability could not be checked. Please try again.");
+    }
+    availableUnitIds = (avail ?? []) as string[];
   }
-  const availableUnitIds = (avail ?? []) as string[];
   const units = p.units.filter((u) => u.is_active && req.unitIds.includes(u.id));
   if (units.length !== req.unitIds.length || units.length === 0)
     return fail("NO_UNITS", "Select at least one unit.", availableUnitIds);
@@ -431,6 +514,7 @@ export async function buildQuote(req: QuoteRequest): Promise<Built> {
     );
   const today = localToday(p.timezone);
   let promo: PricingPromo | null = null;
+  let promotionContext: AmendmentPricingContext["promotion"] = null;
   const code = req.promoCode?.trim().toUpperCase();
   if (code) {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -449,7 +533,11 @@ export async function buildQuote(req: QuoteRequest): Promise<Built> {
       (pr.ends_on !== null && today > pr.ends_on);
     if (invalid || !pr)
       return fail("PROMO_INVALID", "That code is not valid for this stay.", availableUnitIds);
-    if (pr.max_redemptions !== null && pr.redeemed_count >= pr.max_redemptions)
+    if (
+      pr.max_redemptions !== null &&
+      pr.redeemed_count >= pr.max_redemptions &&
+      pr.id !== options?.preservePromotionId
+    )
       return fail("PROMO_EXHAUSTED", "That code has been fully redeemed.", availableUnitIds);
     promo = {
       id: pr.id,
@@ -459,7 +547,70 @@ export async function buildQuote(req: QuoteRequest): Promise<Built> {
       value: pr.value,
       minNights: pr.min_nights,
     };
+    promotionContext = {
+      id: pr.id,
+      code: pr.code,
+      label: pr.label,
+      kind: pr.kind,
+      value: pr.value,
+      minNights: pr.min_nights,
+      maxRedemptions: pr.max_redemptions,
+      startsOn: pr.starts_on,
+      endsOn: pr.ends_on,
+      propertyId: pr.property_id,
+      isDemo: pr.is_demo,
+      isActive: pr.is_active,
+    };
   }
+  const pricingContext: AmendmentPricingContext = {
+    version: 1,
+    property: {
+      currency: p.currency,
+      timezone: p.timezone,
+      baseOccupancy: p.base_occupancy,
+      extraGuestFeeMinor: p.extra_guest_fee_minor,
+      cleaningFeeMinor: p.cleaning_fee_minor,
+      serviceFeeBps: p.service_fee_bps,
+      taxBps: p.tax_bps,
+      depositBps: p.deposit_bps,
+      weekendBps: p.weekend_bps,
+      weeklyDiscountBps: p.weekly_discount_bps,
+      monthlyDiscountBps: p.monthly_discount_bps,
+      minNights: p.min_nights,
+      maxNights: p.max_nights,
+      leadDays: p.lead_days,
+    },
+    units: units
+      .map((unit) => ({
+        id: unit.id,
+        name: unit.name,
+        basePriceMinor: unit.base_price_minor,
+        maxGuests: unit.max_guests,
+        isActive: unit.is_active,
+      }))
+      .sort((a, b) => a.id.localeCompare(b.id)),
+    rateRules: p.rate_rules
+      .map((rule) => ({
+        id: rule.id,
+        label: rule.label,
+        kind: rule.kind,
+        startsOn: rule.starts_on,
+        endsOn: rule.ends_on,
+        adjustBps: rule.adjust_bps,
+      }))
+      .sort((a, b) => a.id.localeCompare(b.id)),
+    addons: p.addons
+      .filter((addon) => addon.is_active && req.addonIds.includes(addon.id))
+      .map((addon) => ({
+        id: addon.id,
+        name: addon.name,
+        priceMinor: addon.price_minor,
+        chargePer: addon.charge_per,
+        isActive: addon.is_active,
+      }))
+      .sort((a, b) => a.id.localeCompare(b.id)),
+    promotion: promotionContext,
+  };
   try {
     const quote = computeQuote({
       property: {
@@ -518,6 +669,7 @@ export async function buildQuote(req: QuoteRequest): Promise<Built> {
       property: p,
       promoId: promo?.id ?? null,
       unitNames: units.map((u) => u.name),
+      pricingContext,
     };
   } catch (e) {
     if (e instanceof QuoteError) return fail(e.code, e.message, availableUnitIds);
