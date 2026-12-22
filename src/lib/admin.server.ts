@@ -12,6 +12,7 @@ import {
 } from "./admin";
 import { localToday } from "./catalog.server";
 import { paymongoConfigured, comparePayment } from "./payments/paymongo.server";
+import { paymentGatewayReadiness } from "./payments/payment-registry.server";
 import { draftPreviews, uploadsEnabled } from "./media.server";
 import type { z } from "zod";
 
@@ -694,6 +695,7 @@ export async function loadAdmin(
         section,
         rows: checked(await query.range(offset, end)),
         sandbox: paymongoConfigured(),
+        gateways: section === "payments" ? paymentGatewayReadiness() : [],
       } as const;
     }
     case "promotions":

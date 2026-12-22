@@ -31,8 +31,8 @@ export function checkoutSettings(env: Record<string, string | undefined> = proce
   return { key, webhook, origin, organizationId, methods };
 }
 
-export function paymongoConfigured(): boolean {
-  return checkoutSettings() !== null;
+export function paymongoConfigured(env: Record<string, string | undefined> = process.env): boolean {
+  return checkoutSettings(env) !== null;
 }
 
 const paymentAttempt = z.object({

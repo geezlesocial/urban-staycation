@@ -354,6 +354,66 @@ function Content({ data, save, decide }: { data: DeskData } & Actions) {
     case "refunds":
       return (
         <>
+          {data.section === "payments" && (
+            <section aria-labelledby="gateway-readiness" className={card}>
+              <h2 id="gateway-readiness" className="text-xl font-semibold">
+                Gateway setup and capability status
+              </h2>
+              <p className="mt-2 text-sm text-muted-foreground">
+                This view reports server-side sandbox settings only. It does not contact providers,
+                confirm merchant eligibility, enable checkout, or settle a booking. Secret values
+                are never returned to the browser.
+              </p>
+              <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                {data.gateways.map((gateway) => (
+                  <article key={gateway.provider} className="rounded-xl border p-4">
+                    <h3 className="font-semibold capitalize">{gateway.provider}</h3>
+                    <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+                      <dt>Sandbox switch</dt>
+                      <dd>{gateway.sandboxEnabled ? "On" : "Off"}</dd>
+                      <dt>Settings</dt>
+                      <dd>{gateway.sandboxConfigured ? "Complete" : "Incomplete"}</dd>
+                      <dt>Hosted checkout adapter</dt>
+                      <dd>{gateway.hostedCheckoutImplemented ? "Implemented" : "Unavailable"}</dd>
+                      <dt>Merchant capabilities</dt>
+                      <dd>{gateway.merchantCapabilitiesVerified ? "Verified" : "Unverified"}</dd>
+                      <dt>Booking settlement</dt>
+                      <dd>
+                        {gateway.provider === "paymongo" && gateway.settlementReady
+                          ? "Gate enabled"
+                          : "Unavailable"}
+                      </dd>
+                      <dt>Refund operations</dt>
+                      <dd>{gateway.refundReady ? "Available" : "Unavailable"}</dd>
+                      {gateway.configuredCountry && (
+                        <>
+                          <dt>Configured country</dt>
+                          <dd>{gateway.configuredCountry}</dd>
+                        </>
+                      )}
+                      {gateway.configuredCurrencies.length > 0 && (
+                        <>
+                          <dt>Configured currencies</dt>
+                          <dd>{gateway.configuredCurrencies.join(", ")}</dd>
+                        </>
+                      )}
+                      {gateway.configuredMethods.length > 0 && (
+                        <>
+                          <dt>Configured methods</dt>
+                          <dd>{gateway.configuredMethods.join(", ")}</dd>
+                        </>
+                      )}
+                    </dl>
+                  </article>
+                ))}
+              </div>
+              <p className="mt-4 text-sm">
+                Gateway editing, live activation, refund actions, and provider health checks are
+                unavailable until the audited managed database contract and merchant configuration
+                are verified.
+              </p>
+            </section>
+          )}
           {data.section === "refunds" && (
             <p>
               Recorded refunds, exceptions and payments to check against cancellations. No money is
