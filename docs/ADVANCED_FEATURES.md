@@ -10,7 +10,7 @@ Advanced capabilities are separate from the direct-booking release. Server-side 
 | Urban Rewards            | NOT IMPLEMENTED        | Persistent, idempotent points ledger and approved rules are required.                                                         |
 | Referral program         | NOT IMPLEMENTED        | Persistent qualification and abuse review are required.                                                                       |
 | Digital gift vouchers    | NOT IMPLEMENTED        | Liability ledger, transactional redemption and legal/accounting review are required.                                          |
-| Currency conversion      | PARTIALLY IMPLEMENTED  | 7B.1 implements free reference-rate estimates; hosted browser acceptance, durable snapshots and staging configuration remain. |
+| Currency conversion      | PARTIALLY IMPLEMENTED  | 7B.1 implements free reference-rate estimates and synthetic CI browser acceptance; owner-hosted staging, durable snapshots and staging configuration remain. |
 | Native Android           | NOT IMPLEMENTED        | No Expo workspace or remote build has been created.                                                                           |
 | Native iOS               | NOT IMPLEMENTED        | No Expo workspace or Apple build has been created.                                                                            |
 | Smart locks              | NOT IMPLEMENTED        | No provider account or physical-device operation is authorized.                                                               |

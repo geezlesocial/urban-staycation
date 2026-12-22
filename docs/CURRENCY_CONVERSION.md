@@ -2,7 +2,7 @@
 
 ## Status
 
-**Classification: PARTIALLY IMPLEMENTED.** The application display flow, server rate adapter, configuration, admin health panel and local automated coverage are implemented. Isolated hosted browser acceptance is pending the next Actions run; durable snapshots, cross-instance caching and owner staging configuration remain unavailable.
+**Classification: PARTIALLY IMPLEMENTED.** The application display flow, server rate adapter, configuration, admin health panel and local automated coverage are implemented. Synthetic CI browser acceptance passed; owner-controlled hosted staging acceptance, durable snapshots and cross-instance caching remain pending.
 
 The application has an optional server-side Frankfurter v2 reference-rate adapter, a six-hour per-server-process cache, one retry for network/429/5xx failures, last-known in-process fallback, historical-date lookup support, a currency preference selector, and non-binding estimates on property cards, property details and booking quote lines. The initial configured list is PHP, USD, EUR, GBP, NGN, AED, SGD, AUD, CAD, GHS, KES, ZAR, SAR, MYR, JPY, INR, CNY, HKD, KRW, THB, IDR, VND, NZD, CHF, QAR, KWD, BHD, OMR, EGP and MAD. Additional three-letter codes can be added through server-only `CURRENCY_SUPPORTED_CODES`, subject to provider coverage.
 
