@@ -1061,16 +1061,18 @@ try {
     simultaneousAmendments.find((result) => result.status === "rejected").reason.message,
     /BOOKING_CHANGED_RELOAD/,
   );
-  await asUser(other, async (sql) => {
-    await assert.rejects(
-      sql`select public.amend_confirmed_booking(
+  await assert.rejects(
+    asUser(
+      other,
+      (sql) =>
+        sql`select public.amend_confirmed_booking(
         ${amendmentFixture.id}::uuid,${other}::uuid,${currentAmendment.updated_at}::timestamptz,
         ${amendmentNextDates.arrival}::date,${amendmentNextDates.departure}::date,1,0,0,
         array[${amendmentUnits[2]}::uuid],'{}'::uuid[],null::uuid,16000,8000,'{}'::jsonb,
         '{}'::jsonb,'Unauthorized direct call')`,
-      /permission denied/,
-    );
-  });
+    ),
+    /permission denied for function amend_confirmed_booking/,
+  );
 
   const sharedUnit = randomUUID();
   const competingUnits = [randomUUID(), randomUUID()];
