@@ -617,8 +617,16 @@ try {
     const [hold] =
       await database`select * from create_booking_hold(${second},array[${unit.id}::uuid],current_date+30,current_date+32,${customer.userId},'QA guest',${customer.credentials.email},null,1,0,0,null,'PHP',40000,20000,'{"houseRules":["Respect quiet hours"],"units":["Another unit"],"cancellationPolicy":"flexible","checkInTime":"14:00","checkOutTime":"11:00"}',null,${randomUUID()},15)`;
     await database`select finalize_booking_hold(${hold.reference},'pending_request')`;
-    const [reservation] = await database`select id from bookings where reference=${hold.reference}`;
-    await database`select staff_decide_booking(${reservation.id},'confirmed',${manager.userId},'Approved')`;
+    const admin = manager.page;
+    await admin.goto("/admin/bookings");
+    const reservation = admin.locator("details").filter({ hasText: hold.reference }).first();
+    await reservation.waitFor();
+    admin.once("dialog", (dialog) => dialog.accept());
+    await reservation.getByRole("button", { name: "Approve request" }).click();
+    await reservation.getByText("Confirmed", { exact: true }).waitFor();
+    const [savedReservation] =
+      await database`select status from bookings where reference=${hold.reference}`;
+    assert.equal(savedReservation.status, "confirmed");
     await guest.goto("/booking/" + hold.reference);
     await guest.getByText("Guest handbook", { exact: true }).click();
     await guest.getByText("Respect quiet hours", { exact: true }).waitFor();
