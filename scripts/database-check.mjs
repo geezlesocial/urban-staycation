@@ -952,9 +952,11 @@ try {
     deposit_minor: 36000,
     quote_total: "36000",
   });
-  assert.deepEqual(
+  const amendmentAllocations =
     await db`select unit_id,status from unit_allocations where booking_id=${amendmentFixture.id}
-      order by unit_id`,
+      order by unit_id`;
+  assert.deepEqual(
+    Array.from(amendmentAllocations, ({ unit_id, status }) => ({ unit_id, status })),
     [
       { unit_id: amendmentUnits[0], status: "released" },
       { unit_id: amendmentUnits[1], status: "active" },

@@ -4,7 +4,7 @@ This record distinguishes application behavior and disposable CI from managed st
 
 Last verified branch head: `c31b50ff625bd910b7dd217e6f66c532b38b851e`
 
-Latest fully successful workflow: [GitHub Actions run #59](https://github.com/geezlesocial/urban-staycation/actions/runs/51012030286) succeeded on the verified head above. [Run #60](https://github.com/geezlesocial/urban-staycation/actions/runs/51017366309) failed in fixture setup before proposal 005 ran. [Run #61](https://github.com/geezlesocial/urban-staycation/actions/runs/51018269883) applied proposal 005 and passed the first amendment mutation, then failed on a test assertion comparing PostgreSQL date values with strings. The assertion now casts dates to text; the next run must complete all amendment cases.
+Latest fully successful workflow: [GitHub Actions run #59](https://github.com/geezlesocial/urban-staycation/actions/runs/51012030286) succeeded on the verified head above. Run #60 failed in fixture setup before proposal 005 ran. Runs [#61](https://github.com/geezlesocial/urban-staycation/actions/runs/51018269883) and [#62](https://github.com/geezlesocial/urban-staycation/actions/runs/51018912774) applied proposal 005 and passed the first amendment mutation, then stopped on harness assertion-shape issues (PostgreSQL date values and postgres.js `Result` rows). Both assertions are now normalized; the next workflow must complete all amendment cases.
 
 | Capability                                            | Status                                             | Evidence / next check                                                                                                                                                                                                                                           |
 | ----------------------------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -37,7 +37,7 @@ Latest fully successful workflow: [GitHub Actions run #59](https://github.com/ge
 - `bun run build`: passed.
 - `node --check scripts/database-check.mjs` and `scripts/browser-acceptance.mjs`: passed.
 - `git diff --check`: passed.
-- Local PostgreSQL binaries are unavailable. Run #59 passed proposal 004 disposable PostgreSQL integration in GitHub Actions. Run #61 applied proposal 005 and verified the first booking change in disposable PostgreSQL; the full amendment suite awaits the next run.
+- Local PostgreSQL binaries are unavailable. Run #59 passed proposal 004 disposable PostgreSQL integration in GitHub Actions. Runs #61 and #62 applied proposal 005 and verified the first booking change in disposable PostgreSQL; the full amendment suite awaits the next run.
 
 ## Isolated browser evidence
 
