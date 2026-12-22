@@ -2,7 +2,7 @@
 
 **Decision — NO-GO for production.** Keep [draft PR #1](https://github.com/geezlesocial/urban-staycation/pull/1) targeting develop. No merge, deployment, independent project, hosted migration, owner grant, credential rotation or live payment was performed. Phase 3 started at 4943a4dcf960ecddf7f7e5e09dcf559cbe577882.
 
-**Latest checkpoint:** [Phase 5 acceptance](PHASE_5_ACCEPTANCE.md) records 57 passing automated tests, a successful disposable PostgreSQL policy/owner/restore rehearsal and isolated browser acceptance at 390px and 1440px. The access and owner SQL is a **managed proposal only**; the known hosted RLS exposure is still a release blocker. This section preserves the earlier Phase 3 evidence below.
+**Latest application checkpoint:** [Phase 5 acceptance](PHASE_5_ACCEPTANCE.md) records [CI run #39](https://github.com/geezlesocial/urban-staycation/actions/runs/50938924746) on application source `663b6a48e67721bdcf54fb105ee003e4252afb57`: 58 passing automated tests across 14 files, successful disposable PostgreSQL authorization/owner/arrival/restore checks, and isolated browser acceptance at 390px and 1440px. CI also passed secret scanning, frozen install, dependency audit, TypeScript, ESLint and production build. The access and owner SQL remains a **managed proposal only**; the known hosted RLS exposure is still a release blocker. This section preserves the earlier Phase 3 evidence below.
 
 ## Evidence by environment
 
