@@ -74,7 +74,18 @@ begin
     or p_payload is null
     or p_payload->>'livemode' is distinct from 'false'
     or p_payload->>'signature_verified' is distinct from 'true' then
-    raise exception 'INVALID_VERIFIED_PROVIDER_EVENT';
+    raise exception 'INVALID_VERIFIED_PROVIDER_EVENT'
+      using detail = jsonb_build_object(
+        'provider_invalid',p_provider is distinct from 'paymongo',
+        'event_type_invalid',p_event_type is distinct from 'checkout_session.payment.paid',
+        'event_id_invalid',p_event_id is null or length(p_event_id) not between 1 and 150,
+        'provider_reference_invalid',p_provider_ref is null or length(p_provider_ref) not between 1 and 150,
+        'amount_invalid',p_amount is null or p_amount <= 0,
+        'currency_invalid',p_currency is null or length(p_currency) <> 3,
+        'payload_missing',p_payload is null,
+        'live_mode_invalid',p_payload->>'livemode' is distinct from 'false',
+        'signature_invalid',p_payload->>'signature_verified' is distinct from 'true'
+      )::text;
   end if;
 
   -- Claim event identity first. A conflicting delivery waits for this
