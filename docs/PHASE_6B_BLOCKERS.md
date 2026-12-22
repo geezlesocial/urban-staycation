@@ -22,7 +22,7 @@ Business-owned Supabase access, staging project ownership, approved data export,
 
 ## Remaining implementation gates
 
-- Transactional booking amendments: the customer UI, server-side quote/revision checks and guarded RPC adapter are in source. Proposal 005 passed sorted-lock concurrency, history, MFA, and notification rollback checks in disposable PostgreSQL run #65. The readiness flag remains unset pending managed staging review. Staff mutation UI, payment-bearing amendment settlement and balance collection remain open.
+- Transactional booking amendments: the customer UI, server-side quote/revision checks and guarded RPC adapter are in source. Run #65 passed the sorted-unit-lock amendment suite, but run #66 exposed a promotion table-lock upgrade deadlock in a competing-promotion schedule. Proposal 005 now uses a self-serializing promotion table lock before unit acquisition and awaits another disposable PostgreSQL run. The readiness flag remains unset pending managed staging review. Staff mutation UI, payment-bearing amendment settlement and balance collection remain open.
 - Refund approval and provider state machine with concurrent refund limits; outstanding balance/deposit collection.
 - Reservation-aware property/unit archive and publication workflows.
 - Private storage buckets and object policies, signed-link expiry and media authorization tests.

@@ -32,8 +32,10 @@ The function:
   and unrelated property staff are denied. Staff session assurance must also
   be checked by the application before any future staff interface calls it.
 - Locks the booking, its payment rows, active allocations, pricing tables, and
-  all current/target units in stable UUID order. This serializes competing
-  amendments before inventory replacement. A booking with any payment other
+  all current/target units in stable UUID order. Promotions use a
+  `SHARE ROW EXCLUSIVE` table lock before unit acquisition so concurrent
+  amendments cannot both hold compatible `SHARE` locks and deadlock while
+  upgrading to update redemption counts. A booking with any payment other
   than a failed attempt is held for payment/refund review.
 - Rechecks date bounds, property-local lead time, minimum/maximum stay, unit
   ownership and activity, guest capacity, add-on eligibility, promotion limits,
@@ -127,10 +129,11 @@ isolated ephemeral PostgreSQL database and cover:
   succeeds and the other is rejected by inventory protection.
 - Promotion count changes and rollback if inventory or validation fails.
 
-The prior CI attempts applied the proposal to disposable PostgreSQL and passed
-the first amendment mutation. The latest integration run then reproduced a
-deadlock between two bookings targeting one unit. The proposal now takes sorted
-unit row locks and adds coverage for this race, staff MFA, atomic history and
-outbox rollback. Those latest cases are awaiting CI. Passing disposable
-PostgreSQL checks proves the proposal against the checked-in baseline only; it
-does not verify the live Lovable schema, hosted RLS, or staging behavior.
+Run #65 passed proposal 005 in disposable PostgreSQL after sorted unit locks
+were added. A second competing-promotion schedule in run #66 then reproduced a
+promotion table-lock upgrade deadlock. Proposal 005 now takes a
+`SHARE ROW EXCLUSIVE` lock on promotions before locking affected units, which
+serializes writers while preserving table locks that prevent pricing phantoms.
+The updated lock contract awaits another disposable CI run. Passing disposable
+PostgreSQL checks validates the proposal against the checked-in baseline only;
+it does not verify the live Lovable schema, hosted RLS, or staging behavior.

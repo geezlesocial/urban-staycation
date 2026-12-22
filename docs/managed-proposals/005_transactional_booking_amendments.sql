@@ -70,8 +70,10 @@ create policy "Customers and scoped staff read booking amendments"
 -- Lock order is booking -> payments -> allocations -> pricing table locks ->
 -- sorted current/target unit rows -> promotion and pricing rows. Acquiring all
 -- affected unit rows in one global order serializes cross-booking amendments
--- before the exclusion constraint is reached, avoiding a two-writer deadlock.
--- Table SHARE locks close the insert/update phantom window for pricing rows.
+-- before the exclusion constraint is reached. Promotions use a stronger table
+-- lock below because two compatible SHARE locks followed by concurrent writes
+-- would deadlock while both transactions upgrade their table locks.
+-- Table locks close the insert/update phantom window for pricing rows.
 create function public.amend_confirmed_booking(
   p_booking uuid,
   p_actor uuid,
@@ -199,7 +201,8 @@ begin
   -- Block price-setting writes until the request is committed, including
   -- insertion of a new seasonal rule or addon while the quote is in flight.
   lock table public.properties, public.units, public.rate_rules,
-    public.addons, public.promotions in share mode;
+    public.addons in share mode;
+  lock table public.promotions in share row exclusive mode;
   perform u.id from public.units u
     where u.id in (
       select bu.unit_id from public.booking_units bu where bu.booking_id = v_booking.id
