@@ -75,3 +75,5 @@ jobs:
           trap '"$RUNNER_TEMP/supabase" stop --no-backup >/dev/null 2>&1' EXIT
           "$RUNNER_TEMP/supabase" start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,mailpit >/dev/null 2>&1
           NODE_PATH="$RUNNER_TEMP/browser/node_modules" node "$GITHUB_WORKSPACE/scripts/browser-acceptance.mjs"
+          node "$GITHUB_WORKSPACE/scripts/prepare-hardened-browser.mjs"
+          HARDENED_DATABASE_CONTRACT=true NODE_PATH="$RUNNER_TEMP/browser/node_modules" node "$GITHUB_WORKSPACE/scripts/browser-acceptance.mjs"

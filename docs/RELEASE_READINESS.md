@@ -1,5 +1,9 @@
 # Release readiness
 
+## Phase 6 current decision
+
+See the [Phase 6 release readiness](PHASE_6_RELEASE_READINESS.md), [acceptance evidence](PHASE_6_ACCEPTANCE.md), [implementation checkpoint](PHASE_6_IMPLEMENTATION.md) and [remaining blockers](PHASE_6_BLOCKERS.md). The launcher, 58-test local suite, TypeScript, ESLint and production build passed locally. The updated 14-viewport homepage sweep and second browser pass against the proposed hardened database require a passing Actions run on the current PR head. Production remains **NO-GO**.
+
 **Decision — NO-GO for production.** Keep [draft PR #1](https://github.com/geezlesocial/urban-staycation/pull/1) targeting develop. No merge, deployment, independent project, hosted migration, owner grant, credential rotation or live payment was performed. Phase 3 started at 4943a4dcf960ecddf7f7e5e09dcf559cbe577882.
 
 **Latest application checkpoint:** [Phase 5 acceptance](PHASE_5_ACCEPTANCE.md) records [CI run #39](https://github.com/geezlesocial/urban-staycation/actions/runs/50938924746) on application source `663b6a48e67721bdcf54fb105ee003e4252afb57`: 58 passing automated tests across 14 files, successful disposable PostgreSQL authorization/owner/arrival/restore checks, and isolated browser acceptance at 390px and 1440px. CI also passed secret scanning, frozen install, dependency audit, TypeScript, ESLint and production build. The access and owner SQL remains a **managed proposal only**; the known hosted RLS exposure is still a release blocker. This section preserves the earlier Phase 3 evidence below.
