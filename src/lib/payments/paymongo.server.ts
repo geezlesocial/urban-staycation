@@ -1,4 +1,10 @@
 import { z } from "zod";
+import {
+  normalizeRefundStatus,
+  requestJson,
+  validateSandboxRefund,
+} from "./provider-common.server";
+import type { ProviderRefundInput, ProviderRefundResult } from "./payment-types";
 
 const API = "https://api.paymongo.com/v1";
 
@@ -202,6 +208,74 @@ export async function createPaymongoCheckout(input: {
   )
     throw new Error("PAYMENT_PROVIDER_ERROR");
   return { id, url };
+}
+
+/** Creates a sandbox refund only after the managed refund workflow explicitly enables it. */
+export async function refundPaymongoPayment(
+  input: ProviderRefundInput,
+  env: Record<string, string | undefined> = process.env,
+  fetcher: typeof fetch = fetch,
+): Promise<ProviderRefundResult> {
+  const config = checkoutSettings(env);
+  if (
+    !config ||
+    input.currency !== "PHP" ||
+    !/^pay_[A-Za-z0-9_-]{1,140}$/.test(input.paymentProviderId) ||
+    !validateSandboxRefund(input, env)
+  )
+    throw new Error("PAYMENT_REFUND_UNAVAILABLE");
+  const response = z
+    .object({
+      data: z.object({
+        id: z.string().min(1).max(150),
+        attributes: z.object({
+          payment_id: z.string().min(1).max(150),
+          amount: z.number().int().positive(),
+          status: z.string().min(1).max(40),
+          currency: z
+            .string()
+            .regex(/^[A-Z]{3}$/)
+            .optional(),
+        }),
+      }),
+    })
+    .parse(
+      await requestJson(fetcher, `${API}/refunds`, {
+        method: "POST",
+        headers: {
+          Authorization: `Basic ${btoa(`${config.key}:`)}`,
+          "Content-Type": "application/json",
+          "Idempotency-Key": input.reference,
+        },
+        body: JSON.stringify({
+          data: {
+            attributes: {
+              payment_id: input.paymentProviderId,
+              amount: input.amountMinor,
+              reason: input.reason === "requested_by_customer" ? "others" : input.reason,
+              notes: `Internal refund ${input.reference}`,
+            },
+          },
+        }),
+      }),
+    );
+  const refund = response.data;
+  const currency = refund.attributes.currency ?? input.currency;
+  if (
+    refund.attributes.payment_id !== input.paymentProviderId ||
+    refund.attributes.amount !== input.amountMinor ||
+    currency !== input.currency
+  )
+    throw new Error("PAYMENT_REFUND_REVIEW_REQUIRED");
+  return {
+    provider: "paymongo",
+    paymentProviderId: input.paymentProviderId,
+    refundProviderId: refund.id,
+    reference: input.reference,
+    amountMinor: refund.attributes.amount,
+    currency,
+    status: normalizeRefundStatus(refund.attributes.status),
+  };
 }
 
 async function hmacHex(secret: string, message: string): Promise<string> {

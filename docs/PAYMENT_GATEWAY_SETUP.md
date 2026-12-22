@@ -7,4 +7,6 @@
 5. Do not connect a provider to booking checkout until a reconciled managed settlement contract supports that provider and has passed disposable PostgreSQL plus owner-controlled staging tests.
 6. Test with synthetic identities and sandbox funds. Never use production credentials or real charges/refunds in CI.
 
+Refund transport helpers are not customer/admin functionality. Keep `PAYMENT_REFUNDS_SANDBOX_ENABLED=false` and `PAYMENT_REFUND_MANAGED_WORKFLOW_READY=false`; enabling them requires an accepted managed finance-authorized refund workflow, durable cumulative refund reservations, immutable audit/outbox events, and reconciliation. Flutterwave's existing v3 transport does not expose refund creation because the official endpoint does not document an idempotency key.
+
 All new provider environment names are listed with empty values in the repository root `.env.example`. Detailed provider references and the current implementation boundary are in [payment architecture](PAYMENT_ARCHITECTURE.md). Provider accounts, merchant capability, and webhooks remain unverified.

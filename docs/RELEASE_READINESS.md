@@ -10,7 +10,7 @@ See the [Phase 6 release readiness](PHASE_6_RELEASE_READINESS.md), [acceptance e
 
 ## Phase 6B checkpoint
 
-Local Windows/E: validation passes TypeScript, ESLint with zero warnings, 83 unit tests across 17 files, and production build. Five additional payment providers have mocked server-side sandbox adapter contracts, and the protected Payments desk shows read-only setup status. No new provider is connected to customer checkout or settlement; proposal 006 is not applied. Run #65 passed the booking-amendment disposable PostgreSQL suite, while run #66 exposed a promotion lock-upgrade deadlock; the updated proposal lock awaits another CI run. Hosted staging and genuine merchant sandbox acceptance have not occurred. See [Phase 6B acceptance](PHASE_6B_ACCEPTANCE.md) and [implementation](PHASE_6B_IMPLEMENTATION.md).
+Local Windows/E: validation passes TypeScript, ESLint with zero warnings, a 91-test full run across 18 files before the final Paystack mismatch case, a 9/9 focused refund suite after that correction, and production build. CI run #67 passed both disposable PostgreSQL proposals and isolated browser acceptance on `54f4991`. Five additional gateways have mocked server-side sandbox checkout/verification contracts, and five sandbox refund transport helpers now have fixture tests; no new provider or refund is connected to a customer/admin flow. Proposal 006 is not applied. Hosted staging and genuine merchant sandbox acceptance have not occurred, and the newest refund changes await CI. See [Phase 6B acceptance](PHASE_6B_ACCEPTANCE.md) and [implementation](PHASE_6B_IMPLEMENTATION.md).
 
 ## Evidence by environment
 

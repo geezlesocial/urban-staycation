@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ProviderRefundInput } from "./payment-types";
 
 export type SandboxProviderConfig = {
   secret: string;
@@ -115,6 +116,59 @@ export function validateHostedInput(input: {
     input.description.length <= 120 &&
     z.email().safeParse(input.customerEmail).success
   );
+}
+
+/**
+ * Refund mutation guard. It stays false until the managed database workflow
+ * reserves refundable funds, writes an audit/outbox event, and accepts the
+ * provider result atomically. Provider functions must never be called directly
+ * from a browser or an unapproved admin action.
+ */
+export function validateSandboxRefund(
+  input: ProviderRefundInput,
+  env: Record<string, string | undefined>,
+) {
+  return (
+    env["PAYMENT_REFUNDS_SANDBOX_ENABLED"] === "true" &&
+    env["PAYMENT_REFUND_MANAGED_WORKFLOW_READY"] === "true" &&
+    /^[A-Za-z0-9._-]{12,100}$/.test(input.reference) &&
+    Number.isSafeInteger(input.amountMinor) &&
+    input.amountMinor > 0 &&
+    /^[A-Z]{3}$/.test(input.currency) &&
+    currencyExponent[input.currency] !== undefined &&
+    ["duplicate", "fraudulent", "requested_by_customer"].includes(input.reason) &&
+    /^[A-Za-z0-9._=-]{1,150}$/.test(input.paymentProviderId) &&
+    input.paymentProviderId.length <= 150
+  );
+}
+
+export function normalizeRefundStatus(
+  value: string,
+): "pending" | "processing" | "completed" | "failed" | "review" {
+  switch (value.toLowerCase()) {
+    case "pending":
+    case "queued":
+      return "pending";
+    case "processing":
+    case "in_progress":
+      return "processing";
+    case "succeeded":
+    case "success":
+    case "processed":
+    case "completed":
+    case "completed-mpgs":
+    case "completed-bank-transfer":
+    case "completed-momo":
+    case "completed-offline":
+    case "completed-preauth":
+      return "completed";
+    case "failed":
+    case "cancelled":
+    case "canceled":
+      return "failed";
+    default:
+      return "review";
+  }
 }
 
 export function returnUrls(origin: string, bookingReference: string) {

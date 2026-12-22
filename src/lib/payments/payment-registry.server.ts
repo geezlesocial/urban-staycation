@@ -1,15 +1,29 @@
 import { createFlutterwaveCheckout, flutterwaveSandboxConfigured } from "./flutterwave.server";
-import { createPaymongoCheckout, paymongoConfigured } from "./paymongo.server";
-import { createPaypalOrder, paypalSandboxConfigured } from "./paypal.server";
-import { createPaystackCheckout, paystackSandboxConfigured } from "./paystack.server";
-import { createStripeCheckout, stripeSandboxConfigured } from "./stripe.server";
-import { createXenditSession, xenditSandboxConfigured } from "./xendit.server";
+import {
+  createPaymongoCheckout,
+  paymongoConfigured,
+  refundPaymongoPayment,
+} from "./paymongo.server";
+import { createPaypalOrder, paypalSandboxConfigured, refundPaypalCapture } from "./paypal.server";
+import {
+  createPaystackCheckout,
+  paystackSandboxConfigured,
+  refundPaystackTransaction,
+} from "./paystack.server";
+import {
+  createStripeCheckout,
+  refundStripePayment,
+  stripeSandboxConfigured,
+} from "./stripe.server";
+import { createXenditSession, refundXenditPayment, xenditSandboxConfigured } from "./xendit.server";
 import { unsupportedPaymentOperation } from "./payment-errors";
 import type {
   HostedCheckout,
   HostedCheckoutInput,
   PaymentOperation,
   PaymentProviderId,
+  ProviderRefundInput,
+  ProviderRefundResult,
 } from "./payment-types";
 
 export type GatewayReadiness = {
@@ -139,6 +153,28 @@ export async function createSandboxHostedCheckout(
       return createPaystackCheckout(input, env, fetcher);
     case "flutterwave":
       return createFlutterwaveCheckout(input, env, fetcher);
+  }
+}
+
+/** Central refund dispatch. Provider helpers remain false-by-default and are not route-exposed. */
+export async function createSandboxProviderRefund(
+  provider: PaymentProviderId,
+  input: ProviderRefundInput,
+  env = process.env,
+  fetcher: typeof fetch = fetch,
+): Promise<ProviderRefundResult> {
+  if (provider === "flutterwave") return requireUnsupportedGatewayOperation(provider, "refund");
+  switch (provider) {
+    case "paymongo":
+      return refundPaymongoPayment(input, env, fetcher);
+    case "paypal":
+      return refundPaypalCapture(input, env, fetcher);
+    case "xendit":
+      return refundXenditPayment(input, env, fetcher);
+    case "stripe":
+      return refundStripePayment(input, env, fetcher);
+    case "paystack":
+      return refundPaystackTransaction(input, env, fetcher);
   }
 }
 

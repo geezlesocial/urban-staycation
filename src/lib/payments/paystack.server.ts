@@ -4,13 +4,20 @@ import {
   decimalToMinor,
   hmacHex,
   isAllowedCurrency,
+  normalizeRefundStatus,
   requestJson,
   returnUrls,
   safeProviderUrl,
   sandboxConfig,
+  validateSandboxRefund,
   validateHostedInput,
 } from "./provider-common.server";
-import type { HostedCheckoutInput, VerifiedPayment } from "./payment-types";
+import type {
+  HostedCheckoutInput,
+  ProviderRefundInput,
+  ProviderRefundResult,
+  VerifiedPayment,
+} from "./payment-types";
 
 const API = "https://api.paystack.co";
 const SUPPORTED_CURRENCIES = new Set(["GHS", "KES", "NGN", "USD", "ZAR"]);
@@ -157,4 +164,103 @@ export async function verifyPaystackWebhook(
   const legacySecret = env["PAYSTACK_SECRET_KEY"];
   if (!legacySecret || !headers.legacy || !/^[a-f0-9]{128}$/.test(headers.legacy)) return false;
   return constantTimeEqual(await hmacHex(legacySecret, rawBody, "SHA-512"), headers.legacy);
+}
+
+/** Paystack accepts a unique refund reference so a retry can be reconciled without a second refund. */
+export async function refundPaystackTransaction(
+  input: ProviderRefundInput,
+  env = process.env,
+  fetcher: typeof fetch = fetch,
+): Promise<ProviderRefundResult> {
+  const config = configuration(env);
+  if (
+    !config ||
+    !validateSandboxRefund(input, env) ||
+    !/^(?:\d{1,24}|[A-Za-z0-9._=-]{1,100})$/.test(input.paymentProviderId) ||
+    !SUPPORTED_CURRENCIES.has(input.currency) ||
+    !config.currencies.has(input.currency) ||
+    !/^[A-Za-z0-9_-]{8,64}$/.test(input.reference)
+  )
+    throw new Error("PAYMENT_REFUND_UNAVAILABLE");
+  const recordSchema = z.object({
+    id: z.union([z.number().int().positive(), z.string().min(1).max(100)]),
+    transaction: z.union([
+      z.number(),
+      z.string(),
+      z
+        .object({
+          id: z.union([z.number(), z.string()]),
+          reference: z.string().optional(),
+        })
+        .passthrough(),
+    ]),
+    reference: z.string(),
+    amount: z.number().int().positive(),
+    currency: z.string().regex(/^[A-Z]{3}$/),
+    status: z.string().min(1).max(40),
+  });
+  const bodySchema = z.object({
+    status: z.literal(true),
+    data: recordSchema,
+  });
+  const response = await fetcher(`${API}/refund`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${config.secret}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      transaction: input.paymentProviderId,
+      amount: input.amountMinor,
+      currency: input.currency,
+      reference: input.reference,
+      customer_note: input.reason === "requested_by_customer" ? "Reservation refund" : undefined,
+      merchant_note: `Refund ${input.reference}; reason ${input.reason}`,
+    }),
+    redirect: "error",
+    signal: AbortSignal.timeout(12000),
+  });
+  let data: z.infer<typeof recordSchema>;
+  if (response.status === 409) {
+    const existingResponse = await fetcher(
+      `${API}/refund?reference=${encodeURIComponent(input.reference)}`,
+      {
+        method: "GET",
+        headers: { Authorization: `Bearer ${config.secret}` },
+        redirect: "error",
+        signal: AbortSignal.timeout(12000),
+      },
+    );
+    if (!existingResponse.ok) throw new Error("PAYMENT_REFUND_OUTCOME_UNKNOWN");
+    const existing = z
+      .object({ status: z.literal(true), data: z.array(recordSchema).max(50) })
+      .parse(await existingResponse.json())
+      .data.filter((record) => record.reference === input.reference);
+    if (existing.length !== 1) throw new Error("PAYMENT_REFUND_OUTCOME_UNKNOWN");
+    data = existing[0]!;
+  } else {
+    if (!response.ok) throw new Error("PAYMENT_PROVIDER_ERROR");
+    data = bodySchema.parse(await response.json()).data;
+  }
+  const transactionMatches =
+    typeof data.transaction === "object"
+      ? String(data.transaction.id) === input.paymentProviderId ||
+        data.transaction.reference === input.paymentProviderId
+      : String(data.transaction) === input.paymentProviderId;
+  if (
+    !transactionMatches ||
+    data.reference !== input.reference ||
+    data.amount !== input.amountMinor ||
+    data.currency !== input.currency
+  )
+    throw new Error("PAYMENT_REFUND_REVIEW_REQUIRED");
+  return {
+    provider: "paystack",
+    paymentProviderId: input.paymentProviderId,
+    refundProviderId: String(data.id),
+    reference: input.reference,
+    amountMinor: data.amount,
+    currency: data.currency,
+    status: normalizeRefundStatus(data.status),
+  };
 }

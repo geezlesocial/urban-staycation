@@ -22,8 +22,8 @@ Business-owned Supabase access, staging project ownership, approved data export,
 
 ## Remaining implementation gates
 
-- Transactional booking amendments: the customer UI, server-side quote/revision checks and guarded RPC adapter are in source. Run #65 passed the sorted-unit-lock amendment suite, but run #66 exposed a promotion table-lock upgrade deadlock in a competing-promotion schedule. Proposal 005 now uses a self-serializing promotion table lock before unit acquisition and awaits another disposable PostgreSQL run. The readiness flag remains unset pending managed staging review. Staff mutation UI, payment-bearing amendment settlement and balance collection remain open.
-- Refund approval and provider state machine with concurrent refund limits; outstanding balance/deposit collection.
+- Transactional booking amendments: the customer UI, server-side quote/revision checks and guarded RPC adapter are in source. Run #67 passed proposal 005's promotion writer serialization and concurrency suite in disposable PostgreSQL. The readiness flag remains unset pending managed staging review. Staff mutation UI, payment-bearing amendment settlement and balance collection remain open.
+- Refund approval, persistent provider state machine, concurrent cumulative refund limits and completion reconciliation remain blocked. Five sandbox transport helpers are implemented with fixture tests, but no route calls them and both workflow gates default false. Flutterwave v3 refunds remain unsupported pending an idempotent integration contract.
 - Reservation-aware property/unit archive and publication workflows.
 - Private storage buckets and object policies, signed-link expiry and media authorization tests.
 - Support queues, staff transfer, server-side history search and accurate unread counts.

@@ -2,11 +2,18 @@ import { z } from "zod";
 import {
   decimalToMinor,
   minorToDecimal,
+  normalizeRefundStatus,
   requestJson,
   returnUrls,
+  validateSandboxRefund,
   validateHostedInput,
 } from "./provider-common.server";
-import type { HostedCheckoutInput, VerifiedPayment } from "./payment-types";
+import type {
+  HostedCheckoutInput,
+  ProviderRefundInput,
+  ProviderRefundResult,
+  VerifiedPayment,
+} from "./payment-types";
 
 const API = "https://api-m.sandbox.paypal.com";
 const paypalConfig = (env: Record<string, string | undefined>) => {
@@ -283,4 +290,57 @@ export async function verifyPaypalWebhook(
     }),
   );
   return result.verification_status === "SUCCESS";
+}
+
+/** The paymentProviderId must be a capture ID from a verified completed order. */
+export async function refundPaypalCapture(
+  input: ProviderRefundInput,
+  env = process.env,
+  fetcher: typeof fetch = fetch,
+): Promise<ProviderRefundResult> {
+  if (!validateSandboxRefund(input, env) || !/^[A-Za-z0-9_-]{1,128}$/.test(input.paymentProviderId))
+    throw new Error("PAYMENT_REFUND_UNAVAILABLE");
+  const { config, token } = await accessToken(env, fetcher);
+  if (!config.currencies.has(input.currency)) throw new Error("PAYMENT_REFUND_UNAVAILABLE");
+  const result = z
+    .object({
+      id: z.string().min(1).max(128),
+      status: z.string().min(1).max(40),
+      amount: z.object({ currency_code: z.string().regex(/^[A-Z]{3}$/), value: z.string() }),
+    })
+    .parse(
+      await requestJson(
+        fetcher,
+        `${API}/v2/payments/captures/${encodeURIComponent(input.paymentProviderId)}/refund`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+            "PayPal-Request-Id": input.reference,
+            Prefer: "return=representation",
+          },
+          body: JSON.stringify({
+            amount: {
+              currency_code: input.currency,
+              value: minorToDecimal(input.amountMinor, input.currency),
+            },
+            custom_id: input.reference,
+            note_to_payer: "Refund requested for your My Urban Staycation reservation.",
+          }),
+        },
+      ),
+    );
+  const amountMinor = decimalToMinor(result.amount.value, result.amount.currency_code);
+  if (result.amount.currency_code !== input.currency || amountMinor !== input.amountMinor)
+    throw new Error("PAYMENT_REFUND_REVIEW_REQUIRED");
+  return {
+    provider: "paypal",
+    paymentProviderId: input.paymentProviderId,
+    refundProviderId: result.id,
+    reference: input.reference,
+    amountMinor,
+    currency: result.amount.currency_code,
+    status: normalizeRefundStatus(result.status),
+  };
 }

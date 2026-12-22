@@ -4,12 +4,19 @@ import {
   decimalToMinor,
   isAllowedCurrency,
   minorToProviderNumber,
+  normalizeRefundStatus,
   requestJson,
   returnUrls,
   sandboxConfig,
+  validateSandboxRefund,
   validateHostedInput,
 } from "./provider-common.server";
-import type { HostedCheckoutInput, VerifiedPayment } from "./payment-types";
+import type {
+  HostedCheckoutInput,
+  ProviderRefundInput,
+  ProviderRefundResult,
+  VerifiedPayment,
+} from "./payment-types";
 
 const API = "https://api.xendit.co";
 const configuration = (env: Record<string, string | undefined>) =>
@@ -171,4 +178,71 @@ export function verifyXenditWebhook(header: string | null, env = process.env) {
     header.length <= 512 &&
     constantTimeEqual(header, token)
   );
+}
+
+/** Uses Xendit's v3 Unified Refunds API; paymentProviderId must be the verified payment ID. */
+export async function refundXenditPayment(
+  input: ProviderRefundInput,
+  env = process.env,
+  fetcher: typeof fetch = fetch,
+): Promise<ProviderRefundResult> {
+  const config = configuration(env);
+  if (
+    !config ||
+    !validateSandboxRefund(input, env) ||
+    !/^[A-Za-z0-9_-]{1,150}$/.test(input.paymentProviderId) ||
+    !TEST_CURRENCIES.has(input.currency) ||
+    !config.currencies.has(input.currency)
+  )
+    throw new Error("PAYMENT_REFUND_UNAVAILABLE");
+  let response: unknown;
+  try {
+    response = await requestJson(fetcher, `${API}/v3/refunds`, {
+      method: "POST",
+      headers: {
+        Authorization: basic(config.secret),
+        "Content-Type": "application/json",
+        "api-version": "2024-11-11",
+      },
+      body: JSON.stringify({
+        reference_id: input.reference,
+        payment_id: input.paymentProviderId,
+        amount: minorToProviderNumber(input.amountMinor, input.currency),
+        reason:
+          input.reason === "requested_by_customer"
+            ? "REQUESTED_BY_CUSTOMER"
+            : input.reason.toUpperCase(),
+      }),
+    });
+  } catch {
+    // The v3 refund contract documents unique references but no request idempotency header.
+    throw new Error("PAYMENT_REFUND_OUTCOME_UNKNOWN");
+  }
+  const result = z
+    .object({
+      refund_id: z.string().min(1).max(150),
+      reference_id: z.string(),
+      payment_id: z.string(),
+      amount: z.union([z.number(), z.string()]),
+      currency: z.string().regex(/^[A-Z]{3}$/),
+      status: z.string().min(1).max(40),
+    })
+    .parse(response);
+  const amountMinor = decimalToMinor(result.amount, result.currency);
+  if (
+    result.reference_id !== input.reference ||
+    result.payment_id !== input.paymentProviderId ||
+    result.currency !== input.currency ||
+    amountMinor !== input.amountMinor
+  )
+    throw new Error("PAYMENT_REFUND_REVIEW_REQUIRED");
+  return {
+    provider: "xendit",
+    paymentProviderId: input.paymentProviderId,
+    refundProviderId: result.refund_id,
+    reference: input.reference,
+    amountMinor,
+    currency: result.currency,
+    status: normalizeRefundStatus(result.status),
+  };
 }

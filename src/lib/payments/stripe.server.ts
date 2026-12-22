@@ -3,13 +3,20 @@ import {
   constantTimeEqual,
   hmacHex,
   isAllowedCurrency,
+  normalizeRefundStatus,
   requestJson,
   returnUrls,
   safeProviderUrl,
   sandboxConfig,
+  validateSandboxRefund,
   validateHostedInput,
 } from "./provider-common.server";
-import type { HostedCheckoutInput, VerifiedPayment } from "./payment-types";
+import type {
+  HostedCheckoutInput,
+  ProviderRefundInput,
+  ProviderRefundResult,
+  VerifiedPayment,
+} from "./payment-types";
 
 const API = "https://api.stripe.com/v1";
 const configuration = (env: Record<string, string | undefined>) =>
@@ -135,4 +142,71 @@ export async function verifyStripeWebhook(
   if (Math.abs(nowMs / 1000 - timestamp) > toleranceSeconds) return false;
   const expected = await hmacHex(secret, `${timestamp}.${rawBody}`, "SHA-256");
   return signatures.some((signature) => !!signature && constantTimeEqual(signature, expected));
+}
+
+/** Uses Stripe's idempotency header; paymentProviderId must be a verified PI or charge ID. */
+export async function refundStripePayment(
+  input: ProviderRefundInput,
+  env = process.env,
+  fetcher: typeof fetch = fetch,
+): Promise<ProviderRefundResult> {
+  const config = configuration(env);
+  if (
+    !config ||
+    !validateSandboxRefund(input, env) ||
+    !/^(pi|ch)_[A-Za-z0-9]{8,200}$/.test(input.paymentProviderId) ||
+    !config.currencies.has(input.currency)
+  )
+    throw new Error("PAYMENT_REFUND_UNAVAILABLE");
+  const form = new URLSearchParams({
+    amount: String(input.amountMinor),
+    currency: input.currency.toLowerCase(),
+    "metadata[refund_reference]": input.reference,
+    "metadata[reason]": input.reason,
+    ...(input.paymentProviderId.startsWith("pi_")
+      ? { payment_intent: input.paymentProviderId }
+      : { charge: input.paymentProviderId }),
+  });
+  const refund = z
+    .object({
+      id: z.string().min(1).max(255),
+      amount: z.number().int().positive(),
+      currency: z.string().regex(/^[a-z]{3}$/),
+      status: z.string().min(1).max(40),
+      payment_intent: z.string().nullable().optional(),
+      charge: z
+        .union([z.string(), z.object({ id: z.string() })])
+        .nullable()
+        .optional(),
+    })
+    .parse(
+      await requestJson(fetcher, `${API}/refunds`, {
+        method: "POST",
+        headers: {
+          Authorization: auth(config),
+          "Content-Type": "application/x-www-form-urlencoded",
+          "Idempotency-Key": input.reference,
+        },
+        body: form,
+      }),
+    );
+  const chargeId = typeof refund.charge === "string" ? refund.charge : refund.charge?.id;
+  const paymentMatches = input.paymentProviderId.startsWith("pi_")
+    ? refund.payment_intent === input.paymentProviderId
+    : chargeId === input.paymentProviderId;
+  if (
+    !paymentMatches ||
+    refund.amount !== input.amountMinor ||
+    refund.currency.toUpperCase() !== input.currency
+  )
+    throw new Error("PAYMENT_REFUND_REVIEW_REQUIRED");
+  return {
+    provider: "stripe",
+    paymentProviderId: input.paymentProviderId,
+    refundProviderId: refund.id,
+    reference: input.reference,
+    amountMinor: refund.amount,
+    currency: refund.currency.toUpperCase(),
+    status: normalizeRefundStatus(refund.status),
+  };
 }

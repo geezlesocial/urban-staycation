@@ -104,11 +104,33 @@ export type PaymentWebhook = {
 };
 
 export type PaymentRefund = {
+  provider: PaymentProviderId;
   paymentProviderId: string;
+  refundProviderId?: string;
+  reference: string;
   idempotencyKey: string;
   amountMinor: number;
   currency: string;
-  status: string;
+  status: "pending" | "processing" | "completed" | "failed" | "review";
+};
+
+/** Server-only refund command. paymentProviderId must come from a verified payment record. */
+export type ProviderRefundInput = {
+  paymentProviderId: string;
+  reference: string;
+  amountMinor: number;
+  currency: string;
+  reason: "duplicate" | "fraudulent" | "requested_by_customer";
+};
+
+export type ProviderRefundResult = {
+  provider: PaymentProviderId;
+  paymentProviderId: string;
+  refundProviderId: string;
+  reference: string;
+  amountMinor: number;
+  currency: string;
+  status: PaymentRefund["status"];
 };
 
 export type PaymentReconciliation = {

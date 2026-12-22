@@ -130,10 +130,10 @@ isolated ephemeral PostgreSQL database and cover:
 - Promotion count changes and rollback if inventory or validation fails.
 
 Run #65 passed proposal 005 in disposable PostgreSQL after sorted unit locks
-were added. A second competing-promotion schedule in run #66 then reproduced a
+were added. A second competing-promotion schedule in run #66 reproduced a
 promotion table-lock upgrade deadlock. Proposal 005 now takes a
 `SHARE ROW EXCLUSIVE` lock on promotions before locking affected units, which
 serializes writers while preserving table locks that prevent pricing phantoms.
-The updated lock contract awaits another disposable CI run. Passing disposable
-PostgreSQL checks validates the proposal against the checked-in baseline only;
+The correction passed proposal 005 in disposable PostgreSQL in run #67.
+Passing disposable PostgreSQL checks validates the proposal against the checked-in baseline only;
 it does not verify the live Lovable schema, hosted RLS, or staging behavior.
