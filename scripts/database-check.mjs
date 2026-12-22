@@ -554,17 +554,19 @@ try {
     fixture,
     eventId,
     { amount = 10000, currency = "PHP", reference = fixture.reference, verified = true } = {},
-  ) =>
-    db`select public.record_provider_payment(
+  ) => {
+    const payload = {
+      session: fixture.providerRef,
+      payment: `pay_${fixture.providerRef.slice(3)}`,
+      reference_number: reference,
+      livemode: false,
+      signature_verified: true,
+      provider_session_verified: verified,
+    };
+    return db`select public.record_provider_payment(
       'paymongo',${eventId},'checkout_session.payment.paid',${fixture.providerRef},
-      ${amount},${currency},${JSON.stringify({
-        session: fixture.providerRef,
-        payment: `pay_${fixture.providerRef.slice(3)}`,
-        reference_number: reference,
-        livemode: false,
-        signature_verified: true,
-        provider_session_verified: verified,
-      })}::jsonb) as result`;
+      ${amount},${currency},${db.json(payload)}) as result`;
+  };
   const persistedState = async (reference) =>
     (
       await db`select bookings.status as booking,payments.status as payment,
