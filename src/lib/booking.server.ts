@@ -133,6 +133,18 @@ export async function guestAction(caller: Caller, command: z.infer<typeof guestC
   } = await caller.supabase.auth.getUser();
   if (error || !user?.email_confirmed_at || user.is_anonymous || user.id !== caller.userId)
     throw new Error("Verify your account before continuing.");
+  const managedArrival = process.env["MANAGED_GUEST_ARRIVAL_RPC_READY"] === "true";
+  if (command.kind === "arrival") {
+    const policy = currentPolicy();
+    if (!policy.allowed)
+      throw new Error(
+        "Arrival requests are unavailable until server security configuration is complete.",
+      );
+    if (policy.secure && !managedArrival)
+      throw new Error(
+        "Arrival requests are unavailable until the managed transaction is verified.",
+      );
+  }
   const db = await admin();
   const booking = checked(
     await db
@@ -171,12 +183,7 @@ export async function guestAction(caller: Caller, command: z.infer<typeof guestC
         .single(),
     );
   } else {
-    const managed = process.env["MANAGED_GUEST_ARRIVAL_RPC_READY"] === "true";
-    if (currentPolicy().secure && !managed)
-      throw new Error(
-        "Arrival requests are unavailable until the managed transaction is verified.",
-      );
-    if (managed) {
+    if (managedArrival) {
       const { error: requestError } = await (
         caller.supabase as unknown as {
           rpc(

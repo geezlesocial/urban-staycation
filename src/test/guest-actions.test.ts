@@ -26,6 +26,47 @@ describe("Account stay actions", () => {
       ).toBe(false);
     }
   });
+  it("fails closed before privileged booking reads when secure arrival RPC is not verified", async () => {
+    const values: Record<string, string | undefined> = {
+      URBAN_ENV: "staging",
+      SUPABASE_URL: "https://project.example",
+      VITE_SUPABASE_URL: "https://project.example",
+      URBAN_EXPECTED_DATABASE_HOST: "project.example",
+      SUPABASE_PUBLISHABLE_KEY: "public-test-key",
+      VITE_SUPABASE_PUBLISHABLE_KEY: "public-test-key",
+      SUPABASE_SERVICE_ROLE_KEY: "server-test-key",
+      STAFF_POLICY_VERIFIED: "true",
+      MANAGED_GUEST_ARRIVAL_RPC_READY: undefined,
+    };
+    const previous = Object.fromEntries(Object.keys(values).map((key) => [key, process.env[key]]));
+    Object.entries(values).forEach(([key, value]) => {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    });
+    try {
+      const caller = {
+        userId: "account",
+        supabase: {
+          auth: {
+            getUser: async () => ({
+              data: {
+                user: { id: "account", email_confirmed_at: "2026-01-01", is_anonymous: false },
+              },
+              error: null,
+            }),
+          },
+        },
+      } as unknown as Caller;
+      await expect(guestAction(caller, { kind: "arrival", reference })).rejects.toThrow(
+        "managed transaction is verified",
+      );
+    } finally {
+      Object.entries(previous).forEach(([key, value]) => {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      });
+    }
+  });
   it("accepts check-in requests once during the confirmed stay, not checkouts", () => {
     expect(guestOptions(stay, "account", stay.arrival, [], false).arrival).toBe(true);
     expect(guestOptions(stay, "account", stay.departure, [], false).arrival).toBe(false);
