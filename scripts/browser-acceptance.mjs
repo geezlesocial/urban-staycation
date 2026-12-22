@@ -30,6 +30,7 @@ function testTotp(secret) {
   );
 }
 const ready = "button[aria-label^='Open chat']:enabled";
+const authClientReady = '[data-auth-client-ready="true"]';
 const log = (message) => console.log("Browser acceptance |", message);
 async function waitForConfirmationLink(email) {
   for (let attempt = 0; attempt < 80; attempt++) {
@@ -310,6 +311,7 @@ try {
       if (role === "customer A") {
         step = "registration mode switching at " + width;
         await page.goto("/auth");
+        await page.locator(authClientReady).waitFor();
         await page.locator(ready).waitFor();
         const signInTab = page.getByRole("tab", { name: "Sign in" });
         const signUpTab = page.getByRole("tab", { name: "Create account" });
@@ -324,6 +326,7 @@ try {
         await signUpTab.click();
         await page.waitForURL((url) => url.searchParams.get("mode") === "signup");
         await page.goto("/auth?mode=signin&redirect=%2Faccount%2Fbookings");
+        await page.locator(authClientReady).waitFor();
         await signUpTab.click();
         await page.waitForURL(
           (url) =>
@@ -351,7 +354,9 @@ try {
 
         step = "direct registration URL and refresh at " + width;
         await page.goto("/auth?mode=signup&redirect=%2Faccount%2Fbookings");
+        await page.locator(authClientReady).waitFor();
         await page.reload();
+        await page.locator(authClientReady).waitFor();
         await page.locator("#up-name").waitFor({ state: "visible" });
         assert.equal(
           await page.getByRole("tab", { name: "Create account" }).getAttribute("aria-selected"),
@@ -432,6 +437,7 @@ try {
           await page.waitForURL(/\/auth(?:\?|$)/);
         }
         await page.goto("/auth?mode=signin");
+        await page.locator(authClientReady).waitFor();
         await page.locator("#in-email").fill(credentials.email);
         await page.locator("#in-pass").fill(credentials.password);
         await page.getByRole("button", { name: "Sign in", exact: true }).click();
@@ -453,6 +459,7 @@ try {
         await database`insert into public.user_roles(user_id,role) values(${userId},${role})`;
       if (role !== "customer A") {
         await page.goto("/auth");
+        await page.locator(authClientReady).waitFor();
         await page.locator(ready).waitFor();
         await page.fill("#in-email", credentials.email);
         await page.fill("#in-pass", credentials.password);

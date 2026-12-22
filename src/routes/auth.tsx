@@ -95,6 +95,7 @@ function AuthPage() {
   const [verificationEmail, setVerificationEmail] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const authPanel = useRef<HTMLDivElement>(null);
   const requestPending = useRef(false);
   const activeMode = mode ?? "signin";
   useEffect(() => {
@@ -109,6 +110,12 @@ function AuthPage() {
   useEffect(() => {
     if (user) void navigate({ to: redirect ?? "/account/bookings", replace: true });
   }, [user, redirect, navigate]);
+  useEffect(() => {
+    const panel = authPanel.current;
+    panel?.removeAttribute("inert");
+    panel?.setAttribute("aria-busy", "false");
+    panel?.setAttribute("data-auth-client-ready", "true");
+  }, []);
 
   const run = async (fn: () => Promise<string | null>) => {
     if (requestPending.current) return;
@@ -198,7 +205,13 @@ function AuthPage() {
 
   return (
     <div className="container-page flex justify-center py-14 pb-28">
-      <div className="w-full max-w-md rounded-3xl border border-border bg-card p-8 shadow-soft">
+      <div
+        ref={authPanel}
+        inert
+        aria-busy="true"
+        data-auth-client-ready="false"
+        className="w-full max-w-md rounded-3xl border border-border bg-card p-8 shadow-soft"
+      >
         <Logo />
         <h1 className="mt-6 text-3xl font-semibold">Welcome</h1>
         <p className="mt-2 text-sm text-muted-foreground">
