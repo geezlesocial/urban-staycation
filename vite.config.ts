@@ -18,6 +18,17 @@ const projectConfig = defineConfig({
   },
   plugins: [
     {
+      name: "urban-staycation-dev-readiness",
+      apply: "serve",
+      configureServer(server) {
+        server.middlewares.use("/__urban-staycation-dev-ready", (_request, response) => {
+          response.statusCode = 200;
+          response.setHeader("content-type", "text/plain; charset=utf-8");
+          response.end("my-urban-staycation-ready");
+        });
+      },
+    },
+    {
       name: "nitro-rolldown-output",
       enforce: "post",
       configEnvironment(name, config) {

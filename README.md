@@ -1,6 +1,6 @@
 # Urban Staycation
 
-For current implementation status and release gates see the [Phase 3 engineering audit](docs/ENGINEERING_AUDIT.md), [administrative acceptance matrix](docs/FEATURE_STATUS.md), [owner setup](docs/OWNER_ONBOARDING.md) and [release readiness](docs/RELEASE_READINESS.md). The original product brief below describes the intended scope.
+For current implementation status and release gates see the [Phase 6 checkpoint](docs/PHASE_6_IMPLEMENTATION.md), [Phase 6 acceptance](docs/PHASE_6_ACCEPTANCE.md), [administrative acceptance matrix](docs/FEATURE_STATUS.md), [owner setup](docs/OWNER_ONBOARDING.md) and [release readiness](docs/PHASE_6_RELEASE_READINESS.md). The original product brief below describes the intended scope.
 
 Build My Urban Staycation, a full-stack premium direct-booking accommodation platform with future multi-host ownership. Start implementation now; complete working features end-to-end, no decorative buttons, browser-only records, fake transactions, claims, reviews or agent presence. Use Lovable TypeScript React Tailwind shadcn stack, managed PostgreSQL, migrations, Auth, RLS, Realtime, private storage, server functions, jobs & outbox. Use free resources only, no paid provisioning, live payments or public deployment until verified. Keep a feature checklist, run tests and report evidence and blockers. Continue independent tasks without secrets.
 Design original mobile-first editorial hospitality brand. Custom skyline/window monogram, wordmark and icons. Ivory #FAF9F6, navy #102A43, teal #087F78, champagne #C8A66A accents. Playfair Display and Manrope. Clean sticky nav over a wide cinematic licensed luxury condo photo at dusk, warm living room and skyline. “Discover Your Perfect Urban Escape” and “Your City Escape, Your Perfect Stay.” Prominent white destination autocomplete, date range, guest (adults/children/infants) and unit search, teal Search. Spacious photo-led featured listings, category/destination collections, special offers, verified reviews, why stay, how it works, searchable FAQ, consent newsletter, footer. Manage announcements and all content. Responsive drawer and mobile Explore/Wishlist/Bookings/Messages/Profile tabs. WCAG 2.2 AA keyboard, reduced motion, error/loading/empty states. Seed 12+ diverse properties with distinct images, unit availability, prices, promotions, reservations, users, support and tasks ONLY in labeled isolated dev/staging; PHP & Asia/Manila for examples only. Production empty until configured.
@@ -28,7 +28,17 @@ Use Node.js and Bun with the existing `bun.lock`. Do not create an npm lockfile.
 .\Start-Dev.ps1
 ```
 
-The launcher derives the drive from its own path, uses `DevelopmentTools\bun` and `DevelopmentCache\{bun,npm,temp}`, prints the resolved runtimes and starts Vite on localhost:8080. It does not stop an existing server. Use `-Port 8081` for a different port, `-EnvironmentOnly` to configure the current shell without starting Vite, or `-Install` only when needed for a frozen copyfile install. Windows builds use `.output-windows` to avoid contention with existing `.output` artifacts. On other systems use `bun install --frozen-lockfile` and `bun run dev`.
+The launcher derives the external drive from its own path, discovers the portable Bun executable, keeps Bun/npm/temp caches on that drive and starts Vite at `http://127.0.0.1:8080/`. It leaves an already-running My Urban Staycation server untouched and reports a conflict if the requested port serves another process. Startup waits for a development-only readiness marker and has a bounded 180-second timeout for cold Windows starts. Vite receives the selected IPv4/IPv6 loopback address and a strict port. `-Port`, `-BindAddress`, and `-StartupTimeoutSeconds` are configurable; the bind address must remain loopback-only.
+
+Supported commands:
+
+- Start the server: .\Start-Dev.ps1
+- Configure the shell without starting or stopping a server: .\Start-Dev.ps1 -EnvironmentOnly
+- Use a different port: .\Start-Dev.ps1 -Port 8081
+- Select IPv4 loopback explicitly: .\Start-Dev.ps1 -BindAddress 127.0.0.1
+- Allow a slower cold start: .\Start-Dev.ps1 -StartupTimeoutSeconds 240
+
+BindAddress accepts 127.0.0.1, localhost or ::1; public bind addresses are rejected. Use -Install only when dependencies need restoration. The launcher checks drive space and runs the frozen copyfile install. Password-recovery, email-verification and OAuth redirects use the current page origin. Add local origins to hosted Auth allowlists through the managed dashboard when needed; the launcher does not change hosted settings. Windows builds use .output-windows to avoid contention with existing .output artifacts. On other systems use bun install --frozen-lockfile and bun run dev.
 
 Run checks sequentially on USB. Avoid concurrent builds, browser launches and database initialization.
 

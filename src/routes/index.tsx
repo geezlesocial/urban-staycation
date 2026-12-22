@@ -114,7 +114,7 @@ function Home() {
   const { data } = useSuspenseQuery(homeQuery);
   return (
     <>
-      <section className="relative isolate flex min-h-[40rem] items-end overflow-hidden md:min-h-[46rem]">
+      <section className="home-hero relative isolate flex items-center overflow-hidden">
         <img
           src="/hero-dusk.jpg"
           alt="A warmly lit condominium living room with floor-to-ceiling windows over a city skyline at dusk"
@@ -122,14 +122,14 @@ function Home() {
           className="absolute inset-0 -z-10 h-full w-full object-cover"
         />
         <div className="absolute inset-0 -z-10 bg-linear-to-t from-navy/85 via-navy/25 to-navy/40" />
-        <div className="container-page pb-10 pt-40 md:pb-16">
+        <div className="home-hero__content container-page w-full">
           <p className="text-xs font-bold uppercase tracking-[0.3em] text-champagne">
             Your City Escape, Your Perfect Stay.
           </p>
-          <h1 className="mt-4 max-w-3xl text-[2.6rem] font-semibold leading-[1.05] text-navy-foreground md:text-7xl">
+          <h1 className="home-hero__title mt-4 max-w-4xl font-semibold text-navy-foreground">
             Discover Your Perfect Urban Escape
           </h1>
-          <SearchBar className="mt-8 max-w-5xl" />
+          <SearchBar className="home-hero__search max-w-5xl" />
         </div>
       </section>
 
@@ -147,7 +147,7 @@ function Home() {
           <section aria-labelledby="featured-title" className="container-page mt-20">
             <SectionHead
               eyebrow="Featured stays"
-              title="Homes chosen for light, quiet and location"
+              title="Handpicked Stays for Your Next Escape"
               action={
                 <Button asChild variant="outline" className="rounded-full">
                   <Link to="/search">
@@ -167,7 +167,7 @@ function Home() {
           </section>
 
           <section aria-label="Destinations" className="container-page mt-24">
-            <SectionHead eyebrow="Destinations" title="Pick a city, find your corner of it" />
+            <SectionHead eyebrow="Destinations" title="Explore Our Destinations" />
             <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
               {data.destinations.map((d) => (
                 <li key={d.slug}>
@@ -199,7 +199,7 @@ function Home() {
           </section>
 
           <section aria-label="Browse by type" className="container-page mt-24">
-            <SectionHead eyebrow="Collections" title="Browse by the kind of home" />
+            <SectionHead eyebrow="Collections" title="Find Your Perfect Type of Stay" />
             <ul className="flex flex-wrap gap-3">
               {data.collections.map((c) => (
                 <li key={c.type}>
@@ -230,7 +230,7 @@ function Home() {
         <section aria-label="Special offers" className="container-page mt-24">
           <SectionHead
             eyebrow="Special offers"
-            title="Add a code at checkout"
+            title="Exclusive Offers and Staycation Deals"
             action={
               <Button asChild variant="outline" className="rounded-full">
                 <Link to="/offers">
@@ -268,7 +268,7 @@ function Home() {
       {data.reviews.length > 0 && (
         <section aria-label="Guest reviews" className="mt-24 bg-secondary py-20">
           <div className="container-page">
-            <SectionHead eyebrow="Guest reviews" title="Written after the stay, one per booking" />
+            <SectionHead eyebrow="Guest reviews" title="What Our Guests Say" />
             <ul className="grid gap-6 md:grid-cols-3">
               {data.reviews.slice(0, 3).map((r) => (
                 <li key={r.id} className="flex flex-col rounded-2xl bg-card p-7 shadow-soft">
@@ -306,7 +306,7 @@ function Home() {
       )}
 
       <section aria-label="Why book with us" className="container-page mt-24">
-        <SectionHead eyebrow="Why stay with us" title="Booking direct, done properly" />
+        <SectionHead eyebrow="Why stay with us" title="Why Book Direct With My Urban Staycation" />
         <ul className="grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
           {WHY.map(({ icon: Icon, title, text }) => (
             <li key={title}>
@@ -324,7 +324,7 @@ function Home() {
         <div className="rounded-3xl bg-navy p-8 text-navy-foreground md:p-14">
           <p className="eyebrow text-champagne">How it works</p>
           <h2 className="mt-3 text-3xl font-semibold md:text-4xl">
-            Three steps from search to keys
+            Your Perfect Stay in Three Simple Steps
           </h2>
           <ol className="mt-10 grid gap-10 md:grid-cols-3">
             {HOW.map((h) => (
@@ -349,7 +349,9 @@ function Home() {
       >
         <div>
           <p className="eyebrow">Questions</p>
-          <h2 className="mt-3 text-3xl font-semibold md:text-4xl">Good to know before you book</h2>
+          <h2 className="mt-3 text-3xl font-semibold md:text-4xl">
+            Everything You Need to Know Before Your Stay
+          </h2>
         </div>
         <FaqList faqs={data.faqs} />
       </section>

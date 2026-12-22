@@ -9,6 +9,7 @@ import { createClient } from "@supabase/supabase-js";
 
 const { chromium } = createRequire(import.meta.url)("playwright-core");
 const baseURL = "http://127.0.0.1:4175";
+const hardenedContract = process.env.HARDENED_DATABASE_CONTRACT === "true";
 function testTotp(secret) {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
   const bits = [...secret.replace(/=+$/, "").toUpperCase()]
@@ -61,14 +62,26 @@ try {
       await database`select to_regclass('public.bookings') is null and not exists(select 1 from auth.users) as empty`
     )[0].empty,
   );
-  step = "load core schema";
+  step = hardenedContract ? "load hardened test contract" : "load baseline test schema";
   await database.unsafe(
     readFileSync(
       new URL("../drizzle/migrations/0000_core_booking_platform.sql", import.meta.url),
       "utf8",
     ),
   );
+  if (hardenedContract) {
+    for (const proposal of [
+      "001_access_contract.sql",
+      "002_owner_controls.sql",
+      "003_guest_arrival.sql",
+    ]) {
+      await database.unsafe(
+        readFileSync(new URL("../docs/managed-proposals/" + proposal, import.meta.url), "utf8"),
+      );
+    }
+  }
   await database`notify pgrst,'reload schema'`;
+  log(hardenedContract ? "hardened proposed database contract loaded" : "baseline database loaded");
   const destination = randomUUID();
   const property = randomUUID();
   await database`insert into destinations(id,name,slug,country,timezone) values(${destination},'QA','qa','Test','UTC')`;
@@ -119,6 +132,96 @@ try {
   }
   step = "Chrome launch";
   browser = await chromium.launch({ channel: "chrome", headless: true });
+  step = "responsive homepage viewport acceptance";
+  const viewportPage = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  await viewportPage.route("**/*", (route) =>
+    [baseURL, API_URL].includes(new URL(route.request().url()).origin)
+      ? route.continue()
+      : route.abort(),
+  );
+  await viewportPage.goto(baseURL + "/", { waitUntil: "domcontentloaded" });
+  await viewportPage.locator(".home-hero__title").waitFor();
+  await viewportPage.locator('form[aria-label="Find a stay"]').waitFor();
+  await viewportPage.locator(ready).waitFor();
+  const homepageViewports = [
+    [1280, 720],
+    [1366, 768],
+    [1440, 900],
+    [1536, 864],
+    [1920, 1080],
+    [320, 568],
+    [360, 800],
+    [375, 812],
+    [390, 844],
+    [412, 915],
+    [430, 932],
+    [768, 1024],
+    [820, 1180],
+    [1024, 768],
+  ];
+  for (const [width, height] of homepageViewports) {
+    await viewportPage.setViewportSize({ width, height });
+    const layout = await viewportPage.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => {
+            const hero = document.querySelector(".home-hero");
+            const title = document.querySelector(".home-hero__title");
+            const search = document.querySelector('form[aria-label="Find a stay"]');
+            const header = document.querySelector("header");
+            const chat = document.querySelector('button[aria-label^="Open chat"]');
+            const searchRect = search?.getBoundingClientRect();
+            const chatRect = chat?.getBoundingClientRect();
+            resolve({
+              viewport: window.innerWidth,
+              scrollWidth: document.documentElement.scrollWidth,
+              height: window.innerHeight,
+              titleTop: title?.getBoundingClientRect().top ?? Number.POSITIVE_INFINITY,
+              headerBottom: header?.getBoundingClientRect().bottom ?? 0,
+              searchBottom: search?.getBoundingClientRect().bottom ?? Number.POSITIVE_INFINITY,
+              heroHeight: hero?.getBoundingClientRect().height ?? 0,
+              chatWithinViewport:
+                !chatRect ||
+                (chatRect.left >= 0 &&
+                  chatRect.top >= 0 &&
+                  chatRect.right <= window.innerWidth + 1 &&
+                  chatRect.bottom <= window.innerHeight + 1),
+              chatOverlapsSearch:
+                !!chatRect &&
+                !!searchRect &&
+                chatRect.left < searchRect.right &&
+                chatRect.right > searchRect.left &&
+                chatRect.top < searchRect.bottom &&
+                chatRect.bottom > searchRect.top,
+            });
+          }),
+        ),
+    );
+    assert.equal(layout.viewport, width);
+    assert(
+      layout.scrollWidth <= width + 1,
+      "Homepage overflows horizontally at " + width + "x" + height,
+    );
+    assert(layout.heroHeight >= 1, "Homepage hero is missing at " + width + "x" + height);
+    assert(
+      layout.titleTop >= layout.headerBottom - 1,
+      "Homepage heading overlaps navigation at " + width + "x" + height,
+    );
+    assert(
+      layout.searchBottom <= height + 1,
+      "Homepage search controls fall below the first viewport at " + width + "x" + height,
+    );
+    assert(
+      layout.chatWithinViewport,
+      "Floating chat leaves the viewport at " + width + "x" + height,
+    );
+    assert(
+      !layout.chatOverlapsSearch,
+      "Floating chat overlaps homepage search at " + width + "x" + height,
+    );
+    log("homepage viewport " + width + "x" + height + " passed");
+  }
+  await viewportPage.close();
   for (const width of [390, 1440]) {
     const contexts = [];
     const open = async (role) => {
@@ -223,6 +326,30 @@ try {
         await page
           .getByText("Two-factor verification active for this session.", { exact: true })
           .waitFor();
+        if (role === "admin" && hardenedContract && width === 390) {
+          step = "synthetic first-owner bootstrap";
+          const bootstrap = await auth.rpc("bootstrap_first_owner", {
+            p_user: userId,
+            p_operator_ref: "phase6-browser-" + randomUUID(),
+          });
+          assert(!bootstrap.error, bootstrap.error?.message);
+          const [owner] = await database`
+            select role from public.user_roles where user_id=${userId} and property_id is null
+              and role='owner'
+          `;
+          assert.equal(owner?.role, "owner");
+          const [audit] = await database`
+            select action,new_role from public.role_change_audit
+            where target_id=${userId} and action='INSERT' and new_role='owner'
+          `;
+          assert.equal(audit?.new_role, "owner");
+          const repeat = await auth.rpc("bootstrap_first_owner", {
+            p_user: userId,
+            p_operator_ref: "phase6-repeat-" + randomUUID(),
+          });
+          assert.match(repeat.error?.message ?? "", /OWNER_EXISTS/);
+          log("synthetic verified owner bootstrap, audit and existing-owner rejection passed");
+        }
       }
       return { page, context, userId, credentials };
     };
