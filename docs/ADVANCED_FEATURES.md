@@ -7,8 +7,8 @@ Advanced capabilities are separate from the direct-booking release. Server-side 
 | Capability               | Current classification | Activation boundary                                                                                                           |
 | ------------------------ | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | AI hospitality assistant | NOT IMPLEMENTED        | Lovable AI gateway and approved business knowledge are required.                                                              |
-| Urban Rewards            | NOT IMPLEMENTED        | Persistent, idempotent points ledger and approved rules are required.                                                         |
-| Referral program         | NOT IMPLEMENTED        | Persistent qualification and abuse review are required.                                                                       |
+| Urban Rewards            | PARTIALLY IMPLEMENTED  | 7B.2 adds deterministic, currency-specific earn/tier/redemption-preview/refund-reversal rules and unit tests. No UI or persistence exists; an approved atomic ledger/RLS and staging tests are required. |
+| Referral program         | PARTIALLY IMPLEMENTED  | 7B.2 adds campaign validation and side-effect-free qualification rules with unit tests. No code issuance, tracking, reward persistence or review UI exists; approved atomic budget/claim/RLS operations and staging tests are required. |
 | Digital gift vouchers    | NOT IMPLEMENTED        | Liability ledger, transactional redemption and legal/accounting review are required.                                          |
 | Currency conversion      | PARTIALLY IMPLEMENTED  | 7B.1 implements free reference-rate estimates and synthetic CI browser acceptance; owner-hosted staging, durable snapshots and staging configuration remain. |
 | Native Android           | NOT IMPLEMENTED        | No Expo workspace or remote build has been created.                                                                           |
@@ -19,4 +19,4 @@ Advanced capabilities are separate from the direct-booking release. Server-side 
 | Marketing automation     | NOT IMPLEMENTED        | Consent-aware outbox and approved sender infrastructure remain.                                                               |
 | Business forecasting     | NOT IMPLEMENTED        | Reliable historical ledger/inventory data and backtests remain.                                                               |
 
-See [currency conversion](CURRENCY_CONVERSION.md) for the current application implementation and its exact limitations. Do not infer availability from this rollout table or from an adapter alone.
+See [currency conversion](CURRENCY_CONVERSION.md), [Urban Rewards](LOYALTY_REWARDS.md) and the [referral program](REFERRAL_PROGRAM.md) for exact implementation limits. Managed database requirements are in [proposal 008](managed-proposals/008_rewards_referrals.md). Do not infer availability from this rollout table or from an adapter alone.
