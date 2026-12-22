@@ -13,8 +13,10 @@ export function Chat() {
   const { chatUser, loading, signOut } = useAuth();
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
+  const [coversHomeSearch, setCoversHomeSearch] = useState(false);
   const [busy, setBusy] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
+  const widgetRef = useRef<HTMLDivElement>(null);
   const threads = useThreads(chatUser?.id ?? "", false);
   const count = threads.data?.reduce((total, thread) => total + thread.unread, 0) ?? 0;
   const previous = useRef<{ userId: string; count: number } | undefined>(undefined);
@@ -33,6 +35,47 @@ export function Chat() {
   useEffect(() => {
     setAlerts(false);
   }, [chatUser?.id]);
+  useEffect(() => {
+    if (pathname !== "/") {
+      setCoversHomeSearch(false);
+      return;
+    }
+
+    let frame = 0;
+    const measure = () => {
+      const widget = widgetRef.current?.getBoundingClientRect();
+      const search = document.querySelector(".home-hero__search")?.getBoundingClientRect();
+      const covered =
+        !open &&
+        !!widget &&
+        !!search &&
+        widget.left < search.right &&
+        widget.right > search.left &&
+        widget.top < search.bottom &&
+        widget.bottom > search.top;
+      setCoversHomeSearch((current) => (current === covered ? current : covered));
+    };
+    const scheduleMeasure = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    };
+    const resizeObserver = new ResizeObserver(scheduleMeasure);
+    if (widgetRef.current) resizeObserver.observe(widgetRef.current);
+    const search = document.querySelector(".home-hero__search");
+    if (search) resizeObserver.observe(search);
+    const mutationObserver = new MutationObserver(scheduleMeasure);
+    mutationObserver.observe(document.body, { childList: true, subtree: true });
+    window.addEventListener("scroll", scheduleMeasure, { passive: true });
+    window.addEventListener("resize", scheduleMeasure);
+    scheduleMeasure();
+    return () => {
+      cancelAnimationFrame(frame);
+      resizeObserver.disconnect();
+      mutationObserver.disconnect();
+      window.removeEventListener("scroll", scheduleMeasure);
+      window.removeEventListener("resize", scheduleMeasure);
+    };
+  }, [open, pathname]);
   const stay = pathname.startsWith("/stays/");
   if (pathname === "/account/messages") return null;
   async function guest() {
@@ -50,7 +93,11 @@ export function Chat() {
   }
   return (
     <div
-      className={`fixed right-4 z-40 ${stay ? "bottom-40 md:bottom-24 lg:bottom-5" : "bottom-[calc(4.5rem+env(safe-area-inset-bottom))] md:bottom-5"}`}
+      ref={widgetRef}
+      aria-hidden={coversHomeSearch || undefined}
+      inert={coversHomeSearch}
+      data-chat-overlaps-search={coversHomeSearch ? "true" : undefined}
+      className={`fixed right-4 z-40 ${stay ? "bottom-40 md:bottom-24 lg:bottom-5" : "bottom-[calc(4.5rem+env(safe-area-inset-bottom))] md:bottom-5"} ${coversHomeSearch ? "invisible pointer-events-none" : ""}`}
     >
       {open ? (
         <section

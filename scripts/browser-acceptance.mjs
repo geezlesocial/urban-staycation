@@ -171,7 +171,10 @@ try {
             const header = document.querySelector("header");
             const chat = document.querySelector('button[aria-label^="Open chat"]');
             const searchRect = search?.getBoundingClientRect();
-            const chatRect = chat?.getBoundingClientRect();
+            const chatSuppressed = !!chat?.closest('[data-chat-overlaps-search="true"]');
+            const chatVisible =
+              !!chat && getComputedStyle(chat).visibility !== "hidden" && !chatSuppressed;
+            const chatRect = chatVisible ? chat?.getBoundingClientRect() : undefined;
             resolve({
               viewport: window.innerWidth,
               scrollWidth: document.documentElement.scrollWidth,
@@ -193,6 +196,7 @@ try {
                 chatRect.right > searchRect.left &&
                 chatRect.top < searchRect.bottom &&
                 chatRect.bottom > searchRect.top,
+              chatSuppressed,
             });
           }),
         ),
@@ -213,7 +217,9 @@ try {
       ", chatWithinViewport=" +
       layout.chatWithinViewport +
       ", chatOverlapsSearch=" +
-      layout.chatOverlapsSearch;
+      layout.chatOverlapsSearch +
+      ", chatSuppressed=" +
+      layout.chatSuppressed;
     assert.equal(layout.viewport, width);
     assert(
       layout.scrollWidth <= width + 1,
@@ -236,6 +242,8 @@ try {
       !layout.chatOverlapsSearch,
       "Floating chat overlaps homepage search at " + width + "x" + height,
     );
+    if (width === 320)
+      assert(layout.chatSuppressed, "Floating chat did not yield to the search at 320px.");
     diagnostic = "";
     log("homepage viewport " + width + "x" + height + " passed");
   }
