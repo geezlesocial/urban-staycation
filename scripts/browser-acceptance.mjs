@@ -897,13 +897,16 @@ try {
       "[redacted-token]",
     )
     .slice(0, 1000);
-  console.error(
+  const failure =
     "Isolated browser acceptance failed at " +
-      step +
-      (diagnostic ? " (" + diagnostic + ")" : "") +
-      ": " +
-      errorMessage,
+    step +
+    (diagnostic ? " (" + diagnostic + ")" : "") +
+    ": " +
+    errorMessage;
+  console.error(
+    "::error file=scripts/browser-acceptance.mjs,title=Isolated browser acceptance::" + failure,
   );
+  console.error(failure);
   process.exitCode = 1;
 } finally {
   await browser?.close();
