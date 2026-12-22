@@ -7,13 +7,13 @@
 | Capability | Classification | Release evidence required |
 | --- | --- | --- |
 | Development launcher | **COMPLETED AND VERIFIED** | Local IPv4 launch/readiness, environment setup, safe conflict handling and external-drive cache configuration. |
-| Responsive homepage refinement | **IMPLEMENTED — VERIFICATION PENDING** | Green CI viewport sweep at all 14 requested sizes, then visual/accessibility review on representative browsers. |
-| Existing platform unit suite, TypeScript, ESLint and production build | **COMPLETED AND VERIFIED** | Local: 58 tests / 14 files, TypeScript pass, lint pass with zero warnings, production build pass. Re-run CI on current PR head. |
-| Baseline isolated database/browser acceptance | **COMPLETED AND VERIFIED** | Existing CI #42 on the prior head. It is not evidence for the new commit. |
-| Hardened SQL + actual app browser acceptance | **IMPLEMENTED — VERIFICATION PENDING** | New CI path awaits a passing run on the current PR head. |
+| Responsive homepage refinement | **COMPLETED AND VERIFIED** | Actions #51 passed the automated sweep at all 14 configured viewports in baseline and hardened disposable-database runs. Visual/accessibility review on representative devices remains outstanding. |
+| Existing platform unit suite, TypeScript, ESLint and production build | **COMPLETED AND VERIFIED** | Actions #51 on application commit `6493dbea80cdda947e57587b62f593550631847b`: 58 tests / 14 files, TypeScript pass, ESLint pass, production build pass and dependency audit pass. |
+| Baseline isolated database/browser acceptance | **COMPLETED AND VERIFIED** | Actions #51 passed on application commit `6493dbea80cdda947e57587b62f593550631847b` against a fresh local Supabase stack with synthetic identities. |
+| Hardened SQL + actual app browser acceptance | **COMPLETED AND VERIFIED** | Actions #51 applied the three reviewed proposals to its disposable local database and passed authenticated app acceptance, including owner bootstrap controls, messaging and staff booking approval. No hosted database was accessed. |
 | Database ownership and independent control | **BLOCKED BY EXTERNAL CONFIGURATION** | Confirm project access, approved export/restore privileges, Auth identity path, owner custody and cost. Do not infer these from source configuration. |
 | Hosted role and row-level security | **BLOCKED BY EXTERNAL CONFIGURATION** | Managed proposals must be reviewed/applied through Lovable and independently tested against direct API and Realtime paths. |
-| Owner onboarding | **IMPLEMENTED — VERIFICATION PENDING** | Synthetic owner flow is covered in new hardened CI once green. Real identity verification and grant remain blocked until managed protections pass. |
+| Synthetic owner onboarding | **COMPLETED AND VERIFIED** | Actions #51 verified first-owner bootstrap, audit row and existing-owner rejection with synthetic identities in the disposable project. Real identity verification and live grant remain blocked until managed protections pass. |
 | Reservation mutation concurrency | **PARTIALLY IMPLEMENTED** | Existing holds and decisions have isolated coverage; revisions, expiry/payment races and refund settlement need transactional implementation and concurrency proof. |
 | PayMongo | **BLOCKED BY EXTERNAL CONFIGURATION** | Code remains sandbox-gated. Merchant entitlements, sandbox webhook delivery, reconciliation and refund acceptance are unverified. |
 | Private media and storage | **BLOCKED BY EXTERNAL CONFIGURATION** | Buckets and policies have not been verified. Upload paths remain gated. |
@@ -26,7 +26,7 @@ As checked on 2026-12-22, Supabase Free lists two projects, 500 MB database, 1 G
 
 ## Required before production review
 
-1. Pass the expanded GitHub workflow on the exact PR head and preserve its link in the evidence report.
+1. Preserve [Actions #51](https://github.com/geezlesocial/urban-staycation/actions/runs/50977530475), which passed on PR head `6493dbea80cdda947e57587b62f593550631847b`.
 2. Complete managed database policy changes and direct-API isolation tests, then verify property-level roles, staff revocation and audit trails.
 3. Complete transactionally safe booking amendments, expiry, payments/refunds and reconciliation with race tests.
 4. Provision and verify private media, approved notifications and sandbox merchant capabilities in isolated staging.

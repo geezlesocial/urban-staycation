@@ -15,17 +15,17 @@ This checkpoint continues the recovered Phase 5 implementation. It preserves the
 | Area | Status | Evidence / limit |
 | --- | --- | --- |
 | Portable Windows launcher | **COMPLETED AND VERIFIED** | Loopback-only default, portable Bun discovery, external-drive cache/temp setup, free-space and port checks, expected-app readiness marker, bounded startup wait, safe existing-server handling and owned-process cleanup. `-EnvironmentOnly`, existing server detection, `-BindAddress 127.0.0.1` and `-Port 8081` were exercised locally. See [Start-Dev.ps1](../Start-Dev.ps1). |
-| Hero layout and copy | **IMPLEMENTED — VERIFICATION PENDING** | Responsive sizing, `svh` minimum height, compact short-screen spacing, and updated section headings. A Playwright check covers 14 required desktop, tablet and phone viewports. The new viewport run still needs its GitHub Actions result. |
+| Hero layout and copy | **COMPLETED AND VERIFIED** | Responsive sizing, `svh` minimum height, compact short-screen spacing, and updated section headings. Actions #51 passed the automated sweep at all 14 configured desktop, tablet and phone viewports in baseline and hardened runs. |
 | Baseline automated suite | **COMPLETED AND VERIFIED** | Local Windows run: 14 files, 58 tests passed. |
 | Current TypeScript, lint and build | **COMPLETED AND VERIFIED** | `tsc --noEmit` and production build passed after launcher/homepage changes; ESLint passed with zero errors and zero warnings. Later additions are JavaScript acceptance scripts, a workflow step and Markdown documentation. |
-| Baseline hosted CI | **COMPLETED AND VERIFIED** | Existing run [#42](https://github.com/geezlesocial/urban-staycation/actions/runs/50942558525) passed at the starting SHA. It does not verify this continuation. |
-| Combined hardened browser path | **IMPLEMENTED — VERIFICATION PENDING** | CI now has a second browser pass that resets only its disposable local Supabase database, refuses non-synthetic Auth identities, applies the three reviewed proposals and re-runs application acceptance. It also checks synthetic owner bootstrap, audit row and repeat-bootstrap rejection. |
+| Existing baseline CI | **COMPLETED AND VERIFIED** | Existing run [#42](https://github.com/geezlesocial/urban-staycation/actions/runs/50942558525) passed at the starting SHA. Current continuation evidence is Actions #51. |
+| Combined hardened browser path | **COMPLETED AND VERIFIED** | Actions #51 reset only its disposable local Supabase database, refused non-synthetic Auth identities, applied the three reviewed proposals and passed baseline plus hardened browser acceptance. The hardened run passed synthetic owner bootstrap, audit row, repeat-bootstrap rejection, messaging and staff-approved booking flows. |
 | Database ownership | **BLOCKED BY EXTERNAL CONFIGURATION** | Current official Supabase plan and backup documentation has been checked; no independent owner access, approved managed export, hosted configuration or restore entitlement was established. No project was created. See [ownership assessment](DATABASE_OWNERSHIP_ASSESSMENT.md). |
 
 ## Delivery sequence
 
 1. Commit and push launcher, homepage, CI and acceptance changes to the existing feature branch.
-2. Inspect the workflow run attached to the exact pushed PR head. Fix failures and repeat until the accepted run is green or report the concrete external blocker.
+2. Verify the Actions run attached to the application commit; [run #51](https://github.com/geezlesocial/urban-staycation/actions/runs/50977530475) passed on `6493dbea80cdda947e57587b62f593550631847b`.
 3. Update the existing draft PR with the actual run link and this checkpoint's verified evidence.
 
 ## Broader platform status

@@ -12,14 +12,14 @@
 | --- | --- | --- |
 | Local homepage HTTP | **COMPLETED AND VERIFIED** | Recovered local Vite server returned HTTP 200 at `127.0.0.1:8080`; existing server was left running. |
 | Launcher checks | **COMPLETED AND VERIFIED** | On the recovered E: workspace: environment-only setup, expected app detection on 8080, explicit IPv4 binding, and cold start/readiness/clean stop on 8081. The unrelated pre-existing 8080 server remained available. No unrelated process was stopped. |
-| Homepage at 14 exact viewports | **IMPLEMENTED — VERIFICATION PENDING** | Assertions exist in `scripts/browser-acceptance.mjs` for 320–1920 px desktop, phone and tablet sizes. No new hosted or direct visual result is claimed yet. |
+| Homepage at 14 exact viewports | **COMPLETED AND VERIFIED** | GitHub Actions #51 passed 320, 360, 375, 390, 412, 430, 768, 820, 1024, 1280, 1366, 1440, 1536 and 1920 px in both baseline and hardened disposable-database runs. These are automated layout assertions, not visual or device certification. |
 | TypeScript | **COMPLETED AND VERIFIED** | `bunx --no-install tsc --noEmit` exited 0 after the launcher and homepage changes. The later files are `.mjs`, YAML and Markdown. |
 | ESLint | **COMPLETED AND VERIFIED** | `bun run lint` exited 0 after adding and formatting the hardened browser reset script. Zero warnings. |
 | Unit tests | **COMPLETED AND VERIFIED** | Latest local full run: 14 test files and 58 tests passed. |
 | Production build | **COMPLETED AND VERIFIED** | `bun run build` completed on Windows and emitted the Nitro Cloudflare module build. |
 | PostgreSQL baseline and proposal checks | **COMPLETED AND VERIFIED** | Prior CI #42 passed `scripts/database-check.mjs` against disposable PostgreSQL. It includes managed proposal, owner-control, arrival and synthetic backup/restore probes. No hosted database was used. |
-| Application + baseline browser | **COMPLETED AND VERIFIED** | Prior CI #42 passed isolated Chromium acceptance using a fresh local Supabase stack, synthetic identities and 390/1440 px. It predates this continuation. |
-| Application + hardened browser | **IMPLEMENTED — VERIFICATION PENDING** | The added CI pass applies proposal SQL to a newly reset, disposable database after synthetic-identity checks, then runs actual app flows with separate synthetic clients. Await current PR run. |
+| Application + baseline browser | **COMPLETED AND VERIFIED** | Actions #51 passed a fresh local Supabase stack with synthetic identities: auth and access guards, staff CRUD probes, customer/staff messaging, MFA/revocation, wishlist, booking handbook, calendar and desktop/mobile workflows. |
+| Application + hardened browser | **COMPLETED AND VERIFIED** | Actions #51 reset only the disposable local database, confirmed all Auth identities were synthetic, applied the three reviewed proposal files, and passed the application flows. Synthetic owner bootstrap/audit/existing-owner rejection, messaging read/assignment/replies, staff-authorized booking approval and customer booking views passed. This is not hosted Lovable verification. |
 | Hosted staging / real accounts | **BLOCKED BY EXTERNAL CONFIGURATION** | No authorized staging project, hosted project credentials, or business owner identity verification was available. |
 | Production release | **NOT READY** | No production deployment, live payment or managed database change was performed. See [release readiness](PHASE_6_RELEASE_READINESS.md). |
 
@@ -32,5 +32,6 @@ Assertions are automated layout checks. They are not a substitute for screenshot
 ## GitHub evidence
 
 - Starting remote head: `fc2d31a76df4af0e80f5d213fbe21fb4c8da9063`.
-- Existing successful run: [Actions #42](https://github.com/geezlesocial/urban-staycation/actions/runs/50942558525), attached to the starting head.
-- Continuation changes are not considered CI-verified until the workflow succeeds for the pushed head SHA. The workflow was expanded to run baseline and hardened acceptance separately.
+- Verified application head: `6493dbea80cdda947e57587b62f593550631847b`.
+- [Actions #51](https://github.com/geezlesocial/urban-staycation/actions/runs/50977530475) passed on that application head, including secret scan, dependency audit, TypeScript, ESLint, 58 automated tests, disposable PostgreSQL, production build, and baseline plus hardened browser acceptance.
+- The hosted database and hosted staging remain unverified; Actions uses synthetic data and a disposable local Supabase stack only.

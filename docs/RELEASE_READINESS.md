@@ -2,7 +2,7 @@
 
 ## Phase 6 current decision
 
-See the [Phase 6 release readiness](PHASE_6_RELEASE_READINESS.md), [acceptance evidence](PHASE_6_ACCEPTANCE.md), [implementation checkpoint](PHASE_6_IMPLEMENTATION.md) and [remaining blockers](PHASE_6_BLOCKERS.md). The launcher, 58-test local suite, TypeScript, ESLint and production build passed locally. The updated 14-viewport homepage sweep and second browser pass against the proposed hardened database require a passing Actions run on the current PR head. Production remains **NO-GO**.
+See the [Phase 6 release readiness](PHASE_6_RELEASE_READINESS.md), [acceptance evidence](PHASE_6_ACCEPTANCE.md), [implementation checkpoint](PHASE_6_IMPLEMENTATION.md) and [remaining blockers](PHASE_6_BLOCKERS.md). [Actions #51](https://github.com/geezlesocial/urban-staycation/actions/runs/50977530475) passed on head `6493dbea80cdda947e57587b62f593550631847b`: secret scan, dependency audit, TypeScript, ESLint, 58 tests, disposable PostgreSQL, production build, and baseline plus hardened browser acceptance. Hosted database, merchant, storage and staging conditions remain unverified. Production remains **NO-GO**.
 
 **Decision — NO-GO for production.** Keep [draft PR #1](https://github.com/geezlesocial/urban-staycation/pull/1) targeting develop. No merge, deployment, independent project, hosted migration, owner grant, credential rotation or live payment was performed. Phase 3 started at 4943a4dcf960ecddf7f7e5e09dcf559cbe577882.
 
