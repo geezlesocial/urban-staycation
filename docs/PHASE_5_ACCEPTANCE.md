@@ -1,6 +1,6 @@
 # Phase 5 engineering checkpoint
 
-This checkpoint begins at `72e01ba4e5e94d5a069e33537c3fd370fe89afd7` on `feature/platform-foundation-admin` and draft [PR #1](https://github.com/geezlesocial/urban-staycation/pull/1) into `develop`. Final verified source is `663b6a48e67721bdcf54fb105ee003e4252afb57`; Phase 5 added 14 commits touching 20 files. The full PR contains 56 commits and 132 changed files. [CI run #39](https://github.com/geezlesocial/urban-staycation/actions/runs/50938924746) passed on that exact head. **Production release: not ready.** No live database, owner grant, payment, refund, notification, staging deployment or production deployment occurred.
+This checkpoint begins at `72e01ba4e5e94d5a069e33537c3fd370fe89afd7` on `feature/platform-foundation-admin` and draft [PR #1](https://github.com/geezlesocial/urban-staycation/pull/1) into `develop`. Final application source is `663b6a48e67721bdcf54fb105ee003e4252afb57`; Phase 5 implementation added 14 commits touching 20 files at this checkpoint. Current aggregate PR totals are available in [PR #1](https://github.com/geezlesocial/urban-staycation/pull/1). [CI run #39](https://github.com/geezlesocial/urban-staycation/actions/runs/50938924746) passed on that exact application source head. **Production release: not ready.** No live database, owner grant, payment, refund, notification, staging deployment or production deployment occurred.
 
 | Phase 5 capability | Classification | Evidence and limit |
 | --- | --- | --- |
