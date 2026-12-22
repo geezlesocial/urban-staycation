@@ -31,6 +31,45 @@ function fetchMock(...responses: unknown[]) {
 }
 
 describe("provider refund transport fixtures", () => {
+  it("refuses sandbox refund transports in production despite both enable flags", async () => {
+    const fetcher = vi.fn();
+    const production = {
+      ...allowed,
+      URBAN_ENV: "production",
+      PAYMENT_LIVE_PROCESSING_ENABLED: "false",
+    };
+    await expect(
+      refundPaymongoPayment(
+        refund,
+        {
+          ...production,
+          PAYMONGO_SANDBOX_ENABLED: "true",
+          PAYMONGO_ATOMIC_SETTLEMENT_RPC_READY: "true",
+          PAYMONGO_SECRET_KEY: "sk_test_synthetic",
+          PAYMONGO_WEBHOOK_SECRET: "synthetic-webhook",
+          PAYMONGO_ORGANIZATION_ID: "synthetic-org",
+          PAYMONGO_RETURN_ORIGIN: origin,
+          PAYMONGO_METHODS: "card",
+        },
+        fetcher,
+      ),
+    ).rejects.toThrow("PAYMENT_REFUND_UNAVAILABLE");
+    await expect(
+      refundStripePayment(
+        refund,
+        {
+          ...production,
+          STRIPE_SANDBOX_ENABLED: "true",
+          STRIPE_SECRET_KEY: "sk_test_synthetic",
+          STRIPE_RETURN_ORIGIN: origin,
+          STRIPE_CURRENCIES: "PHP",
+        },
+        fetcher,
+      ),
+    ).rejects.toThrow("PAYMENT_REFUND_UNAVAILABLE");
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it("keeps refund mutations gated until both sandbox and managed workflow are enabled", async () => {
     const fetcher = vi.fn();
     await expect(

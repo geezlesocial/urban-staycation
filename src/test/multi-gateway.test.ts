@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { paymongoConfigured } from "@/lib/payments/paymongo.server";
 import {
   createFlutterwaveCheckout,
   verifyFlutterwaveTransaction,
@@ -67,6 +68,92 @@ const base = {
 };
 
 describe("sandbox multi-gateway hosted checkout adapters", () => {
+  it("refuses every sandbox checkout adapter in production even if misconfigured", async () => {
+    const fetcher = vi.fn();
+    const env = { URBAN_ENV: "production", PAYMENT_LIVE_PROCESSING_ENABLED: "false" };
+    expect(
+      paymongoConfigured({
+        ...env,
+        PAYMONGO_SANDBOX_ENABLED: "true",
+        PAYMONGO_ATOMIC_SETTLEMENT_RPC_READY: "true",
+        PAYMONGO_SECRET_KEY: "sk_test_synthetic",
+        PAYMONGO_WEBHOOK_SECRET: "synthetic-webhook",
+        PAYMONGO_ORGANIZATION_ID: "synthetic-org",
+        PAYMONGO_RETURN_ORIGIN: base.RETURN_ORIGIN,
+        PAYMONGO_METHODS: "card",
+      }),
+    ).toBe(false);
+    await expect(
+      createPaypalOrder(
+        input,
+        {
+          ...env,
+          PAYPAL_SANDBOX_ENABLED: "true",
+          PAYPAL_ENVIRONMENT: "sandbox",
+          PAYPAL_CLIENT_ID: "synthetic-client",
+          PAYPAL_CLIENT_SECRET: "synthetic-secret",
+          PAYPAL_RETURN_ORIGIN: base.RETURN_ORIGIN,
+          PAYPAL_CURRENCIES: "PHP",
+        },
+        fetcher,
+      ),
+    ).rejects.toThrow("PAYPAL_DISABLED");
+    await expect(
+      createXenditSession(
+        input,
+        {
+          ...env,
+          XENDIT_SANDBOX_ENABLED: "true",
+          XENDIT_SECRET_KEY: "xnd_development_synthetic",
+          XENDIT_RETURN_ORIGIN: base.RETURN_ORIGIN,
+          XENDIT_CURRENCIES: "PHP",
+          XENDIT_COUNTRY: "PH",
+        },
+        fetcher,
+      ),
+    ).rejects.toThrow();
+    await expect(
+      createStripeCheckout(
+        input,
+        {
+          ...env,
+          STRIPE_SANDBOX_ENABLED: "true",
+          STRIPE_SECRET_KEY: "sk_test_synthetic",
+          STRIPE_RETURN_ORIGIN: base.RETURN_ORIGIN,
+          STRIPE_CURRENCIES: "PHP",
+        },
+        fetcher,
+      ),
+    ).rejects.toThrow();
+    await expect(
+      createPaystackCheckout(
+        input,
+        {
+          ...env,
+          PAYSTACK_SANDBOX_ENABLED: "true",
+          PAYSTACK_SECRET_KEY: "sk_test_synthetic",
+          PAYSTACK_RETURN_ORIGIN: base.RETURN_ORIGIN,
+          PAYSTACK_CURRENCIES: "PHP",
+        },
+        fetcher,
+      ),
+    ).rejects.toThrow();
+    await expect(
+      createFlutterwaveCheckout(
+        input,
+        {
+          ...env,
+          FLUTTERWAVE_SANDBOX_ENABLED: "true",
+          FLUTTERWAVE_SECRET_KEY: "FLWSECK_TEST-synthetic",
+          FLUTTERWAVE_RETURN_ORIGIN: base.RETURN_ORIGIN,
+          FLUTTERWAVE_CURRENCIES: "PHP",
+        },
+        fetcher,
+      ),
+    ).rejects.toThrow();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it("converts minor units without floating-point arithmetic", () => {
     expect(minorToDecimal(12_345, "PHP")).toBe("123.45");
     expect(minorToDecimal(123, "JPY")).toBe("123");

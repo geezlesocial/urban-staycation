@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   normalizeRefundStatus,
   requestJson,
+  sandboxExecutionAllowed,
   validateSandboxRefund,
 } from "./provider-common.server";
 import type { ProviderRefundInput, ProviderRefundResult } from "./payment-types";
@@ -14,6 +15,7 @@ export function checkoutSettings(env: Record<string, string | undefined> = proce
   const origin = env["PAYMONGO_RETURN_ORIGIN"];
   const organizationId = env["PAYMONGO_ORGANIZATION_ID"];
   if (
+    !sandboxExecutionAllowed(env) ||
     env["PAYMONGO_SANDBOX_ENABLED"] !== "true" ||
     env["PAYMONGO_ATOMIC_SETTLEMENT_RPC_READY"] !== "true" ||
     !key?.startsWith("sk_test_") ||

@@ -6,6 +6,8 @@ const hosted = {
   URBAN_ENV: "production",
   SUPABASE_URL: "https://isolated.example.invalid",
   VITE_SUPABASE_URL: "https://isolated.example.invalid",
+  SUPABASE_PROJECT_ID: "staging-project",
+  URBAN_EXPECTED_DATABASE_PROJECT_ID: "staging-project",
   URBAN_EXPECTED_DATABASE_HOST: "isolated.example.invalid",
   STAFF_POLICY_VERIFIED: "true",
   SUPABASE_SERVICE_ROLE_KEY: crypto.randomUUID(),
@@ -15,6 +17,24 @@ const hosted = {
 hosted.VITE_SUPABASE_PUBLISHABLE_KEY = hosted.SUPABASE_PUBLISHABLE_KEY;
 afterEach(() => vi.unstubAllEnvs());
 describe("Privileged deployment boundaries", () => {
+  it("rejects a legacy service-role JWT in the browser-visible publishable-key setting", () => {
+    const payload = btoa(JSON.stringify({ role: "service_role" }))
+      .replace(/=/g, "")
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_");
+    const key = `eyJhbGciOiJIUzI1NiJ9.${payload}.synthetic-signature`;
+    expect(
+      runtimePolicy(
+        {
+          ...hosted,
+          SUPABASE_PUBLISHABLE_KEY: key,
+          VITE_SUPABASE_PUBLISHABLE_KEY: key,
+        },
+        true,
+      ).allowed,
+    ).toBe(false);
+  });
+
   it("requires an explicitly verified environment and refuses sandbox or mixed projects", () => {
     expect(runtimePolicy(hosted, true)).toMatchObject({ allowed: true, requireMfa: true });
     expect(runtimePolicy({}, true).allowed).toBe(false);
@@ -26,9 +46,20 @@ describe("Privileged deployment boundaries", () => {
       { VITE_SUPABASE_URL: "https://other.invalid" },
       { URBAN_EXPECTED_DATABASE_HOST: "wrong.invalid" },
       { SUPABASE_SERVICE_ROLE_KEY: "" },
+      { URBAN_EXPECTED_DATABASE_PROJECT_ID: "other-project" },
+      { PAYMENT_LIVE_PROCESSING_ENABLED: "true" },
     ]) {
       expect(runtimePolicy({ ...hosted, ...change }, true).allowed).toBe(false);
     }
+    for (const provider of ["PAYMONGO", "PAYPAL", "XENDIT", "STRIPE", "PAYSTACK", "FLUTTERWAVE"]) {
+      expect(
+        runtimePolicy({ ...hosted, [`${provider}_SANDBOX_ENABLED`]: "true" }, true).allowed,
+      ).toBe(false);
+    }
+    expect(
+      runtimePolicy({ ...hosted, URBAN_ENV: "staging", PAYPAL_SANDBOX_ENABLED: "true" }, true)
+        .allowed,
+    ).toBe(true);
     expect(runtimePolicy({ ...hosted, URBAN_ENV: "test" }, false).allowed).toBe(false);
     expect(runtimePolicy({ ...hosted, URBAN_ENV: "staging" }, true).requireMfa).toBe(true);
   });

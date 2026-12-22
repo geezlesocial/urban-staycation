@@ -8,6 +8,11 @@ export type SandboxProviderConfig = {
   country: string | null;
 };
 
+/** Sandbox transports are unavailable in production and when live processing is requested. */
+export function sandboxExecutionAllowed(env: Record<string, string | undefined>): boolean {
+  return env["URBAN_ENV"] !== "production" && env["PAYMENT_LIVE_PROCESSING_ENABLED"] !== "true";
+}
+
 export const currencyExponent: Readonly<Record<string, number>> = {
   AED: 2,
   AUD: 2,
@@ -73,6 +78,7 @@ export function sandboxConfig(
     .filter(Boolean);
   const country = env[`${input.prefix}_COUNTRY`]?.trim().toUpperCase() ?? "";
   if (
+    !sandboxExecutionAllowed(env) ||
     env[`${input.prefix}_SANDBOX_ENABLED`] !== "true" ||
     !secret?.startsWith(input.secretPrefix) ||
     !origin ||
@@ -129,6 +135,7 @@ export function validateSandboxRefund(
   env: Record<string, string | undefined>,
 ) {
   return (
+    sandboxExecutionAllowed(env) &&
     env["PAYMENT_REFUNDS_SANDBOX_ENABLED"] === "true" &&
     env["PAYMENT_REFUND_MANAGED_WORKFLOW_READY"] === "true" &&
     /^[A-Za-z0-9._-]{12,100}$/.test(input.reference) &&

@@ -1,5 +1,15 @@
+import { isPrivilegedSupabaseKey } from "./supabase-key";
+
 type Settings = Record<string, string | undefined>;
 const loopback = (hostname: string) => ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
+const sandboxProviders = [
+  "PAYMONGO",
+  "PAYPAL",
+  "XENDIT",
+  "STRIPE",
+  "PAYSTACK",
+  "FLUTTERWAVE",
+] as const;
 
 export function runtimePolicy(env: Settings, published: boolean) {
   const mode = env["URBAN_ENV"] ?? (published ? "unconfigured" : "development");
@@ -29,13 +39,25 @@ export function runtimePolicy(env: Settings, published: boolean) {
     if (
       !env["VITE_SUPABASE_PUBLISHABLE_KEY"] ||
       env["VITE_SUPABASE_PUBLISHABLE_KEY"] !== env["SUPABASE_PUBLISHABLE_KEY"] ||
+      isPrivilegedSupabaseKey(env["VITE_SUPABASE_PUBLISHABLE_KEY"]) ||
       env["SUPABASE_SERVICE_ROLE_KEY"] === env["SUPABASE_PUBLISHABLE_KEY"]
     )
       errors.push("VITE_SUPABASE_PUBLISHABLE_KEY");
   }
   if (secure && env["STAFF_POLICY_VERIFIED"] !== "true") errors.push("STAFF_POLICY_VERIFIED");
-  if (mode === "production" && env["PAYMONGO_SANDBOX_ENABLED"] === "true")
-    errors.push("PAYMONGO_SANDBOX_ENABLED");
+  if (mode === "production") {
+    for (const provider of sandboxProviders) {
+      const key = `${provider}_SANDBOX_ENABLED`;
+      if (env[key] === "true") errors.push(key);
+    }
+  }
+  if (env["PAYMENT_LIVE_PROCESSING_ENABLED"] === "true")
+    errors.push("PAYMENT_LIVE_PROCESSING_ENABLED");
+  if (secure && env["PAYPAL_ENVIRONMENT"] && env["PAYPAL_ENVIRONMENT"] !== "sandbox")
+    errors.push("PAYPAL_ENVIRONMENT");
+  const expectedProjectId = env["URBAN_EXPECTED_DATABASE_PROJECT_ID"];
+  if (expectedProjectId && env["SUPABASE_PROJECT_ID"] !== expectedProjectId)
+    errors.push("URBAN_EXPECTED_DATABASE_PROJECT_ID");
   return {
     mode,
     errors,

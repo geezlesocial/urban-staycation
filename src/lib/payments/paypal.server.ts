@@ -5,6 +5,7 @@ import {
   normalizeRefundStatus,
   requestJson,
   returnUrls,
+  sandboxExecutionAllowed,
   validateSandboxRefund,
   validateHostedInput,
 } from "./provider-common.server";
@@ -25,6 +26,7 @@ const paypalConfig = (env: Record<string, string | undefined>) => {
     .map((currency) => currency.trim().toUpperCase())
     .filter(Boolean);
   if (
+    !sandboxExecutionAllowed(env) ||
     env["PAYPAL_SANDBOX_ENABLED"] !== "true" ||
     env["PAYPAL_ENVIRONMENT"] !== "sandbox" ||
     !clientId ||
