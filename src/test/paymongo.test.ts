@@ -106,10 +106,26 @@ describe("Sandbox checkout", () => {
       Object.assign(copy.data.attributes.data.attributes, change);
       expect(paidEvent.safeParse(copy).success).toBe(false);
     }
+    const retried = structuredClone(event);
+    retried.data.attributes.data.attributes.payments.unshift({
+      id: "pay_failed_attempt",
+      attributes: { status: "failed", amount: 12000, currency: "PHP", livemode: false },
+    });
+    expect(paidEvent.safeParse(retried).success).toBe(true);
+    retried.data.attributes.data.attributes.payments.push({
+      id: "pay_second_paid_attempt",
+      attributes: { status: "paid", amount: 12000, currency: "PHP", livemode: false },
+    });
+    expect(paidEvent.safeParse(retried).success).toBe(false);
   });
   it("reconciles against the server ledger without changing payments", async () => {
     for (const [key, value] of Object.entries(settings)) vi.stubEnv(key, value);
-    const request = vi.fn(async () => Response.json({ data: session }));
+    const retried = structuredClone(session);
+    retried.attributes.payments.unshift({
+      id: "pay_failed_attempt",
+      attributes: { status: "failed", amount: 12000, currency: "PHP", livemode: false },
+    });
+    const request = vi.fn(async () => Response.json({ data: retried }));
     vi.stubGlobal("fetch", request);
     const local = {
       id: session.id,
@@ -128,7 +144,23 @@ describe("Sandbox checkout", () => {
     for (const [key, value] of Object.entries(settings)) vi.stubEnv(key, value);
     const request = vi
       .fn()
-      .mockResolvedValueOnce(Response.json({ data: session }))
+      .mockResolvedValueOnce(
+        Response.json({
+          data: {
+            ...session,
+            attributes: {
+              ...session.attributes,
+              payments: [
+                {
+                  id: "pay_failed_attempt",
+                  attributes: { status: "failed", amount: 12000, currency: "PHP", livemode: false },
+                },
+                ...session.attributes.payments,
+              ],
+            },
+          },
+        }),
+      )
       .mockResolvedValueOnce(Response.json({ data: { ...session, id: "cs_other" } }))
       .mockResolvedValueOnce(
         Response.json({
@@ -139,7 +171,27 @@ describe("Sandbox checkout", () => {
         }),
       );
     vi.stubGlobal("fetch", request);
-    const payment = paidEvent.parse(event).data.attributes.data;
+    const payment = paidEvent.parse({
+      data: {
+        ...event.data,
+        attributes: {
+          ...event.data.attributes,
+          data: {
+            ...session,
+            attributes: {
+              ...session.attributes,
+              payments: [
+                {
+                  id: "pay_failed_attempt",
+                  attributes: { status: "failed", amount: 12000, currency: "PHP", livemode: false },
+                },
+                ...session.attributes.payments,
+              ],
+            },
+          },
+        },
+      },
+    }).data.attributes.data;
     expect(await verifyCheckout(payment)).toBe(true);
     expect(await verifyCheckout(payment)).toBe(false);
     await expect(

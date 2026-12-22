@@ -37,7 +37,10 @@ export const Route = createFileRoute("/api/public/webhooks/paymongo")({
         if (!parsed.success) return json({ error: "unsupported_event" }, 422);
         const event = parsed.data.data;
         const session = event.attributes.data;
-        const payment = session.attributes.payments[0];
+        const payment = session.attributes.payments.find(
+          (attempt) => attempt.attributes.status === "paid",
+        );
+        if (!payment) return json({ error: "paid_attempt_missing" }, 422);
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const { data: local, error: lookup } = await supabaseAdmin
           .from("payments")

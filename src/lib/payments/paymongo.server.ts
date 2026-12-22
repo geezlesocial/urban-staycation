@@ -37,17 +37,24 @@ const paidSession = z.object({
   attributes: z.object({
     livemode: z.literal(false),
     reference_number: z.string().regex(/^MUS-[A-Z0-9]{8}$/),
-    payments: z.tuple([
-      z.object({
-        id: z.string().min(1).max(150),
-        attributes: z.object({
-          status: z.literal("paid"),
-          livemode: z.literal(false),
-          amount: z.int().positive().max(2147483647),
-          currency: z.literal("PHP"),
+    payments: z
+      .array(
+        z.object({
+          id: z.string().min(1).max(150),
+          attributes: z.object({
+            status: z.string().min(1).max(40),
+            livemode: z.literal(false),
+            amount: z.int().positive().max(2147483647),
+            currency: z.literal("PHP"),
+          }),
         }),
-      }),
-    ]),
+      )
+      .min(1)
+      .max(50)
+      .refine(
+        (payments) =>
+          payments.filter((payment) => payment.attributes.status === "paid").length === 1,
+      ),
   }),
 });
 export const paidEvent = z.object({
@@ -73,6 +80,10 @@ async function fetchPaidCheckout(id: string) {
   return z.object({ data: paidSession }).parse(await response.json()).data;
 }
 
+function paidPayment(payments: z.infer<typeof paidSession>["attributes"]["payments"]) {
+  return payments.find((payment) => payment.attributes.status === "paid")!;
+}
+
 export async function comparePayment(payment: {
   id: string;
   reference: string;
@@ -81,7 +92,7 @@ export async function comparePayment(payment: {
   status: string;
 }) {
   const result = await fetchPaidCheckout(payment.id);
-  const paid = result.attributes.payments[0].attributes;
+  const paid = paidPayment(result.attributes.payments).attributes;
   if (
     result.id !== payment.id ||
     result.attributes.reference_number !== payment.reference ||
@@ -96,8 +107,8 @@ export async function comparePayment(payment: {
 
 export async function verifyCheckout(session: z.infer<typeof paidSession>) {
   const record = await fetchPaidCheckout(session.id);
-  const actual = record.attributes.payments[0];
-  const expected = session.attributes.payments[0];
+  const actual = paidPayment(record.attributes.payments);
+  const expected = paidPayment(session.attributes.payments);
   return (
     record.id === session.id &&
     record.attributes.reference_number === session.attributes.reference_number &&
