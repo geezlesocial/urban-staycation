@@ -1,40 +1,46 @@
 # Phase 6B acceptance record
 
-This record distinguishes code and disposable tests from managed staging and real provider verification. `PENDING` is not a pass.
+This record distinguishes application behavior and disposable CI from managed staging and production. **PENDING** is not a pass.
 
-| Capability                                         | Status                                         | Evidence / next check                                                                                                                                                                                                                                          |
-| -------------------------------------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Customer registration mode switching               | **IMPLEMENTED — VERIFICATION PENDING**         | Controlled validated URL mode, mouse/keyboard/touch, refresh, Back/Forward and redirect retention are covered by the new disposable Chromium suite. Direct reproduction of the historic failure remains unavailable; see [account access](ACCOUNT_ACCESS.md).  |
-| Registration validation and submission             | **IMPLEMENTED — VERIFICATION PENDING**         | Uses the existing Supabase sign-up API; validates required fields and confirmation, prevents duplicate submit, shows verification/resend feedback, and does not assign staff roles. Isolated signup and verification-gate assertions are in the browser suite. |
-| Google sign-in, hosted callback and password reset | **PARTIALLY IMPLEMENTED**                      | Existing application paths remain. OAuth credentials/callback configuration and hosted email-provider delivery have not been verified.                                                                                                                         |
-| Raw-body PayMongo signature check                  | **COMPLETED AND VERIFIED at Phase 6 baseline** | Existing signature tests and Actions evidence are documented in [Phase 6 acceptance](PHASE_6_ACCEPTANCE.md) (baseline record). Re-run current suite after this change.                                                                                         |
-| Hosted checkout environment gate                   | **COMPLETED AND VERIFIED (LOCAL UNIT)**        | Requires sandbox opt-in, test secret, webhook secret, organization ID, safe return origin, supported method configuration and atomic RPC readiness. No merchant is configured.                                                                                 |
-| Provider session comparison                        | **COMPLETED AND VERIFIED (LOCAL UNIT)**        | Test mode, organization ID, session ID, reference, paid payment identity, amount, currency and state are compared. Provider lookup uses a 4.5 second timeout. Merchant account test remains pending.                                                           |
-| Atomic payment/inventory database contract         | **IMPLEMENTED — VERIFICATION PENDING**         | Proposal 004 only; hosted Lovable database has not been changed. Disposable PostgreSQL cases added to the existing integration harness; execution pending availability of PostgreSQL binaries or CI.                                                           |
-| Hosted database application                        | **BLOCKED BY EXTERNAL CONFIGURATION**          | Managed schema owner must review and apply proposal 004, reconcile drift and verify the function in staging.                                                                                                                                                   |
-| Notification outbox creation                       | **IMPLEMENTED — VERIFICATION PENDING**         | Proposal creates settlement and manual-review outbox records transactionally. No delivery worker or customer notification UI is included yet.                                                                                                                  |
-| Genuine PayMongo sandbox acceptance                | **BLOCKED BY EXTERNAL CONFIGURATION**          | No merchant test credentials, account identity evidence or configured webhook endpoint were supplied or exercised.                                                                                                                                             |
-| Live payment and refunds                           | **NOT IMPLEMENTED**                            | Kept disabled. No live credentials or transactions.                                                                                                                                                                                                            |
-| Booking amendments and refunds                     | **NOT IMPLEMENTED**                            | Need versioned transactional managed contracts, policy snapshots, cumulative refund reservation and concurrency tests before enabling writes.                                                                                                                  |
-| Property CRUD and reservation-safe lifecycle       | **PARTIALLY IMPLEMENTED**                      | Existing property/unit features continue under Phase 5 status; full lifecycle and affected-reservation handling remain outstanding.                                                                                                                            |
-| Private storage                                    | **BLOCKED BY EXTERNAL CONFIGURATION**          | No verified buckets or hosted access policies. Uploads remain disabled.                                                                                                                                                                                        |
-| Messaging/support workspace                        | **PARTIALLY IMPLEMENTED**                      | Phase 6 synthetic messaging acceptance remains evidence for its prior tested path. Phase 6B search, queues, offline support, transfer and long-history requirements remain unverified.                                                                         |
-| Housekeeping and maintenance                       | **NOT IMPLEMENTED**                            | No Phase 6B persistent operational workflow acceptance yet.                                                                                                                                                                                                    |
-| Hosted staging                                     | **NOT VERIFIED**                               | No business-controlled staging project or authorized synthetic identities were provided.                                                                                                                                                                       |
-| Production readiness                               | **NOT READY**                                  | Managed authorization, data operations, provider and operational acceptance gates remain open.                                                                                                                                                                 |
+Verified branch head: `93439d5ee37c80c77dd3a9640ed77c8e2dc8ec59`
 
-## Current disposable database scenarios added
+Latest workflow: [GitHub Actions run #58](https://github.com/geezlesocial/urban-staycation/actions/runs/51009417632) — success.
 
-The integration harness now includes assertions for valid payment, duplicate event delivery, different events for a settled payment, amount/currency/reference/provider mismatches, failed-to-paid retry, refunded-state rejection, an expired hold, released inventory rebooked by another synthetic customer, concurrent duplicate delivery, concurrent distinct events, expiry while waiting for the booking lock, payment versus hold cleanup, and rollback when outbox insertion fails.
+| Capability | Status | Evidence / next check |
+| --- | --- | --- |
+| Customer registration mode switching | **COMPLETED AND VERIFIED (isolated CI)** | Chromium at 390px and 1440px passed mouse, touch, keyboard, direct URL, refresh, Back/Forward and redirect-retention checks against baseline and hardened disposable Supabase. |
+| Registration validation and account creation | **COMPLETED AND VERIFIED (isolated CI)** | Invalid email and password mismatch were rejected without account creation. Synthetic signup used Supabase Auth; Mailpit captured resend and confirmation, the confirmed user signed in and out, and no staff role was assigned. |
+| Authentication failure mechanism | **COMPLETED AND VERIFIED (isolated CI)** | A fresh full navigation exposed an SSR tab before React attached its handler; clicking in that interval did not change URL state. The auth panel is inert and busy until hydration. Historical hosted runtime is not available to prove it had the same timing. |
+| Google sign-in, hosted callbacks and password reset | **PARTIALLY IMPLEMENTED** | Application flows exist. Provider credentials, hosted callback allow-list and hosted email delivery remain unverified. |
+| Raw-body PayMongo signature validation | **COMPLETED AND VERIFIED (local unit)** | Existing signature unit tests pass. No live provider event was submitted. |
+| PayMongo sandbox configuration and session comparison | **IMPLEMENTED — VERIFICATION PENDING** | Application requires sandbox/test configuration and compares provider organization, session, reference, payment ID, amount, currency and state. No genuine merchant account has been configured. |
+| Atomic payment and inventory contract | **COMPLETED AND VERIFIED (disposable PostgreSQL)** | Run #58 applied proposal 004 to disposable CI PostgreSQL and passed valid settlement, mismatch, duplicate, expiry, inventory, concurrency and rollback cases. Lovable was not modified. |
+| Hosted database application | **BLOCKED BY EXTERNAL CONFIGURATION** | Managed owner must reconcile and apply proposal 004 through Lovable, then verify it in authorized staging before setting its readiness flag. |
+| Payment notification outbox | **IMPLEMENTED — VERIFICATION PENDING** | Proposal 004 transactionally records outbox intents. Delivery worker, retry policy and customer/staff notification surfaces are not implemented. |
+| Genuine PayMongo sandbox acceptance | **BLOCKED BY EXTERNAL CONFIGURATION** | Requires test merchant credentials, verified account capabilities and an authorized public webhook endpoint. No transaction has been sent. |
+| Live payments and refunds | **NOT IMPLEMENTED** | Live payment functionality remains disabled. |
+| Transactional booking amendments and refund ledger | **NOT IMPLEMENTED** | Require managed atomic contracts, immutable snapshots, payment-obligation checks and concurrency tests before enabling writes. |
+| Property CRUD and reservation-safe lifecycle | **PARTIALLY IMPLEMENTED** | Existing property and unit operations remain available; reservation-aware archive and broader lifecycle acceptance remain outstanding. |
+| Private storage | **BLOCKED BY EXTERNAL CONFIGURATION** | Hosted buckets and access policies are unverified. Upload-dependent flows remain disabled. |
+| Messaging and support workspace | **PARTIALLY IMPLEMENTED** | Existing Phase 6 synthetic inbox checks remain valid for their tested paths. Phase 6B history search, transfer, offline recovery and support queues remain unverified. |
+| Housekeeping and maintenance | **NOT IMPLEMENTED** | No persistent Phase 6B operational workflow exists. |
+| Business-controlled staging | **NOT VERIFIED** | No owner-controlled staging project or authorized synthetic identities were provided. |
+| Production readiness | **NOT READY** | Managed authorization, booking/refund operations, recovery, provider and operational gates remain open. |
 
-## Local verification for this revision
+## Local verification
 
-- `bun run test`: 62 passing tests across 15 files.
 - `bun run lint`: passed with no warnings.
-- `bun x --no-install tsc --noEmit`: passed.
+- `bunx tsc --noEmit`: passed.
+- `bun run test`: 62 passing across 15 files.
 - `bun run build`: passed.
-- `node --check` for both integration scripts and `git diff --check`: passed.
-- PostgreSQL binaries are not installed locally, so disposable integration cases are pending GitHub Actions.
-- The isolated Chromium suite uses local Supabase and Mailpit, follows the synthetic email confirmation link, then verifies password sign-in. Its run for this revision is pending; no hosted acceptance is claimed.
+- `node --check scripts/database-check.mjs` and `scripts/browser-acceptance.mjs`: passed.
+- `git diff --check`: passed.
+- Local PostgreSQL binaries are unavailable. Run #58 passed disposable PostgreSQL integration in GitHub Actions.
 
-Provider timeout is covered as a unit error path; it is not hosted webhook acceptance. Update this record with the pushed SHA and actual GitHub Actions result after CI completes.
+## Isolated browser evidence
+
+Run #58 used local Supabase, Mailpit and synthetic identities only. Both baseline and hardened database configurations passed registration, email confirmation, sign-in, logout, role isolation, staff MFA and administrative route checks at 390px and 1440px. The workflow is not hosted Lovable or business staging acceptance.
+
+## Remaining release gates
+
+Hosted email/OAuth callbacks, managed database proposal review, private storage policies, a genuine PayMongo merchant test, business-controlled backup/restore, booking amendments, refunds, operational task workflows and notification delivery remain open. See [Phase 6B blockers](PHASE_6B_BLOCKERS.md) and [production blockers](PRODUCTION_BLOCKERS.md).

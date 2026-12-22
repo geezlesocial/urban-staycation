@@ -1,8 +1,10 @@
 # Phase 6B implementation checkpoint
 
-- **State:** In progress; payment atomicity is the active priority.
+- **State:** In progress; payment atomicity is verified in disposable CI PostgreSQL. Transactional reservation amendments are the next implementation priority.
 - **Starting commit:** `98adcdb9981cb2c4acd239411a7e23eb845339d5`
+- **Verified head:** `93439d5ee37c80c77dd3a9640ed77c8e2dc8ec59`
 - **Branch / pull request:** `feature/platform-foundation-admin` / [draft #1](https://github.com/geezlesocial/urban-staycation/pull/1)
+- **Latest Actions:** [run #58](https://github.com/geezlesocial/urban-staycation/actions/runs/51009417632) passed secret scanning, dependency audit, TypeScript, ESLint, 62 unit/routing/authorization tests, disposable PostgreSQL, production build, and baseline plus hardened authenticated Chromium acceptance.
 - **Database:** No hosted database changes. The proposal below is subject to Lovable's managed-database workflow.
 
 ## Payment and inventory settlement
@@ -18,7 +20,7 @@ The application now has a guarded settlement path:
 - [004_atomic_payment_settlement.sql](managed-proposals/004_atomic_payment_settlement.sql) proposes a locked booking → payment → inventory flow, a database-clock decision after lock waits, exact allocation validation, one payment/booking transition, event deduplication and a durable notification outbox. It is proposal-only.
 - `scripts/database-check.mjs` now contains isolated cases for normal settlement, retries, mismatches, expired and released inventory, concurrency, cleanup races and transactional rollback.
 
-These changes do not establish hosted database acceptance or a genuine PayMongo merchant test. See [Phase 6B acceptance](PHASE_6B_ACCEPTANCE.md) and [blockers](PHASE_6B_BLOCKERS.md).
+Run #58 applied proposal 004 only to disposable CI PostgreSQL and passed settlement and concurrency cases. This does not establish hosted database acceptance or a genuine PayMongo merchant test. See [Phase 6B acceptance](PHASE_6B_ACCEPTANCE.md) and [blockers](PHASE_6B_BLOCKERS.md).
 
 ## Remaining Phase 6B work
 
@@ -30,6 +32,15 @@ Do not edit `drizzle/`, `supabase/migrations/`, or generated Supabase types. Rec
 
 ## Customer authentication correction
 
-The registration mode is controlled by the validated mode search parameter. /auth remains compatible and defaults to sign-in; direct sign-in and registration URLs are /auth?mode=signin and /auth?mode=signup. Mode changes use client-side router navigation while preserving a validated return path. Browser history changes follow the URL, and password fields are cleared whenever the selected mode changes.
+The registration mode is controlled by the validated mode search parameter. `/auth` remains compatible and defaults to sign-in; direct sign-in and registration URLs are `/auth?mode=signin` and `/auth?mode=signup`. Mode changes use client-side router navigation while preserving a validated return path. Browser history changes follow the URL, and password fields are cleared whenever the selected mode changes.
 
-The registration form validates name, email, password length and confirmation before using the existing Supabase sign-up API. It prevents duplicate submissions, shows accessible error and status feedback, supports email confirmation resend, and never writes a staff role. The isolated browser suite retrieves the synthetic confirmation link from Mailpit and uses it before testing sign-in. Browser verification for this revision is pending CI.
+The registration form validates name, email, password length and confirmation before using the existing Supabase sign-up API. It prevents duplicate submissions, shows accessible error and status feedback, supports email confirmation resend, and never writes a staff role. The isolated browser suite retrieves the synthetic confirmation link from Mailpit, verifies the account, signs in, signs out and checks that ordinary registration creates no staff role.
+
+Chromium reproduced a hydration timing failure: immediately after a full `/auth` navigation the server-rendered tab could receive input before its React handler was attached, so the URL did not change. The authentication panel is now inert and marked busy until hydration completes. Run #58 passed mouse, touch, keyboard, direct URL, refresh, Back/Forward, registration, confirmation and sign-in acceptance at 390px and 1440px against both baseline and hardened disposable databases. This confirms the failure mechanism in isolated CI; it does not prove the state of a prior hosted/Lovable runtime.
+
+## Latest local and CI verification
+
+- Local on Windows/E: `bun run lint`, `bunx tsc --noEmit`, `bun run test` (62/62 across 15 files), `bun run build`, `node --check scripts/browser-acceptance.mjs`, and `git diff --check` passed.
+- CI run #58 on the verified head passed disposable PostgreSQL settlement tests and baseline/hardened authenticated Chromium acceptance. Browser identities and email were synthetic; Mailpit captured the confirmation flow.
+- Local PostgreSQL integration binaries are unavailable. The integration result is GitHub-hosted disposable PostgreSQL, not the Lovable database.
+- No hosted Supabase, business-controlled staging, genuine PayMongo merchant test, real payment, or production deployment was used.

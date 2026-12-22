@@ -6,7 +6,7 @@ This is a beginner-friendly rehearsal plan, not an instruction to move the curre
 
 The business should use an organization account it controls, with at least two named owners and MFA on their accounts. Record the recovery email and billing owner. Do not use a contractor's personal organization as the only owner. If a project is created later, begin with a separate **staging** project and synthetic records.
 
-Supabase's current Free plan is USD 0, includes 500 MB database and 1 GB Storage, and can pause projects after a week of inactivity. It does not include automatic backups. Current Pro starts at USD 25/month and lists seven-day daily database backups; usage and add-ons can cost extra. Recheck [current pricing](https://supabase.com/pricing) before creating or upgrading anything. A free project is useful for a short rehearsal but is not a verified recovery plan.
+Supabase's current Free plan is USD 0, allows two active projects, includes 500 MB database and 1 GB Storage, and can pause projects after a week of inactivity. It does not include automatic backups. Current Pro starts at USD 25/month and lists seven-day daily database backups; compute, usage and add-ons can cost extra. Recheck [current pricing](https://supabase.com/pricing) before creating or upgrading anything. A free project is useful for a short rehearsal but is not a verified recovery plan.
 
 ## 2. Values and where they belong
 
@@ -20,7 +20,9 @@ Do not replace the existing Lovable connection or credentials. A new project mus
 
 ## 3. Authentication
 
-Set the staging Site URL to the staging app origin. Add exact staging callback paths to Auth's allowed redirect URLs. Keep local development URLs separate and avoid broad production wildcards. Verify email confirmation, password reset, OAuth providers, MFA, session lifetime and SMTP behavior with synthetic users. Retaining the same email address does not prove that an existing customer's identity or password can be moved; preserve stable Auth UUIDs and test provider-supported identity transfer before any data migration.
+Set the staging Site URL to the staging app origin. Add exact staging callback paths to Auth's allowed redirect URLs. Keep local development URLs separate and avoid broad production wildcards. Verify email confirmation, password reset, OAuth providers, MFA, session lifetime and SMTP behavior with synthetic users. Supabase's built-in hosted email service currently sends only to team-authorized addresses and is limited to two emails per hour when confirmation is on; plan custom SMTP or an approved mail hook before inviting real customers. The self-hosted/local stack sends mail to Mailpit. See [redirect URL configuration](https://supabase.com/docs/guides/auth/redirect-urls), [custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp), and [auth flow testing](https://supabase.com/docs/guides/auth/testing-auth-flows).
+
+Moving Auth is a separate identity migration. Supabase documents that project-to-project migration can include Auth users and password hashes through a full backup or SQL export/import. Existing access tokens remain valid only if the original signing key can be reused; a new project's key otherwise requires users to sign in again. Do not copy signing secrets or assume provider identities, MFA factors, sessions, or callback settings transfer automatically. Preserve Auth UUIDs, verify identity rows and sign-in providers, plan reauthentication, and rehearse on synthetic identities first. See [migrating Auth users between projects](https://supabase.com/kb/troubleshooting/migrating-auth-users-between-projects) and [project restore](https://supabase.com/docs/guides/platform/clone-project).
 
 ## 4. Database and schema
 
@@ -30,13 +32,13 @@ The checked-in database contract belongs to Lovable. Do not hand-apply the repos
 
 The current repository has no verified hosted bucket setup. Provision buckets only after policies are reviewed. Keep private customer and operational files in private buckets with operation-specific policies on `storage.objects`; public property photographs may use a separately approved public bucket. Test cross-customer denial, staff property scope, deletion, expiry and revoked access. Signed URLs are bearer links that remain usable until they expire, so use short durations and do not log them.
 
-For private Broadcast or Presence, define policies on `realtime.messages` and subscribe with private channels. Table RLS on Postgres Changes does not automatically grant private-topic access. Test access revocation and account for authorization caching during an active connection.
+For private Broadcast or Presence, disable public channel access, define operation-specific policies on `realtime.messages`, and subscribe with private channels. Table RLS on Postgres Changes does not automatically grant private-topic access. Realtime caches authorization for an active connection; removing a role may not stop delivery until the token refreshes or expires. Test revocation with the deployed token lifetime. See [Realtime authorization](https://supabase.com/docs/guides/realtime/authorization) and [Realtime settings](https://supabase.com/docs/guides/realtime/settings).
 
 ## 6. Backups and recovery
 
 Before importing any approved data, export the source through its owner-approved path, encrypt it in controlled storage, record counts and hashes, and restore a copy into isolated staging. Database backup does not contain Storage object bytes. Inventory and verify objects separately. Measure restore time, record the recovery owner, and confirm Auth configuration, redirect URLs, Realtime, buckets, secrets and integrations separately. Do not cut over until database, Auth and object totals reconcile and a rollback rehearsal succeeds.
 
-Supabase recommends manual CLI exports and off-site backups for Free projects. Managed daily backup availability and retention depend on plan; restoring to the same project can cause downtime and replace later state. See [backup guidance](https://supabase.com/docs/guides/platform/backups).
+Supabase recommends manual CLI exports and off-site backups for Free projects. Database backups omit Storage object bytes; inventory, copy and verify those separately. Managed daily backup availability and retention depend on plan; restoring to the same project can cause downtime and replace later state. Restore-to-new-project is a paid-plan feature for eligible projects and still requires separate checks for Storage objects and project settings. See [backup guidance](https://supabase.com/docs/guides/platform/backups) and [restore to a new project](https://supabase.com/docs/guides/platform/clone-project).
 
 ## 7. Database connectivity
 

@@ -36,10 +36,10 @@ Keep PR #1 in draft. Keep hosted privileged changes, uploads, live payment proce
 
 # Customer authentication verification
 
-The mode-controlled registration and synthetic signup path are implemented in
-the worktree, but the browser acceptance run for this revision is pending.
-Hosted email delivery, configured callback URLs, Google OAuth, and the
-managed-project MFA behavior require the project owner or authorized staging
-operator. The historical tab-click failure has not been independently
-reproduced from the pre-change implementation, so its exact original runtime
-cause remains unconfirmed.
+The mode-controlled registration and synthetic signup path passed isolated
+Chromium acceptance in Actions run #58 at 390px and 1440px against baseline and
+hardened local Supabase. The test reproduced a tab click arriving before React
+hydration after a full navigation; the auth panel is now inert until handlers
+are attached. This reproduces the failure mechanism in CI, not the prior hosted
+runtime. Hosted SMTP delivery, configured callback URLs, Google OAuth and
+managed-project MFA behavior still require an authorized staging operator.
