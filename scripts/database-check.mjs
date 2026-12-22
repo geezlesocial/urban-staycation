@@ -469,21 +469,21 @@ try {
       "utf8",
     ),
   );
+  const [{ arrivalDate }] =
+    await db`select (clock_timestamp() at time zone 'UTC')::date as "arrivalDate"`;
   const [arrivalUnit] = await db`insert into units(property_id,name,base_price_minor)
     values(${property},'Arrival test',10000) returning id`;
   const [arrivalStay] = await db`insert into bookings(reference,property_id,user_id,
     guest_name,guest_email,guest_token_hash,status,arrival,departure,currency,
     total_minor,deposit_minor,quote)
     values('MUS-ARRIVAL1',${property},${guest},'Test Guest','guest@example.invalid',
-      'isolated','confirmed',(clock_timestamp() at time zone 'UTC')::date,
-      (clock_timestamp() at time zone 'UTC')::date+2,'PHP',20000,10000,'{}')
+      'isolated','confirmed',${arrivalDate},${arrivalDate}::date+2,'PHP',20000,10000,'{}')
     returning id`;
   await db`insert into booking_units(booking_id,unit_id,unit_name)
     values(${arrivalStay.id},${arrivalUnit.id},'Arrival test')`;
   await db`insert into unit_allocations(unit_id,booking_id,stay,kind)
     values(${arrivalUnit.id},${arrivalStay.id},
-      daterange((clock_timestamp() at time zone 'UTC')::date,
-        (clock_timestamp() at time zone 'UTC')::date+2,'[)'),'booking')`;
+      daterange(${arrivalDate},${arrivalDate}::date+2,'[)'),'booking')`;
   await assert.rejects(
     asUser(guest, (sql) => sql`select public.request_guest_arrival(${arrivalStay.id})`),
     /FORBIDDEN/,
@@ -512,6 +512,14 @@ try {
     )[0].count,
     "1",
   );
+  await db`update bookings set arrival=${arrivalDate}::date+5,
+    departure=${arrivalDate}::date+7 where id=${arrivalStay.id}`;
+  await assert.rejects(
+    asUser(guest, (sql) => sql`select public.request_guest_arrival(${arrivalStay.id})`),
+    /OUTSIDE_STAY/,
+  );
+  await db`update bookings set arrival=${arrivalDate},
+    departure=${arrivalDate}::date+2 where id=${arrivalStay.id}`;
   await db`update unit_allocations set status='released' where booking_id=${arrivalStay.id}`;
   await assert.rejects(
     asUser(guest, (sql) => sql`select public.request_guest_arrival(${arrivalStay.id})`),

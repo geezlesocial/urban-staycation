@@ -2,7 +2,7 @@
 
 **Release gate — PARTIALLY IMPLEMENTED.** Application guards reduce exposure through the desk. Direct API and Realtime authorization remain independent requirements. Do not provision a live owner, enable uploads, allow live payments or publish private typing yet.
 
-**Phase 5 update.** The [managed handoff](PHASE_5_MANAGED_HANDOFF.md) now includes reviewable [access](managed-proposals/001_access_contract.sql) and [owner](managed-proposals/002_owner_controls.sql) proposals. Disposable PostgreSQL tests exercise the access denials, verified staff AAL2 requirement, owner identity checks, first-owner grant, last-owner protection and role audit. These changes have **not** been applied to the Lovable-hosted database. Hosted direct REST, private Realtime, storage, session revocation and managed staging acceptance remain release blockers.
+**Phase 5 update.** The [managed handoff](PHASE_5_MANAGED_HANDOFF.md) now includes reviewable [access](managed-proposals/001_access_contract.sql), [owner](managed-proposals/002_owner_controls.sql) and [guest arrival](managed-proposals/003_guest_arrival.sql) proposals. Disposable PostgreSQL tests exercise the access denials, verified staff AAL2 requirement, owner identity checks, first-owner grant, last-owner protection, role audit and one-event arrival request. These changes have **not** been applied to the Lovable-hosted database. Hosted direct REST, private Realtime, storage, session revocation and managed staging acceptance remain release blockers.
 
 ## Application checks available now
 

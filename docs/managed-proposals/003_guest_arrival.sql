@@ -36,10 +36,11 @@ begin
   if v_today < v_booking.arrival or v_today >= v_booking.departure then
     raise exception 'OUTSIDE_STAY';
   end if;
-  if not exists (select 1 from public.unit_allocations a
+  perform 1 from public.unit_allocations a
     join public.booking_units bu on bu.booking_id = a.booking_id and bu.unit_id = a.unit_id
     where a.booking_id = p_booking and a.status = 'active' and a.kind = 'booking'
-      and a.stay @> v_today) then
+      and a.stay @> v_today for share of a;
+  if not found then
     raise exception 'NO_ACTIVE_INVENTORY';
   end if;
   select id into v_event from public.booking_events
