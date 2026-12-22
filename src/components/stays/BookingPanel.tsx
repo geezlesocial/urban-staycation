@@ -16,9 +16,18 @@ import { DateRangeField, GuestsField } from "./fields";
 export type Stay = NonNullable<Awaited<ReturnType<typeof loadStay>>>;
 
 export function QuoteLines({ quote }: { quote: Quote }) {
+  const lines = quote.lines.flatMap((line) =>
+    line.key === "tax" && quote.taxSnapshot?.lines.length
+      ? quote.taxSnapshot.lines.map((tax) => ({
+          key: `tax:${tax.ruleId}`,
+          label: tax.classification === "unverified" ? "Taxes" : tax.name,
+          amountMinor: tax.taxMinor,
+        }))
+      : [line],
+  );
   return (
     <dl className="space-y-2 text-sm">
-      {quote.lines.map((l) => (
+      {lines.map((l) => (
         <div key={l.key} className="flex justify-between gap-4">
           <dt className="text-muted-foreground">{l.label}</dt>
           <dd className={l.amountMinor < 0 ? "font-semibold text-primary" : "font-semibold"}>

@@ -61,6 +61,21 @@ describe("quote engine", () => {
     // 2 x 5000.00 = 10000.00; service 10% = 1000.00; tax 12% of (10000 + 1000 cleaning + 1000 service) = 1440.00
     expect(q.accommodationMinor).toBe(1_000_000);
     expect(q.totalMinor).toBe(1_000_000 + 100_000 + 100_000 + 144_000);
+    expect(q.taxSnapshot).toMatchObject({
+      schemaVersion: 1,
+      currency: "PHP",
+      totalMinor: 144_000,
+      lines: [
+        {
+          ruleId: "legacy-property-tax",
+          ruleVersion: 1,
+          rateBps: 1_200,
+          taxMinor: 144_000,
+          classification: "unverified",
+          jurisdiction: "unverified",
+        },
+      ],
+    });
     expect(q.depositMinor).toBe(Math.round(q.totalMinor * 0.3));
     expect(q.balanceMinor).toBe(q.totalMinor - q.depositMinor);
   });

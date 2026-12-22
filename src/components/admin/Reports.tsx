@@ -19,6 +19,8 @@ function Metrics({ row }: { row: Performance }) {
     Outstanding: money(row.due),
     "Pending payments": money(row.pending),
     "Pending refunds": money(row.pendingRefund),
+    "Tax in confirmed quote snapshots": money(row.taxQuoted),
+    "Confirmed bookings missing tax snapshot": row.taxSnapshotMissing,
     "Committed stays": row.booked,
     "Cancellation rate": rate(row.cancellationRate),
     "Average booking": money(row.averageBooking),
@@ -150,6 +152,11 @@ export function Reports() {
         Amounts follow arrival date, not payment date. Occupancy uses overlapping nights and current
         active inventory. Demo inventory and sandbox payments are excluded. A dash means
         insufficient data.
+      </p>
+      <p className="text-sm text-muted-foreground">
+        Tax in confirmed quote snapshots is a booking-price component, not tax collected, tax
+        liability or a filing total. Older bookings without a detailed snapshot are counted
+        separately.
       </p>
       {result.isPending ? (
         <p role="status">Calculating report…</p>

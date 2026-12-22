@@ -33,10 +33,22 @@ type Supply = { id: string; property_id: string; availableFrom: string; blocks: 
 const divide = (amount: number, count: number) => (count ? Math.round(amount / count) : null);
 const quota = (amount: number, count: number) =>
   count ? Math.round((1000 * amount) / count) / 10 : null;
+const taxSnapshot = z
+  .object({
+    schemaVersion: z.literal(1),
+    currency: z.string().regex(/^[A-Z]{3}$/),
+    totalMinor: z.int().nonnegative().max(2_147_483_647),
+    lines: z.array(z.object({ taxMinor: z.int().nonnegative().max(2_147_483_647) })),
+  })
+  .refine(
+    (snapshot) =>
+      snapshot.lines.reduce((sum, line) => sum + line.taxMinor, 0) === snapshot.totalMinor,
+  );
 const earnings = z.object({
   quote: z.object({
     accommodationMinor: z.int().nonnegative(),
     discountMinor: z.int().nonnegative(),
+    taxSnapshot: taxSnapshot.optional(),
   }),
 });
 
@@ -77,6 +89,8 @@ export function summarize(
       pending = 0,
       pendingRefund = 0,
       due = 0,
+      taxQuoted = 0,
+      taxSnapshotMissing = 0,
       exceptions = 0;
     let reliable = true;
     for (const unit of units) {
@@ -120,6 +134,15 @@ export function summarize(
         gross += sale.total_minor;
         booked++;
         nights += length;
+        const storedQuote = earnings.safeParse(sale.quote);
+        const quoteTax = storedQuote.success ? storedQuote.data.quote.taxSnapshot : undefined;
+        if (!quoteTax || quoteTax.currency !== sale.currency) taxSnapshotMissing++;
+        else {
+          const nextTaxQuoted = taxQuoted + quoteTax.totalMinor;
+          if (!Number.isSafeInteger(nextTaxQuoted))
+            throw new Error("Tax quote summary exceeds safe integer precision.");
+          taxQuoted = nextTaxQuoted;
+        }
         const month = sale.arrival.slice(0, 7);
         trends.set(month, (trends.get(month) ?? 0) + 1);
         if (sale.user_id) customers.set(sale.user_id, (customers.get(sale.user_id) ?? 0) + 1);
@@ -157,6 +180,8 @@ export function summarize(
       pendingRefund,
       due: exceptions ? null : due,
       exceptions,
+      taxQuoted,
+      taxSnapshotMissing,
       cancellationRate: quota(cancelled, cancelled + booked),
       averageBooking: divide(gross, booked),
       averageStay: booked ? Math.round((nights * 10) / booked) / 10 : null,

@@ -198,7 +198,7 @@ function Prices({ property, save }: { property: Property; save: Save }) {
     monthly_discount_bps: "Monthly discount %",
     weekend_bps: "Weekend uplift %",
     service_fee_bps: "Service fee %",
-    tax_bps: "Tax %",
+    tax_bps: "Legacy tax rate %",
     deposit_bps: "Due on booking %",
     cleaning_fee_minor: `Cleaning (${property.currency})`,
     extra_guest_fee_minor: `Extra guest (${property.currency})`,
@@ -239,6 +239,11 @@ function Prices({ property, save }: { property: Property; save: Save }) {
         label="Guests included per unit"
         value={property.base_occupancy}
       />
+      <p className="text-xs text-muted-foreground">
+        This legacy rate applies to future quotes as one exclusive percentage. It does not establish
+        your tax status or issue a fiscal document. Confirm the rate and taxable charges with your
+        accountant; saved booking prices stay unchanged.
+      </p>
     </Form>
   );
 }

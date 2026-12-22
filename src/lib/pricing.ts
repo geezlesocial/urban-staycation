@@ -1,4 +1,5 @@
 // Pure quote engine. All money is integer minor units. Nights are property-local dates in [arrival, departure).
+import { calculateTax, type TaxSnapshot } from "@/lib/tax-engine";
 export type PricingProperty = {
   currency: string;
   baseOccupancy: number;
@@ -63,6 +64,8 @@ export type Quote = {
   depositMinor: number;
   balanceMinor: number;
   promoCode: string | null;
+  /** Optional on the type because persisted quotes created before schema v1 remain readable. */
+  taxSnapshot?: TaxSnapshot;
 };
 export type QuoteErrorCode =
   | "INVALID_SELECTION"
@@ -216,7 +219,48 @@ export function computeQuote(input: QuoteInput): Quote {
   const net = accommodation + extra - discount + addonTotal;
   const service = bps(net, p.serviceFeeBps);
   if (service > 0) lines.push({ key: "service", label: "Service fee", amountMinor: service });
-  const tax = bps(net + cleaning + service, p.taxBps);
+  if (
+    !Number.isSafeInteger(net + cleaning + service) ||
+    net + cleaning + service < 0 ||
+    net + cleaning + service > 2147483647
+  )
+    throw new QuoteError("PRICE_INVALID", "Please contact the host for this quote.");
+  const taxSnapshot = calculateTax({
+    currency: p.currency,
+    evaluatedOn: input.today,
+    components: [
+      {
+        key: "booking_subtotal",
+        amountMinor: net + cleaning + service,
+        unitCount: units.length,
+        nightCount: nights,
+        guestCount: guests,
+        adultCount: input.adults,
+      },
+    ],
+    rules:
+      p.taxBps > 0
+        ? [
+            {
+              id: "legacy-property-tax",
+              version: 1,
+              name: "Legacy property rate",
+              jurisdiction: "unverified",
+              kind: "percentage",
+              basis: "percentage",
+              rateBps: p.taxBps,
+              treatment: "exclusive",
+              compound: false,
+              priority: 100,
+              effectiveFrom: "0001-01-01",
+              effectiveUntil: null,
+              componentKeys: ["booking_subtotal"],
+              classification: "unverified",
+            },
+          ]
+        : [],
+  });
+  const tax = taxSnapshot.totalMinor;
   if (tax > 0) lines.push({ key: "tax", label: "Taxes", amountMinor: tax });
   const total = net + cleaning + service + tax;
   const deposit = Math.min(total, bps(total, p.depositBps));
@@ -238,5 +282,6 @@ export function computeQuote(input: QuoteInput): Quote {
     depositMinor: deposit,
     balanceMinor: total - deposit,
     promoCode: promo?.code ?? null,
+    taxSnapshot,
   };
 }

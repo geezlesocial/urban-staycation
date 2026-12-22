@@ -55,9 +55,35 @@ describe("Business reporting", () => {
       occupancy: 50,
       adr: 10000,
       revpar: 5000,
+      taxQuoted: 0,
+      taxSnapshotMissing: 1,
     });
     expect(groups[1]?.total.gross).toBe(0);
     expect(exportSummary(groups, filter)).toContain("'=stay");
+  });
+  it("aggregates validated quoted tax independently from collected cash", () => {
+    const quoted = {
+      ...sale,
+      quote: {
+        quote: {
+          accommodationMinor: 22000,
+          discountMinor: 2000,
+          taxSnapshot: {
+            schemaVersion: 1,
+            currency: "PHP",
+            totalMinor: 1440,
+            lines: [{ taxMinor: 1440 }],
+          },
+        },
+      },
+    };
+    const result = summarize(filter, [place], [quoted], [], [unit]);
+    expect(result[0]?.total).toMatchObject({
+      gross: 30000,
+      collected: 0,
+      taxQuoted: 1440,
+      taxSnapshotMissing: 0,
+    });
   });
   it("handles crossover stays without counting them as arrivals", () => {
     const result = summarize(
