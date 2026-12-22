@@ -1,5 +1,7 @@
 # Staging acceptance checklist
 
+The manual delivery workflow in `.github/workflows/staging-deploy.yml` is preparation only until an owner-controlled Supabase project and protected GitHub/Cloudflare staging environments exist. A successful workflow smoke test is not hosted business acceptance; record the database, Auth, RLS, Storage, Realtime, payment, backup, restore and rollback cases below separately.
+
 **State:** Not run. No business-controlled staging project or approved synthetic test identities are connected.
 
 Record the staging project identifier (not secret values), app commit, schema proposal IDs, operator, timestamp and cleanup evidence in the restricted release record. Never place customer records, access tokens, password hashes or signed URLs here.

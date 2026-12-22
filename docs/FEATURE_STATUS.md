@@ -2,6 +2,8 @@
 
 This is a capability matrix, not a release certificate. Phase 6C starts from `03d76d63c3a7c06ba1fa333bb4ca8fec8d2b9b6f` on draft PR #1. Hosted acceptance is still outstanding. The concrete local and CI checks and exceptions are in [release readiness](RELEASE_READINESS.md).
 
+Phase 7A adds a production-policy regression fix and a disabled-by-default manual Cloudflare staging delivery workflow. No owner-controlled Supabase or hosting environment has been provisioned, and no hosted workflow has run. See the [Phase 7A status](PHASE_7A_STATUS.md) and [business owner setup](BUSINESS_OWNER_SETUP.md). This does not change the status of database-dependent business modules below.
+
 Phase 5 adds proposed managed authorization and owner controls plus an application path for managed conversation RPCs. These proposals do not turn read-only staff, refund, housekeeping, maintenance or notification routes into completed write workflows. See the [managed handoff](PHASE_5_MANAGED_HANDOFF.md) before classifying any of those operations as ready.
 
 ## How to read the matrix

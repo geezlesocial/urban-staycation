@@ -9,6 +9,7 @@ Staging must use an independently controlled project and synthetic data. Keep th
 | Setting                                                        | Staging rule                                                                                                                                                                                                                                                                         |
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `SUPABASE_URL` and `VITE_SUPABASE_URL`                         | Staging project URL only.                                                                                                                                                                                                                                                            |
+| `SUPABASE_PROJECT_ID` / `URBAN_EXPECTED_DATABASE_PROJECT_ID`    | The staging project ref. When the expected ID is configured, the server policy requires an exact match.                                                                                                                                                                                |
 | `SUPABASE_PUBLISHABLE_KEY` and `VITE_SUPABASE_PUBLISHABLE_KEY` | Staging publishable key. The `VITE_` value is public.                                                                                                                                                                                                                                |
 | `SUPABASE_SERVICE_ROLE_KEY`                                    | Staging server secret only; never build into browser assets.                                                                                                                                                                                                                         |
 | Auth Site URL / redirects                                      | Exact HTTPS staging origin and required callback paths; keep localhost entries only in development.                                                                                                                                                                                  |
@@ -19,6 +20,20 @@ Staging must use an independently controlled project and synthetic data. Keep th
 | Realtime                                                       | Restrict private channels with topic policies and test member, non-member and revoked-session behavior.                                                                                                                                                                              |
 | Email/SMS                                                      | Capture in a test inbox or provider sandbox. No customer or staff messages.                                                                                                                                                                                                          |
 | Database backups                                               | Establish owner, cadence, encrypted location and a completed restore rehearsal before importing approved data.                                                                                                                                                                       |
+
+## Hosted delivery controls
+
+The build output currently uses Nitro's `cloudflare-module` preset and Node compatibility. This is build evidence only; a Worker has not been deployed or accepted. The manual workflow `.github/workflows/staging-deploy.yml` runs static, unit and disposable PostgreSQL checks, then requires all of the following before it can deploy:
+
+- Dispatch from `feature/platform-foundation-admin` with `authorize_staging_deploy=yes`.
+- A GitHub `staging` environment with required reviewers and restricted deployment branches.
+- `STAGING_DEPLOYMENT_ENABLED=true`, an exact HTTPS origin, and matching staging Supabase URL/project ref.
+- `STAGING_STAFF_POLICY_VERIFIED=true` after hosted authorization denial tests have passed.
+- Staging-only Cloudflare and Supabase credentials.
+
+The workflow uses only read access to repository contents and a Cloudflare token scoped to the staging account. It uploads the staging service-role key as a Worker secret, verifies the deployment archive digest, deploys `urban-staycation-staging`, and checks HTTP availability. It is manual and does not deploy from pull requests or pushes. The smoke test does not establish hosted authentication, schema, RLS, payment, storage, messaging, or backup readiness.
+
+Production rejects every provider sandbox switch and any `PAYMENT_LIVE_PROCESSING_ENABLED=true`. Keep live financial processing false; no live payment operation exists in this application.
 
 ## Database readiness sequence
 
@@ -35,3 +50,4 @@ Staging must use an independently controlled project and synthetic data. Keep th
 Grant named staging access by least privilege. Require MFA for administrators and record who may see provider events, customer data and financial information. Never paste secret values into this repository or CI logs. GitHub Actions must continue to use local synthetic Postgres and local Supabase only.
 
 See [staging acceptance](STAGING_ACCEPTANCE.md) for the evidence checklist and [production blockers](PRODUCTION_BLOCKERS.md) for release gates.
+See [business owner setup](BUSINESS_OWNER_SETUP.md) for the exact owner-side sequence, secret names, current plan limits, rollback and outstanding decisions.

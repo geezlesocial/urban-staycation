@@ -1,5 +1,11 @@
 # Release readiness
 
+## Phase 7A infrastructure and deployment decision
+
+**Decision: NO-GO for production, hosted staging acceptance, and live financial processing.** Phase 7A adds an owner-controlled, manual staging delivery path and closes a production configuration gap that previously allowed sandbox provider transports to run if misconfigured. All six sandbox provider switches are now rejected in production, provider transport helpers fail closed in production, and live-processing enablement is rejected. Public Supabase configuration rejects both current `sb_secret_` keys and legacy JWTs carrying the `service_role` role.
+
+Local evidence recorded for the Phase 7A changes: 124 Vitest tests across 20 files, TypeScript, ESLint and Cloudflare-targeted production build passed. Static workflow/config checks passed with synthetic values. Local PostgreSQL was unavailable; the final commit still requires GitHub Actions' disposable database and browser jobs. The protected `staging` GitHub environment and owner-controlled Supabase/Cloudflare accounts do not exist, so no hosted deployment, hosted auth, database, storage, payment or rollback acceptance is claimed. See [Phase 7A status](PHASE_7A_STATUS.md) and the [business owner setup guide](BUSINESS_OWNER_SETUP.md).
+
 ## Phase 6C tax and financial-document decision
 
 **Decision: NO-GO for fiscal issuance and production financial processing.** Phase 6C adds a pure deterministic integer tax calculator and quote snapshots around the existing legacy property rate. Advanced tax rules, invoices, verified receipts, credit notes and tax liability/filing reports remain gated by the managed database/ledger contract and accountant-approved business setup. Do not present a booking quote as a fiscal invoice or a payment row as a receipt. See [Phase 6C acceptance](PHASE_6C_ACCEPTANCE.md), [blockers](PHASE_6C_BLOCKERS.md), [tax rules](TAX_CALCULATION_RULES.md), [document proposal](managed-proposals/007_tax_financial_documents.md) and [Philippine tax readiness](PHILIPPINE_TAX_READINESS.md).

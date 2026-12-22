@@ -12,6 +12,7 @@ dist
 dist-ssr
 .output
 .output-windows
+.staging-deploy
 .vinxi
 .tanstack/**
 .nitro
