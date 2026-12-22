@@ -10,6 +10,8 @@ The same restriction applies to booking amendments, cumulative refunds, work ord
 
 No PayMongo test merchant credentials or endpoint configuration were available. A signed event plus a session fetched under the configured test secret is the current evidence path; the merchant account identity has not been independently asserted against an approved configured merchant ID. Payment methods are configured by environment but have not been checked against the actual merchant capabilities. No genuine provider payment or refund was made.
 
+Five additional provider sandbox adapters and mocked request/verification fixtures are present, with credentials disabled in `.env.example`. The existing Payments desk now exposes a protected, read-only summary of server-side sandbox settings. It does not test connectivity, configure a merchant, route customer checkout, receive provider webhooks, perform refunds, or settle bookings. The multi-provider database contract in proposal 006 is handoff documentation only and has not been applied.
+
 ## Notification delivery
 
 Proposal 004 stores durable notification intents in the settlement transaction. A service-role worker, retry/backoff policy, delivery adapters, recipient preferences, monitoring and customer/staff inbox integration remain unimplemented. An outbox row does not prove an email or in-app notification was delivered.
@@ -20,7 +22,7 @@ Business-owned Supabase access, staging project ownership, approved data export,
 
 ## Remaining implementation gates
 
-- Transactional booking amendments: proposal 005 and disposable PostgreSQL cases are prepared; the next CI run must verify the contract. No app mutation server function/UI is connected. The managed owner must review/apply it and complete staging denial, stale-price, payment and inventory race checks before enabling the feature.
+- Transactional booking amendments: customer UI, server-side quote/revision checks and guarded RPC adapter are connected in source. The readiness flag remains unset. Staff mutation UI, payment-bearing amendment settlement and balance collection remain open. The latest disposable run exposed an inventory deadlock; the proposal now uses sorted unit locks and awaits a new CI result. The managed owner must review/apply it and complete staging authorization, stale-price, payment and inventory-race checks before enabling the feature.
 - Refund approval and provider state machine with concurrent refund limits; outstanding balance/deposit collection.
 - Reservation-aware property/unit archive and publication workflows.
 - Private storage buckets and object policies, signed-link expiry and media authorization tests.

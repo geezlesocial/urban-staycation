@@ -7,8 +7,8 @@ Production is **not ready**. No production deployment, live payment, hosted data
 1. **Managed database contract:** proposal 004 and all future booking/refund/notification/security contracts require reconciliation and authorized application through Lovable. Application-level checks cannot replace database RLS and transaction enforcement.
 2. **Verified backup and restore:** current source ownership, export entitlement, recovery owner, Auth configuration transfer and Storage object recovery are unverified. A database dump alone omits Storage bytes.
 3. **Administrative authorization:** scoped staff duties, finance separation, final-owner controls, current-session revocation and property restrictions require managed staging acceptance.
-4. **Payments:** genuine PayMongo sandbox credentials, webhook endpoint, merchant capability checks and end-to-end provider acceptance are absent. Live payment and live refund paths remain disabled.
-5. **Booking/refund operations:** amendment, cancellation/refund, outstanding-balance and concurrency-safe financial workflows are incomplete.
+4. **Payments:** five additional providers have mocked server adapter contracts and the Payments desk shows read-only setup status, but customer routing, persistent multi-provider settlement, webhook routes, gateway CRUD, genuine sandbox credentials, merchant capability checks and end-to-end acceptance are absent. Live payment and refund paths remain disabled.
+5. **Booking/refund operations:** customer amendments are implemented behind an unset managed-RPC gate. Proposal 005's latest concurrency run found a deadlock, and its ordered-lock correction awaits CI. Staff amendment UI, payment-bearing amendments, outstanding-balance collection and refund workflows remain incomplete.
 6. **Media:** private storage buckets and policies are unverified; customer uploads and private downloads must remain disabled.
 7. **Messaging/support:** remaining staff queue, pagination, search, assignment and customer-support workflows need persisted and access-scoped acceptance.
 8. **Operational records:** housekeeping, maintenance, durable notification workers and related role boundaries are not complete.
@@ -19,6 +19,7 @@ Production is **not ready**. No production deployment, live payment, hosted data
 
 - Keep PR #1 in draft until material security and operational blockers pass.
 - Keep `PAYMONGO_ATOMIC_SETTLEMENT_RPC_READY` unset unless the exact managed contract is verified in its target staging database.
+- Keep `MANAGED_BOOKING_AMENDMENT_RPC_READY` unset until proposal 005 and its staging acceptance checks pass.
 - Keep uploads disabled without tested bucket policies.
 - Do not use production credentials in CI or test databases.
 - Do not enable live provider keys, deploy, cut over databases or transfer customer records.
