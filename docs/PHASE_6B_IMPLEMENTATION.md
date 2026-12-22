@@ -1,10 +1,10 @@
 # Phase 6B implementation checkpoint
 
-- **State:** In progress; payment atomicity is verified in disposable CI PostgreSQL. Transactional reservation amendments are the next implementation priority.
+- **State:** In progress; payment atomicity is verified in disposable CI PostgreSQL. A transactional booking amendment proposal and disposable integration cases are prepared; Actions #60 must validate the SQL and races.
 - **Starting commit:** `98adcdb9981cb2c4acd239411a7e23eb845339d5`
-- **Verified head:** `93439d5ee37c80c77dd3a9640ed77c8e2dc8ec59`
+- **Last verified head:** `c31b50ff625bd910b7dd217e6f66c532b38b851e`
 - **Branch / pull request:** `feature/platform-foundation-admin` / [draft #1](https://github.com/geezlesocial/urban-staycation/pull/1)
-- **Latest Actions:** [run #58](https://github.com/geezlesocial/urban-staycation/actions/runs/51009417632) passed secret scanning, dependency audit, TypeScript, ESLint, 62 unit/routing/authorization tests, disposable PostgreSQL, production build, and baseline plus hardened authenticated Chromium acceptance.
+- **Latest completed Actions:** [run #59](https://github.com/geezlesocial/urban-staycation/actions/runs/51012030286) passed secret scanning, dependency audit, TypeScript, ESLint, 62 unit/routing/authorization tests, disposable PostgreSQL, production build, and baseline plus hardened authenticated Chromium acceptance. It validated `c31b50f`; run #60 will validate the new amendment proposal.
 - **Database:** No hosted database changes. The proposal below is subject to Lovable's managed-database workflow.
 
 ## Payment and inventory settlement
@@ -22,13 +22,19 @@ The application now has a guarded settlement path:
 
 Run #58 applied proposal 004 only to disposable CI PostgreSQL and passed settlement and concurrency cases. This does not establish hosted database acceptance or a genuine PayMongo merchant test. See [Phase 6B acceptance](PHASE_6B_ACCEPTANCE.md) and [blockers](PHASE_6B_BLOCKERS.md).
 
+## Transactional booking amendments
+
+Proposal [005_transactional_booking_amendments.sql](managed-proposals/005_transactional_booking_amendments.sql) defines an atomic amendment boundary for confirmed bookings. It checks verified customer or property-scoped staff authority, stale booking revisions, current payment obligations, guest capacity, property-local stay rules, add-on and promotion eligibility, and a server-generated quote context against the locked live pricing rows. It changes booking details and unit allocations together and appends immutable before/after price snapshots.
+
+The SQL is proposal-only. `scripts/database-check.mjs` now applies it only after payment settlement in the isolated PostgreSQL harness and exercises actor scoping, pricing staleness, payment blocking, direct RPC denial, audit snapshots, inventory replacement and overlapping concurrent changes. Local PostgreSQL binaries are unavailable, so these cases await the next CI run. No customer mutation control or server call has been connected; keep the operation disabled until the managed database owner applies and verifies the contract. The full interface and exact quote context are documented in [booking amendments](PHASE_6B_BOOKING_AMENDMENTS.md).
+
 ## Remaining Phase 6B work
 
 Transactional booking amendments, refund and balance workflows, property and media operations, support workspace completion, housekeeping and maintenance, notification delivery workers, broader role lifecycle, customer self-service, independent staging and responsive acceptance remain in progress or not implemented. Existing Phase 6 acceptance results remain valid only for the checkpoint and tests named in [Phase 6 implementation](PHASE_6_IMPLEMENTATION.md); this document does not extend those results to Phase 6B features.
 
 ## Managed database change procedure
 
-Do not edit `drizzle/`, `supabase/migrations/`, or generated Supabase types. Reconcile proposal 004 with the current managed catalog, apply its reviewed equivalent through Lovable, regenerate types there, and run the documented synthetic staging checks. Keep the new application flag unset until that sequence passes. No live account, production database, credential or payment was changed for this implementation.
+Do not edit `drizzle/`, `supabase/migrations/`, or generated Supabase types. Reconcile proposals 004 and 005 with the current managed catalog, apply reviewed equivalents through Lovable, regenerate types there, and run the documented synthetic staging checks. Keep their application readiness flags unset until those sequences pass. No live account, production database, credential or payment was changed for this implementation.
 
 ## Customer authentication correction
 
@@ -36,11 +42,12 @@ The registration mode is controlled by the validated mode search parameter. `/au
 
 The registration form validates name, email, password length and confirmation before using the existing Supabase sign-up API. It prevents duplicate submissions, shows accessible error and status feedback, supports email confirmation resend, and never writes a staff role. The isolated browser suite retrieves the synthetic confirmation link from Mailpit, verifies the account, signs in, signs out and checks that ordinary registration creates no staff role.
 
-Chromium reproduced a hydration timing failure: immediately after a full `/auth` navigation the server-rendered tab could receive input before its React handler was attached, so the URL did not change. The authentication panel is now inert and marked busy until hydration completes. Run #58 passed mouse, touch, keyboard, direct URL, refresh, Back/Forward, registration, confirmation and sign-in acceptance at 390px and 1440px against both baseline and hardened disposable databases. This confirms the failure mechanism in isolated CI; it does not prove the state of a prior hosted/Lovable runtime.
+Chromium reproduced a hydration timing failure: immediately after a full `/auth` navigation the server-rendered tab could receive input before its React handler was attached, so the URL did not change. The authentication panel is now inert and marked busy until hydration completes. Runs #58 and #59 passed mouse, touch, keyboard, direct URL, refresh, Back/Forward, registration, confirmation and sign-in acceptance at 390px and 1440px against both baseline and hardened disposable databases. This confirms the failure mechanism in isolated CI; it does not prove the state of a prior hosted/Lovable runtime.
 
 ## Latest local and CI verification
 
-- Local on Windows/E: `bun run lint`, `bunx tsc --noEmit`, `bun run test` (62/62 across 15 files), `bun run build`, `node --check scripts/browser-acceptance.mjs`, and `git diff --check` passed.
-- CI run #58 on the verified head passed disposable PostgreSQL settlement tests and baseline/hardened authenticated Chromium acceptance. Browser identities and email were synthetic; Mailpit captured the confirmation flow.
+- Local on Windows/E after adding the proposal harness: `bun run lint`, `bunx tsc --noEmit`, `bun run test` (62/62 across 15 files), `bun run build`, `node --check scripts/database-check.mjs`, and `git diff --check` passed.
+- CI run #59 on the prior verified head passed disposable PostgreSQL settlement tests and baseline/hardened authenticated Chromium acceptance. Browser identities and email were synthetic; Mailpit captured the confirmation flow.
+- The new amendment SQL integration cases have not yet run at this checkpoint; run #60 is pending. The harness's JavaScript syntax check passed locally.
 - Local PostgreSQL integration binaries are unavailable. The integration result is GitHub-hosted disposable PostgreSQL, not the Lovable database.
 - No hosted Supabase, business-controlled staging, genuine PayMongo merchant test, real payment, or production deployment was used.

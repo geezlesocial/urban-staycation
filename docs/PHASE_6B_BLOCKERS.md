@@ -20,7 +20,7 @@ Business-owned Supabase access, staging project ownership, approved data export,
 
 ## Remaining implementation gates
 
-- Transactional booking date/unit/guest amendments and historical price snapshots.
+- Transactional booking amendments: proposal 005 and disposable PostgreSQL cases are prepared; the next CI run must verify the contract. No app mutation server function/UI is connected. The managed owner must review/apply it and complete staging denial, stale-price, payment and inventory race checks before enabling the feature.
 - Refund approval and provider state machine with concurrent refund limits; outstanding balance/deposit collection.
 - Reservation-aware property/unit archive and publication workflows.
 - Private storage buckets and object policies, signed-link expiry and media authorization tests.

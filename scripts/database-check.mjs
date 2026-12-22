@@ -818,6 +818,307 @@ try {
   console.log(
     "PASS proposed atomic payment settlement: exact amount/currency/reference, failed retry, refunded-state denial, expiry after lock wait, released inventory, concurrent duplicate and distinct events, cleanup race, durable review, and full rollback",
   );
+  await db.unsafe(
+    readFileSync(
+      new URL(
+        "../docs/managed-proposals/005_transactional_booking_amendments.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  const unverifiedActor = randomUUID();
+  await db`insert into auth.users(id) values(${unverifiedActor})`;
+  await db`update auth.users set email_confirmed_at=clock_timestamp()
+    where id=any(array[${owner}::uuid,${guest}::uuid,${other}::uuid])`;
+  const amendmentContext = async (unitId, promotionId = null) => {
+    const [row] = await db`select jsonb_build_object(
+      'version',1,
+      'property',jsonb_build_object(
+        'currency',p.currency,'timezone',p.timezone,'baseOccupancy',p.base_occupancy,
+        'extraGuestFeeMinor',p.extra_guest_fee_minor,'cleaningFeeMinor',p.cleaning_fee_minor,
+        'serviceFeeBps',p.service_fee_bps,'taxBps',p.tax_bps,'depositBps',p.deposit_bps,
+        'weekendBps',p.weekend_bps,'weeklyDiscountBps',p.weekly_discount_bps,
+        'monthlyDiscountBps',p.monthly_discount_bps,'minNights',p.min_nights,
+        'maxNights',p.max_nights,'leadDays',p.lead_days),
+      'units',coalesce((select jsonb_agg(jsonb_build_object(
+        'id',u.id,'name',u.name,'basePriceMinor',u.base_price_minor,
+        'maxGuests',u.max_guests,'isActive',u.is_active) order by u.id)
+        from units u where u.id=${unitId}::uuid),'[]'::jsonb),
+      'rateRules',coalesce((select jsonb_agg(jsonb_build_object(
+        'id',rr.id,'label',rr.label,'kind',rr.kind,'startsOn',rr.starts_on,
+        'endsOn',rr.ends_on,'adjustBps',rr.adjust_bps) order by rr.id)
+        from rate_rules rr where rr.property_id=p.id),'[]'::jsonb),
+      'addons','[]'::jsonb,'promotion',(
+        select jsonb_build_object(
+          'id',pr.id,'code',pr.code,'label',pr.label,'kind',pr.kind,
+          'value',pr.value,'minNights',pr.min_nights,'maxRedemptions',pr.max_redemptions,
+          'startsOn',pr.starts_on,'endsOn',pr.ends_on,'propertyId',pr.property_id,
+          'isDemo',pr.is_demo,'isActive',pr.is_active)
+        from promotions pr where pr.id=${promotionId}::uuid
+      )) as context
+      from properties p where p.id=${property}`;
+    return row.context;
+  };
+  const amendmentQuote = (context, unitName, nights, guests, total, deposit) => ({
+    quote: {
+      currency: "PHP",
+      totalMinor: total,
+      depositMinor: deposit,
+      balanceMinor: total - deposit,
+      nights,
+      guests,
+      promoCode: context.promotion?.code ?? null,
+      lines: [{ key: "accommodation", label: unitName, amountMinor: total }],
+    },
+    units: [unitName],
+    cancellationPolicy: "moderate",
+    checkInTime: "15:00",
+    checkOutTime: "11:00",
+    instantBook: true,
+    pricingContext: context,
+  });
+  const createConfirmedAmendmentFixture = async (customer, unitId, startDay, nights = 2) => {
+    const [created] = await db`select * from create_booking_hold(
+      ${property},array[${unitId}::uuid],current_date+${startDay}::integer,
+      current_date+${startDay + nights}::integer,${customer},'Amendment Guest',
+      'amendment@example.invalid',null,1,0,0,null,'PHP',20000,10000,
+      '{}'::jsonb,null,'amendment-test',15)`;
+    await db`select finalize_booking_hold(${created.reference},'pending_request')`;
+    await db`select staff_decide_booking(id,'confirmed',${owner},'Accepted for amendment testing')
+      from bookings where reference=${created.reference}`;
+    return (
+      await db`select id,reference,user_id,updated_at::text as updated_at,arrival,departure
+      from bookings where reference=${created.reference}`
+    )[0];
+  };
+  const callAmendment = ({
+    booking,
+    actor = guest,
+    arrival,
+    departure,
+    unitId,
+    total = 16000,
+    deposit = 8000,
+    promotion = null,
+    reason = "Synthetic amendment acceptance",
+    context,
+  }) => {
+    const quote = amendmentQuote(
+      context,
+      context.units[0].name,
+      Math.round((Date.parse(departure) - Date.parse(arrival)) / 86_400_000),
+      1,
+      total,
+      deposit,
+    );
+    return db`select public.amend_confirmed_booking(
+      ${booking.id}::uuid,${actor}::uuid,${booking.updated_at}::timestamptz,
+      ${arrival}::date,${departure}::date,1,0,0,array[${unitId}::uuid],
+      '{}'::uuid[],${promotion}::uuid,${total}::integer,${deposit}::integer,
+      ${db.json(quote)}::jsonb,${db.json(context)}::jsonb,${reason}) as result`;
+  };
+  const amendmentUnits = [randomUUID(), randomUUID(), randomUUID()];
+  await db`insert into units(id,property_id,name,base_price_minor,max_guests)
+    values(${amendmentUnits[0]},${property},'Amendment original',10000,2),
+      (${amendmentUnits[1]},${property},'Amendment replacement',12000,2),
+      (${amendmentUnits[2]},${property},'Amendment alternate',13000,2)`;
+  const amendmentFixture = await createConfirmedAmendmentFixture(guest, amendmentUnits[0], 220);
+  const [amendmentDates] = await db`select (current_date+230)::text as arrival,
+    (current_date+233)::text as departure`;
+  const replacementContext = await amendmentContext(amendmentUnits[1]);
+  const amendmentResult = await callAmendment({
+    booking: amendmentFixture,
+    arrival: amendmentDates.arrival,
+    departure: amendmentDates.departure,
+    unitId: amendmentUnits[1],
+    total: 36000,
+    deposit: 36000,
+    context: replacementContext,
+  });
+  assert.equal(amendmentResult[0].result, "amended");
+  const amendedState = (
+    await db`select status,arrival,departure,total_minor,deposit_minor,
+    quote->'quote'->>'totalMinor' as quote_total from bookings where id=${amendmentFixture.id}`
+  )[0];
+  assert.deepEqual(amendedState, {
+    status: "confirmed",
+    arrival: amendmentDates.arrival,
+    departure: amendmentDates.departure,
+    total_minor: 36000,
+    deposit_minor: 36000,
+    quote_total: "36000",
+  });
+  assert.deepEqual(
+    await db`select unit_id,status from unit_allocations where booking_id=${amendmentFixture.id}
+      order by unit_id`,
+    [
+      { unit_id: amendmentUnits[0], status: "released" },
+      { unit_id: amendmentUnits[1], status: "active" },
+    ].sort((a, b) => a.unit_id.localeCompare(b.unit_id)),
+  );
+  const amendmentAudit = (
+    await db`select before_state,after_state from booking_amendments
+    where booking_id=${amendmentFixture.id}`
+  )[0];
+  assert.equal(amendmentAudit.before_state.totalMinor, 20000);
+  assert.equal(amendmentAudit.after_state.totalMinor, 36000);
+  assert.equal(amendmentAudit.before_state.unitIds[0], amendmentUnits[0]);
+  assert.equal(amendmentAudit.after_state.unitIds[0], amendmentUnits[1]);
+  await asUser(other, async (sql) =>
+    assert.equal(
+      (await sql`select id from booking_amendments where booking_id=${amendmentFixture.id}`).length,
+      0,
+    ),
+  );
+
+  const [amendmentNextDates] = await db`select (current_date+240)::text as arrival,
+    (current_date+243)::text as departure`;
+  const staleContext = await amendmentContext(amendmentUnits[2]);
+  await db`update units set base_price_minor=base_price_minor+100
+    where id=${amendmentUnits[2]}`;
+  const currentAmendment = (
+    await db`select id,updated_at::text as updated_at from bookings
+    where id=${amendmentFixture.id}`
+  )[0];
+  await assert.rejects(
+    callAmendment({
+      booking: currentAmendment,
+      arrival: amendmentNextDates.arrival,
+      departure: amendmentNextDates.departure,
+      unitId: amendmentUnits[2],
+      context: staleContext,
+    }),
+    /PRICING_CHANGED_REQUOTE_REQUIRED/,
+  );
+  await db`update units set base_price_minor=13000 where id=${amendmentUnits[2]}`;
+  const alternativeContext = await amendmentContext(amendmentUnits[1]);
+  const freshContext = await amendmentContext(amendmentUnits[2]);
+  await assert.rejects(
+    callAmendment({
+      booking: currentAmendment,
+      actor: other,
+      arrival: amendmentNextDates.arrival,
+      departure: amendmentNextDates.departure,
+      unitId: amendmentUnits[2],
+      context: freshContext,
+    }),
+    /FORBIDDEN/,
+  );
+  await assert.rejects(
+    callAmendment({
+      booking: currentAmendment,
+      actor: unverifiedActor,
+      arrival: amendmentNextDates.arrival,
+      departure: amendmentNextDates.departure,
+      unitId: amendmentUnits[2],
+      context: freshContext,
+    }),
+    /VERIFIED_IDENTITY_REQUIRED/,
+  );
+  await db`insert into payments(booking_id,provider,kind,status,amount_minor,currency,idempotency_key)
+    values(${amendmentFixture.id},'test','full','pending',1,'PHP',
+      ${amendmentFixture.id + ":phase6b-amendment-pending"})`;
+  await assert.rejects(
+    callAmendment({
+      booking: currentAmendment,
+      arrival: amendmentNextDates.arrival,
+      departure: amendmentNextDates.departure,
+      unitId: amendmentUnits[2],
+      context: freshContext,
+    }),
+    /PAYMENT_OBLIGATION_REQUIRES_REVIEW/,
+  );
+  await db`delete from payments where idempotency_key=${amendmentFixture.id + ":phase6b-amendment-pending"}`;
+  const simultaneousAmendments = await Promise.allSettled([
+    callAmendment({
+      booking: currentAmendment,
+      arrival: amendmentNextDates.arrival,
+      departure: amendmentNextDates.departure,
+      unitId: amendmentUnits[1],
+      total: 36000,
+      deposit: 36000,
+      context: alternativeContext,
+    }),
+    callAmendment({
+      booking: currentAmendment,
+      arrival: amendmentNextDates.arrival,
+      departure: amendmentNextDates.departure,
+      unitId: amendmentUnits[2],
+      total: 39000,
+      deposit: 39000,
+      context: freshContext,
+    }),
+  ]);
+  assert.equal(simultaneousAmendments.filter((result) => result.status === "fulfilled").length, 1);
+  assert.equal(simultaneousAmendments.filter((result) => result.status === "rejected").length, 1);
+  assert.match(
+    simultaneousAmendments.find((result) => result.status === "rejected").reason.message,
+    /BOOKING_CHANGED_RELOAD/,
+  );
+  await asUser(other, async (sql) => {
+    await assert.rejects(
+      sql`select public.amend_confirmed_booking(
+        ${amendmentFixture.id}::uuid,${other}::uuid,${currentAmendment.updated_at}::timestamptz,
+        ${amendmentNextDates.arrival}::date,${amendmentNextDates.departure}::date,1,0,0,
+        array[${amendmentUnits[2]}::uuid],'{}'::uuid[],null::uuid,16000,8000,'{}'::jsonb,
+        '{}'::jsonb,'Unauthorized direct call')`,
+      /permission denied/,
+    );
+  });
+
+  const sharedUnit = randomUUID();
+  const competingUnits = [randomUUID(), randomUUID()];
+  const amendmentPromo = randomUUID();
+  await db`insert into promotions(id,code,label,kind,value,min_nights,max_redemptions,property_id)
+    values(${amendmentPromo},'AMENDMENT','Amendment offer','fixed',100,1,5,${property})`;
+  await db`insert into units(id,property_id,name,base_price_minor,max_guests)
+    values(${sharedUnit},${property},'Shared amendment target',14000,2),
+      (${competingUnits[0]},${property},'Concurrent amendment A',10000,2),
+      (${competingUnits[1]},${property},'Concurrent amendment B',10000,2)`;
+  const competingBookings = await Promise.all([
+    createConfirmedAmendmentFixture(guest, competingUnits[0], 260),
+    createConfirmedAmendmentFixture(other, competingUnits[1], 260),
+  ]);
+  const sharedContext = await amendmentContext(sharedUnit, amendmentPromo);
+  const [competingDates] = await db`select (current_date+270)::text as arrival,
+    (current_date+272)::text as departure`;
+  const competingAmendments = await Promise.allSettled(
+    competingBookings.map((booking) =>
+      callAmendment({
+        booking,
+        actor: booking.user_id,
+        arrival: competingDates.arrival,
+        departure: competingDates.departure,
+        unitId: sharedUnit,
+        total: 27900,
+        deposit: 27900,
+        promotion: amendmentPromo,
+        context: sharedContext,
+      }),
+    ),
+  );
+  assert.equal(competingAmendments.filter((result) => result.status === "fulfilled").length, 1);
+  assert.equal(competingAmendments.filter((result) => result.status === "rejected").length, 1);
+  assert.match(
+    competingAmendments.find((result) => result.status === "rejected").reason.message,
+    /UNAVAILABLE/,
+  );
+  assert.equal(
+    (
+      await db`select count(*) from unit_allocations
+        where unit_id=${sharedUnit} and status='active'`
+    )[0].count,
+    "1",
+  );
+  assert.equal(
+    (await db`select redeemed_count from promotions where id=${amendmentPromo}`)[0].redeemed_count,
+    1,
+    "The rejected overlapping amendment must roll back its promotion redemption.",
+  );
+  console.log(
+    "PASS proposed transactional booking amendments: verified actor and scope, stale pricing rejection, payment-obligation gate, immutable snapshots, exact inventory replacement, direct-call denial, and concurrent overlap protection",
+  );
   const manifest = async (client) => {
     const tables =
       await client`select schemaname,tablename,rowsecurity from pg_tables where schemaname in ('auth','public') order by 1,2`;
