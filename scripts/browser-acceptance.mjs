@@ -207,9 +207,13 @@ try {
   await viewportPage.locator(".home-hero__title").waitFor();
   await viewportPage.locator('form[aria-label="Find a stay"]').waitFor();
   await viewportPage.locator(ready).waitFor();
-  step = "currency selector and display-only estimate";
+  step = "open desktop currency selector";
   await viewportPage.getByRole("button", { name: "Choose display currency" }).click();
-  await viewportPage.getByLabel("Search currencies").fill("USD");
+  step = "search desktop display currencies";
+  const currencySearch = viewportPage.getByPlaceholder("Search currency or country");
+  await currencySearch.waitFor({ state: "visible" });
+  assert.equal(await currencySearch.getAttribute("aria-label"), "Search currencies");
+  await currencySearch.fill("USD");
   await viewportPage.locator("[cmdk-item]").filter({ hasText: "USD" }).click();
   await viewportPage.getByText("estimate", { exact: true }).first().waitFor();
   assert.equal(
@@ -331,7 +335,10 @@ try {
   await viewportPage.setViewportSize({ width: 390, height: 844 });
   await viewportPage.getByRole("button", { name: "Open menu" }).click();
   await viewportPage.getByRole("button", { name: "Choose display currency" }).click();
-  await viewportPage.getByLabel("Search currencies").fill("GBP");
+  const mobileCurrencySearch = viewportPage.getByPlaceholder("Search currency or country");
+  await mobileCurrencySearch.waitFor({ state: "visible" });
+  assert.equal(await mobileCurrencySearch.getAttribute("aria-label"), "Search currencies");
+  await mobileCurrencySearch.fill("GBP");
   await viewportPage.locator("[cmdk-item]").filter({ hasText: "GBP" }).click();
   assert.equal(
     await viewportPage.evaluate(() => localStorage.getItem("urban.display-currency.v1")),
