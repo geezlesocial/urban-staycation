@@ -161,6 +161,9 @@ try {
   ];
   for (const [width, height] of homepageViewports) {
     await viewportPage.setViewportSize({ width, height });
+    if (width === 320) {
+      await viewportPage.locator('[data-chat-overlaps-search="true"]').waitFor();
+    }
     const layout = await viewportPage.evaluate(
       () =>
         new Promise((resolve) =>
