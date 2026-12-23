@@ -11,9 +11,16 @@ import {
 } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { currencyName, currencySymbol } from "@/lib/currency";
+import { cn } from "@/lib/utils";
 import { useCurrency } from "./useCurrency";
 
-export function CurrencySelector({ compact = false }: { compact?: boolean }) {
+export function CurrencySelector({
+  compact = false,
+  overHero = false,
+}: {
+  compact?: boolean;
+  overHero?: boolean;
+}) {
   const { currency, setCurrency, currencies, enabled } = useCurrency();
   const [open, setOpen] = useState(false);
   return (
@@ -22,7 +29,11 @@ export function CurrencySelector({ compact = false }: { compact?: boolean }) {
         <Button
           variant="outline"
           size={compact ? "default" : "sm"}
-          className={compact ? "w-full justify-between" : "gap-1.5 rounded-full"}
+          className={cn(
+            compact ? "w-full justify-between" : "gap-1.5 rounded-full",
+            overHero &&
+              "border-navy-foreground/55 bg-navy/70 text-navy-foreground hover:bg-navy/90 hover:text-navy-foreground",
+          )}
           aria-label="Choose display currency"
           aria-expanded={open}
           disabled={!enabled}

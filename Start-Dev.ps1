@@ -139,6 +139,9 @@ try {
     $env:BUN_INSTALL_CACHE_DIR = Join-Path $cacheRoot 'bun'
     $env:npm_config_cache = Join-Path $cacheRoot 'npm'
     $env:TEMP = $env:TMP = $env:TMPDIR = Join-Path $cacheRoot 'temp'
+    if ([string]::IsNullOrWhiteSpace($env:CURRENCY_CONVERSION_ENABLED)) {
+        $env:CURRENCY_CONVERSION_ENABLED = 'true'
+    }
 
     foreach ($directory in @($env:BUN_INSTALL_CACHE_DIR, $env:npm_config_cache, $env:TEMP)) {
         [void][System.IO.Directory]::CreateDirectory($directory)

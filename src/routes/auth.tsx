@@ -47,10 +47,14 @@ function GoogleButton() {
       variant="outline"
       className="h-12 w-full gap-[10px] rounded-xl border-[#747775] bg-[#FFFFFF] px-3 text-sm font-medium text-[#1F1F1F] hover:bg-[#F2F2F2] hover:text-[#1F1F1F]"
       onClick={async () => {
-        const r = await lovable.auth.signInWithOAuth("google", {
-          redirect_uri: window.location.origin,
-        });
-        if (r.error) toast.error("Google sign-in did not complete. Please try again.");
+        try {
+          const r = await lovable.auth.signInWithOAuth("google", {
+            redirect_uri: window.location.origin,
+          });
+          if (r.error) toast.error("Google sign-in did not complete. Please try again.");
+        } catch {
+          toast.error("Google sign-in is unavailable right now. Please try again later.");
+        }
       }}
     >
       <svg

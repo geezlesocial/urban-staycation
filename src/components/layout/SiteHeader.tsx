@@ -88,7 +88,7 @@ export function SiteHeader() {
           </nav>
           <div className="flex items-center gap-2">
             <div className="hidden md:block">
-              <CurrencySelector />
+              <CurrencySelector overHero={overHero} />
             </div>
             {user ? (
               <DropdownMenu>
