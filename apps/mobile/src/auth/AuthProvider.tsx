@@ -10,10 +10,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(!authConfigured);
 
   useEffect(() => {
-    if (!supabase) return;
+    const client = supabase;
+    if (!client) return;
 
     let active = true;
-    void supabase.auth
+    void client.auth
       .getSession()
       .then(({ data, error }) => {
         if (error) throw error;
@@ -26,13 +27,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (active) setReady(true);
       });
 
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data } = client.auth.onAuthStateChange((_event, session) => {
       setUser(session?.user ?? null);
       setReady(true);
     });
     const appStateSubscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") void supabase.auth.startAutoRefresh();
-      else void supabase.auth.stopAutoRefresh();
+      if (state === "active") void client.auth.startAutoRefresh();
+      else void client.auth.stopAutoRefresh();
     });
 
     return () => {

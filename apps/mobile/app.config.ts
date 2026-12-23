@@ -14,7 +14,6 @@ const config: ExpoConfig = {
   },
   android: {
     package: "com.example.myurbanstaycation.dev",
-    edgeToEdgeEnabled: true,
   },
   plugins: ["expo-router", "expo-secure-store"],
   experiments: {
