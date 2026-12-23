@@ -16,24 +16,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isStaff, setIsStaff] = useState(false);
 
   useEffect(() => {
-    void supabase.auth.getSession().then(({ data }) => {
-      setUser(data.session?.user ?? null);
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
+    try {
+      const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+        if (!active) return;
+        setUser(session?.user ?? null);
+        setLoading(false);
+        if (event === "SIGNED_OUT") queryClient.clear();
+        if (
+          event !== "SIGNED_IN" &&
+          event !== "SIGNED_OUT" &&
+          event !== "USER_UPDATED" &&
+          event !== "MFA_CHALLENGE_VERIFIED"
+        )
+          return;
+        void router.invalidate();
+        if (event !== "SIGNED_OUT") void queryClient.invalidateQueries();
+      });
+      unsubscribe = () => sub.subscription.unsubscribe();
+      void supabase.auth
+        .getSession()
+        .then(({ data }) => {
+          if (active) setUser(data.session?.user ?? null);
+        })
+        .catch(() => {
+          if (active) setUser(null);
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    } catch {
+      setUser(null);
       setLoading(false);
-    });
-    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
-      setUser(session?.user ?? null);
-      if (event === "SIGNED_OUT") queryClient.clear();
-      if (
-        event !== "SIGNED_IN" &&
-        event !== "SIGNED_OUT" &&
-        event !== "USER_UPDATED" &&
-        event !== "MFA_CHALLENGE_VERIFIED"
-      )
-        return;
-      void router.invalidate();
-      if (event !== "SIGNED_OUT") void queryClient.invalidateQueries();
-    });
-    return () => sub.subscription.unsubscribe();
+    }
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
   }, [router, queryClient]);
 
   const userId = user?.id;

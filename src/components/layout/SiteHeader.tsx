@@ -32,7 +32,7 @@ const ACCOUNT = [
 
 export function SiteHeader() {
   const { pathname } = useLocation();
-  const { user, signOut, loading, isStaff } = useAuth();
+  const { user, signOut, isStaff } = useAuth();
   const account = isStaff ? [...ACCOUNT, { to: "/admin", label: "Staff desk" } as const] : ACCOUNT;
   const { data: announcement } = useQuery(announcementQuery);
   const [scrolled, setScrolled] = useState(false);
@@ -119,11 +119,11 @@ export function SiteHeader() {
                   <DropdownMenuItem onSelect={() => void signOut()}>Sign out</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
-            ) : !loading ? (
+            ) : (
               <Button asChild size="sm" className="hidden rounded-full px-5 md:inline-flex">
                 <Link to="/auth">Sign in</Link>
               </Button>
-            ) : null}
+            )}
             <Sheet open={open} onOpenChange={setOpen}>
               <SheetTrigger asChild>
                 <Button

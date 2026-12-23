@@ -112,8 +112,6 @@ function AuthPage() {
   }, [user, redirect, navigate]);
   useEffect(() => {
     const panel = authPanel.current;
-    panel?.removeAttribute("inert");
-    panel?.setAttribute("aria-busy", "false");
     panel?.setAttribute("data-auth-client-ready", "true");
   }, []);
 
@@ -207,8 +205,6 @@ function AuthPage() {
     <div className="container-page flex justify-center py-14 pb-28">
       <div
         ref={authPanel}
-        inert
-        aria-busy="true"
         data-auth-client-ready="false"
         className="w-full max-w-md rounded-3xl border border-border bg-card p-8 shadow-soft"
       >

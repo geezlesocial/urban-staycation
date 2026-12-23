@@ -375,6 +375,15 @@ try {
         step = "registration mode switching at " + width;
         await page.goto("/auth");
         await page.locator(authClientReady).waitFor();
+        assert.equal(
+          await page.locator(authClientReady).evaluate((panel) => panel.hasAttribute("inert")),
+          false,
+        );
+        if (width >= 768) {
+          await page
+            .getByRole("link", { name: "Sign in", exact: true })
+            .waitFor({ state: "visible" });
+        }
         await page.locator(ready).waitFor();
         const signInTab = page.getByRole("tab", { name: "Sign in" });
         const signUpTab = page.getByRole("tab", { name: "Create account" });
