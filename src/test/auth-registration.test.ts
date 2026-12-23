@@ -57,4 +57,13 @@ describe("customer registration validation", () => {
       registrationErrorMessage({ code: "weak_password", message: "Password should be stronger" }),
     ).toContain("security requirements");
   });
+
+  it("explains when Supabase's built-in email service rejects a staging recipient", () => {
+    expect(
+      registrationErrorMessage({
+        code: "email_address_not_authorized",
+        message: "Email address not authorized",
+      }),
+    ).toContain("Supabase organization members");
+  });
 });

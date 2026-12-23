@@ -25,6 +25,10 @@ export function registrationErrorMessage(error: RegistrationAuthError): string {
     return "Too many account or confirmation requests were made. Wait a while, then try again.";
   }
 
+  if (code === "email_address_not_authorized") {
+    return "This staging project's default email service can only send to Supabase organization members. Use an authorized staging address or configure custom SMTP before requesting confirmation.";
+  }
+
   if (code === "signup_disabled" || message.includes("signups not allowed")) {
     return "Account creation is currently unavailable. Contact support for help.";
   }
