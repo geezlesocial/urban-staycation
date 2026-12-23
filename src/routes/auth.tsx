@@ -10,6 +10,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { lovable } from "@/integrations/lovable/index";
 import { supabase } from "@/integrations/supabase/client";
 import { registrationSchema } from "@/lib/auth/registration";
+import { registrationErrorMessage } from "@/lib/auth/registration-error";
 
 export const Route = createFileRoute("/auth")({
   validateSearch: (
@@ -163,7 +164,7 @@ function AuthPage() {
           data: { display_name: input.data.name },
         },
       });
-      if (e) throw new Error("We couldn't create your account. Check your details and try again.");
+      if (e) throw new Error(registrationErrorMessage(e));
       setVerificationEmail(input.data.email);
       return data.session
         ? null
