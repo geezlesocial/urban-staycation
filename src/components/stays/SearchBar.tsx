@@ -15,7 +15,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { filterOptionsQuery } from "@/lib/queries";
 import { compact, type StaySearch } from "@/lib/search-params";
 import { cn } from "@/lib/utils";
-import { LocationMapDialog, type LocationDestination } from "./LocationMapDialog";
+import { type LocationDestination } from "@/lib/location-search";
+import { LocationMapDialog } from "./LocationMapDialog";
 import { DateRangeField, FieldShell, GuestsField, type Guests } from "./fields";
 
 export function SearchBar({ initial, className }: { initial?: StaySearch; className?: string }) {

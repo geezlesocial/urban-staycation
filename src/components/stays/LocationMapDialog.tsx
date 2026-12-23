@@ -9,50 +9,25 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  resolveLocationPlace,
+  slugifyCity,
+  type LocationDestination,
+  type ResolvedLocation,
+} from "@/lib/location-search";
 import "leaflet/dist/leaflet.css";
-
-export type LocationDestination = { slug: string; name: string; region: string | null };
-type Destination = LocationDestination;
-type Place = { city: string; destination?: Destination };
 
 const TILE_URL =
   import.meta.env["VITE_MAP_TILE_URL"] || "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const PHOTON_BASE_URL = (
   import.meta.env["VITE_PHOTON_BASE_URL"] || "https://photon.komoot.io"
 ).replace(/\/+$/, "");
-const PHOTON_CITY_FIELDS = [
-  "city",
-  "town",
-  "village",
-  "municipality",
-  "locality",
-  "suburb",
-  "district",
-  "borough",
-  "quarter",
-  "name",
-] as const;
-
-function normalizePlace(value: string) {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLocaleLowerCase()
-    .replace(/\b(city|municipality|metro)\b/g, " ")
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-}
-
-function slugifyCity(value: string) {
-  return normalizePlace(value).replace(/\s+/g, "-").slice(0, 100);
-}
-
 async function reverseGeocode(
   latitude: number,
   longitude: number,
-  destinations: Destination[],
+  destinations: LocationDestination[],
   signal: AbortSignal,
-) {
+): Promise<ResolvedLocation> {
   const url = new URL(`${PHOTON_BASE_URL}/reverse`);
   url.searchParams.set("lat", String(latitude));
   url.searchParams.set("lon", String(longitude));
@@ -62,34 +37,7 @@ async function reverseGeocode(
   if (!response.ok) throw new Error("The city lookup service is unavailable.");
 
   const payload: unknown = await response.json();
-  if (!payload || typeof payload !== "object" || !("features" in payload)) {
-    throw new Error("No city could be identified for this location.");
-  }
-
-  const features = payload.features;
-  if (!Array.isArray(features) || features.length === 0) {
-    throw new Error("No city could be identified for this location.");
-  }
-
-  const firstFeature = features[0] as { properties?: Record<string, unknown> };
-  const properties = firstFeature.properties;
-  if (!properties) throw new Error("No city could be identified for this location.");
-
-  const candidates = PHOTON_CITY_FIELDS.flatMap((field) => {
-    const value = properties[field];
-    return typeof value === "string" && value.trim() ? [value.trim()] : [];
-  });
-  const city = candidates[0];
-  if (!city) throw new Error("No city could be identified for this location.");
-
-  const candidateNames = new Set(candidates.map(normalizePlace));
-  const destination = destinations.find(
-    (item) =>
-      candidateNames.has(normalizePlace(item.name)) ||
-      candidateNames.has(normalizePlace(item.slug.replace(/-/g, " "))),
-  );
-
-  return { city, ...(destination ? { destination } : {}) } satisfies Place;
+  return resolveLocationPlace(payload, destinations);
 }
 
 function locationErrorMessage(error: GeolocationPositionError) {
@@ -109,7 +57,7 @@ export function LocationMapDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  destinations: Destination[];
+  destinations: LocationDestination[];
   onChooseCity: (city: string, slug: string) => void;
 }) {
   const mapElement = useRef<HTMLDivElement>(null);
@@ -121,7 +69,7 @@ export function LocationMapDialog({
   const requestIdRef = useRef(0);
   const [mapReady, setMapReady] = useState(false);
   const [locating, setLocating] = useState(false);
-  const [place, setPlace] = useState<Place | null>(null);
+  const [place, setPlace] = useState<ResolvedLocation | null>(null);
   const [status, setStatus] = useState("");
 
   const lookupCoordinates = useCallback(
