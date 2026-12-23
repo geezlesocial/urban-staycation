@@ -15,7 +15,7 @@ concurrency:
 jobs:
   validate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 24
+    timeout-minutes: 30
     env:
       SUPABASE_URL: http://127.0.0.1:54321
       VITE_SUPABASE_URL: http://127.0.0.1:54321
@@ -57,6 +57,15 @@ jobs:
         run: PG_BIN="$(pg_config --bindir)" node scripts/database-check.mjs
       - name: Production build
         run: bun run build
+      - name: Native Android and iOS JavaScript exports
+        run: |
+          bun run --cwd apps/mobile export:android
+          bun run --cwd apps/mobile export:ios
+      - name: Native app type and unit checks
+        run: |
+          bun run --cwd apps/mobile typecheck
+          bun run --cwd apps/mobile test
+          bun run --cwd apps/mobile config:check
       - name: Isolated browser acceptance
         timeout-minutes: 12
         run: |

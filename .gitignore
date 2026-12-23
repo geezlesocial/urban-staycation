@@ -21,6 +21,9 @@ dist-ssr
 # Wrangler / Cloudflare
 .wrangler/
 .dev.vars
+.expo/
+apps/mobile/.env
+apps/mobile/.expo-export/
 
 # Editor directories and files
 .vscode/*

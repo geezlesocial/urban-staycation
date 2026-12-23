@@ -22,6 +22,8 @@ Continue developing this project in the [Lovable editor](https://lovable.dev/pro
 
 ## Development
 
+The native Android and iOS foundation, auth setup boundary and build verification are documented in [docs/NATIVE_MOBILE_FOUNDATION.md](docs/NATIVE_MOBILE_FOUNDATION.md).
+
 Use Node.js and Bun with the existing `bun.lock`. Do not create an npm lockfile. On the Windows USB workspace run the following in the repository:
 
 ```powershell
