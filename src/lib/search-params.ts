@@ -2,6 +2,7 @@ import { ISO_DATE } from "@/lib/format";
 
 export type StaySearch = {
   dest?: string;
+  city?: string;
   in?: string;
   out?: string;
   adults?: number;
@@ -44,6 +45,7 @@ export function compact<T extends object>(obj: { [K in keyof T]?: T[K] | undefin
 export function parseStaySearch(s: Record<string, unknown>): StaySearch {
   return compact<StaySearch>({
     dest: str(s["dest"]),
+    city: str(s["city"]),
     in: date(s["in"]),
     out: date(s["out"]),
     adults: int(s["adults"], 1, 16),

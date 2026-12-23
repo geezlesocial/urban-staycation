@@ -249,11 +249,12 @@ function SearchPage() {
           children: prev.children,
           infants: prev.infants,
           units: prev.units,
+          city: prev.city,
           sort: prev.sort,
           view: prev.view,
         }),
     });
-  const destName = options.destinations.find((d) => d.slug === search.dest)?.name;
+  const destName = options.destinations.find((d) => d.slug === search.dest)?.name ?? search.city;
   const filterKey = JSON.stringify([search.min, search.max]);
 
   return (

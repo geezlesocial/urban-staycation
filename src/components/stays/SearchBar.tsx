@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Check, MapPin, Search } from "lucide-react";
+import { Check, LocateFixed, MapPin, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Command,
@@ -15,6 +15,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { filterOptionsQuery } from "@/lib/queries";
 import { compact, type StaySearch } from "@/lib/search-params";
 import { cn } from "@/lib/utils";
+import { LocationMapDialog, type LocationDestination } from "./LocationMapDialog";
 import { DateRangeField, FieldShell, GuestsField, type Guests } from "./fields";
 
 export function SearchBar({ initial, className }: { initial?: StaySearch; className?: string }) {
@@ -30,8 +31,11 @@ export function SearchBar({ initial, className }: { initial?: StaySearch; classN
     units: initial?.units ?? 1,
   });
   const [open, setOpen] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
+  const [cityName, setCityName] = useState(initial?.city);
   const destinations = options?.destinations ?? [];
   const current = destinations.find((d) => d.slug === dest);
+  const destinationLabel = current?.name ?? cityName;
 
   return (
     <form
@@ -48,6 +52,7 @@ export function SearchBar({ initial, className }: { initial?: StaySearch; classN
           search: compact<StaySearch>({
             ...initial,
             dest,
+            city: dest ? (destinationLabel ?? undefined) : undefined,
             in: arrival && departure ? arrival : undefined,
             out: arrival && departure ? departure : undefined,
             adults: guests.adults,
@@ -64,14 +69,27 @@ export function SearchBar({ initial, className }: { initial?: StaySearch; classN
           <FieldShell
             icon={<MapPin className="h-5 w-5" />}
             label="Destination"
-            value={current?.name ?? null}
+            value={destinationLabel ?? null}
             placeholder="Where to?"
             role="combobox"
             aria-expanded={open}
-            aria-label={`Destination: ${current?.name ?? "any"}`}
+            aria-label={`Destination: ${destinationLabel ?? "any"}`}
           />
         </PopoverTrigger>
-        <PopoverContent className="w-80 p-0" align="start">
+        <PopoverContent className="w-[min(22rem,calc(100vw-1rem))] p-0" align="start">
+          <div className="border-b border-border p-2">
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full justify-start"
+              onClick={() => {
+                setOpen(false);
+                setMapOpen(true);
+              }}
+            >
+              <LocateFixed aria-hidden="true" /> Use my location or choose on map
+            </Button>
+          </div>
           <Command>
             <CommandInput placeholder="Search a city or district" />
             <CommandList>
@@ -81,6 +99,7 @@ export function SearchBar({ initial, className }: { initial?: StaySearch; classN
                   value="anywhere"
                   onSelect={() => {
                     setDest(undefined);
+                    setCityName(undefined);
                     setOpen(false);
                   }}
                 >
@@ -92,6 +111,7 @@ export function SearchBar({ initial, className }: { initial?: StaySearch; classN
                     value={`${d.name} ${d.region ?? ""}`}
                     onSelect={() => {
                       setDest(d.slug);
+                      setCityName(d.name);
                       setOpen(false);
                     }}
                   >
@@ -107,6 +127,16 @@ export function SearchBar({ initial, className }: { initial?: StaySearch; classN
           </Command>
         </PopoverContent>
       </Popover>
+      <LocationMapDialog
+        open={mapOpen}
+        onOpenChange={setMapOpen}
+        destinations={destinations as LocationDestination[]}
+        onChooseCity={(name, slug) => {
+          setDest(slug);
+          setCityName(name);
+          setOpen(false);
+        }}
+      />
       <DateRangeField
         arrival={arrival}
         departure={departure}
