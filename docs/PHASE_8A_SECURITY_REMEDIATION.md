@@ -1,6 +1,6 @@
 # Phase 8A.1 security remediation and 8A.2 staging readiness
 
-**Status: application and disposable-database remediation implemented; hosted acceptance NOT VERIFIED.** The historical managed-policy inventory is dated 2026-12-22. These findings and SQL proposals must be compared with the exact hosted schema before an operator applies anything. No SQL in this document or the proposal files has been applied to Lovable, Frankfurt staging, or production.
+**Status: application remediation, disposable PostgreSQL regressions, and exact-head CI COMPLETED; hosted acceptance NOT VERIFIED.** Exact-head GitHub Actions run `51600219914` passed at `1a6b4053067d3bd502bdfc5dd8a4f786bd87f1b0`. The historical managed-policy inventory is dated 2026-12-22. These findings and SQL proposals must be compared with the exact hosted schema before an operator applies anything. No SQL in this document or the proposal files has been applied to Lovable, Frankfurt staging, or production.
 
 ## Findings and underlying cause
 
@@ -59,13 +59,12 @@ The access-contract changes alter policy/function definitions and application fi
 
 - Local unit and disposable PostgreSQL checks validate the proposal and application rules against synthetic data; they do not validate current Lovable/Frankfurt policy state.
 - PostgreSQL publication metadata plus RLS queries validate row visibility in the isolated database, not live Supabase socket reconnection or revocation behavior.
-- On the working-tree source before the interrupted dependency-tree recovery, the root suite passed **173 tests across 27 files**; TypeScript, ESLint, production build, and the disposable PostgreSQL integration passed. The PostgreSQL run exercised the named Phase 8A release scenarios and failed closed if any scenario was omitted.
-- Exact-head GitHub Actions run `51593096073` at `b4ba6b80e5768095c6ffafb00a62daca8b8cd795` passed frozen install, dependency advisories, TypeScript, ESLint, all 173 unit/routing/authorization tests, disposable PostgreSQL integration, production build, Android and iOS exports, and native type/unit checks. Its browser run exposed an outdated harness expectation: it asked a support agent to read an unassigned conversation, which the new rule correctly denies. The harness now uses the global admin supervisor to handle the unassigned queue and keeps support-role revocation on the support identity. A new exact-head run is required to verify the corrected harness.
-- Local Expo dependency restoration did not complete on this Windows external-drive workspace; native results above come from GitHub Actions, not local device testing.
-- Dependency advisory scanning also needs the exact-head workflow result; the local registry mirror returned HTTP 404 for Bun's advisory endpoint.
+- Exact-head GitHub Actions [run `51600219914`](https://github.com/geezlesocial/urban-staycation/actions/runs/51600219914) passed at `1a6b4053067d3bd502bdfc5dd8a4f786bd87f1b0`: frozen dependency install, secret scan, dependency advisories, TypeScript, ESLint, **173 tests across 27 files**, disposable PostgreSQL, production build, Android and iOS JavaScript exports, and native type/unit checks.
+- Isolated browser acceptance passed against both baseline and hardened proposed database contracts at 390px and 1440px, including registration, admin route guards and all 19 sections, message submission/unread counts/assignment/realtime/read receipts, MFA and role revocation, refresh/reconnect/logout, and customer/RLS isolation. Homepage layout checks passed at 320, 360, 375, 390, 412, 430, 768, 820, 1024, 1280, 1366, 1440, 1536, and 1920px.
+- Earlier run `51593096073` failed because its browser harness expected support to read an unassigned thread. The corrected harness now uses the global admin supervisor for the unassigned queue and independently verifies support role revocation; run `51600219914` passed.
+- The local Windows external-drive dependency restore stalled after interrupted attempts, so local ESLint and Expo commands could not be rerun at the end of this session. The clean CI frozen install and all listed CI checks passed. These browser/native results are isolated CI acceptance, not hosted staging or physical-device acceptance.
 - Hosted direct REST/RPC, Auth AAL2, attachment denial, realtime subscription/reassignment, session refresh/revocation, backup/restore, and protected staging deployment remain **NOT VERIFIED** until synthetic hosted staging acceptance is completed.
-- The previous successful GitHub run at the baseline commit is not evidence for this change. The new commit must pass the existing workflow at the exact PR head before its CI results are recorded here.
-- CI and browser checks must be reported against their exact head. No production deployment, owner activation, live payments, or marketplace enablement is authorized by these test results.
+- This CI evidence covers the isolated repository workflow at the listed commit. It does not establish hosted staging acceptance or physical Android/iOS device behavior. No production deployment, owner activation, live payments, or marketplace enablement is authorized by these test results.
 
 ## Staging acceptance gate
 

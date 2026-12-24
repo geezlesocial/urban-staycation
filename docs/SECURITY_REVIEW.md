@@ -2,7 +2,7 @@
 
 ## Phase 8A.1 status
 
-**NO-GO for hosted security acceptance.** The application and revised proposal 001 now address the recorded support-finance, non-assignee transcript, and cross-property booking findings in isolated checks. The managed SQL remains proposal-only; no Lovable or Frankfurt schema was changed. Exact hosted target identity, schema drift, direct REST/RPC denial, live Realtime assignment revocation, attachment policy, and session revocation still require synthetic staging evidence. See [Phase 8A security remediation](PHASE_8A_SECURITY_REMEDIATION.md).
+**NO-GO for hosted security acceptance.** The application and revised proposal 001 address the recorded support-finance, non-assignee transcript, and cross-property booking findings. Exact-head [CI run 51600219914](https://github.com/geezlesocial/urban-staycation/actions/runs/51600219914) passed the disposable PostgreSQL regressions and the isolated browser suite on commit `1a6b4053067d3bd502bdfc5dd8a4f786bd87f1b0`. The managed SQL remains proposal-only; no Lovable or Frankfurt schema was changed. Exact hosted target identity, schema drift, direct REST/RPC denial, live Realtime assignment revocation, attachment policy, and session revocation still require synthetic staging evidence. See [Phase 8A security remediation](PHASE_8A_SECURITY_REMEDIATION.md).
 
 **Release gate — PARTIALLY IMPLEMENTED.** Application guards reduce exposure through the desk. Direct API and Realtime authorization remain independent requirements. Do not provision a live owner, enable uploads, allow live payments or publish private typing yet.
 
