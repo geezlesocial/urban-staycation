@@ -188,6 +188,7 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
     enabled: !!id,
     gcTime: 0,
     refetchInterval: 15000,
+    refetchIntervalInBackground: true,
   });
   const { typing, signal } = useTyping(id, staff);
   const refresh = () => {

@@ -11,6 +11,7 @@ export function useThreads(userId: string, staff: boolean) {
     enabled: !!userId,
     gcTime: 0,
     refetchInterval: staff ? 10000 : 30000,
+    refetchIntervalInBackground: true,
     retry: 1,
   });
   useEffect(() => {
