@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { listPublishedContent } from "@/lib/content.functions";
 
@@ -23,6 +23,11 @@ export const Route = createFileRoute("/blog")({
 });
 
 function BlogIndex() {
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  return pathname === "/blog" ? <BlogLanding /> : <Outlet />;
+}
+
+function BlogLanding() {
   const { posts, categories } = Route.useLoaderData();
   const [term, setTerm] = useState("");
   const [category, setCategory] = useState("");
