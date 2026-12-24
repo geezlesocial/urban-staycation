@@ -995,7 +995,10 @@ try {
               Object.keys(event.payload ?? {})
                 .sort()
                 .join(".") || "none";
-            const dataKeys = Object.keys(data ?? {}).sort().join(".") || "none";
+            const dataKeys =
+              Object.keys(data ?? {})
+                .sort()
+                .join(".") || "none";
             receivedEventMetadata = [
               `event=${safeValue(event.event)}`,
               `schema=${safeValue(data?.schema)}`,
