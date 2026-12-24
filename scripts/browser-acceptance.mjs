@@ -743,7 +743,11 @@ try {
         await postLink.waitFor();
         await postLink.click();
         await panel.waitForURL("**/blog/" + postSlug);
-        await panel.getByRole("heading", { name: postTitle, exact: true }).waitFor();
+        await panel.waitForFunction(
+          (expectedTitle) =>
+            document.querySelector("main h1")?.textContent?.trim() === expectedTitle,
+          postTitle,
+        );
         step = "CMS public post body and gallery rendering";
         const publicArticle = panel.locator("article");
         await publicArticle.waitFor();
