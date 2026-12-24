@@ -1,5 +1,9 @@
 # Security review and managed change specification
 
+## Phase 8A.2 support routing update
+
+**Status: application implemented; disposable CI verification pending; hosted acceptance NOT VERIFIED.** The supervisor inbox now has server RPC adapters, filtered routing/workload views, escalation and priority controls, assignment history, notification handling, and authorization-aware cache invalidation. New managed objects and the transactionally audited named-assignment RPC are in proposal 003. The proposal locks the caller's verified identity/MFA/global-role rows and the target's eligibility rows before conversation writes. The new RPC path is gated by secure staging/production policy plus server-only `MANAGED_SUPPORT_ROUTING_RPC_READY=true`; keep that switch unset until proposal 003 is reviewed and verified on the exact approved project. A last-global-support-role removal proposes an atomic unassignment with an audit event. Realtime behavior, token/revocation timing, hosted RLS, and current schema compatibility remain unverified. See [Phase 8A.2 routing](PHASE_8A_2_SUPPORT_ROUTING.md) and [Phase 8A.3 staging readiness](PHASE_8A_3_STAGING_READINESS.md).
+
 ## Phase 8A.1 status
 
 **NO-GO for hosted security acceptance.** The application and revised proposal 001 address the recorded support-finance, non-assignee transcript, and cross-property booking findings. Exact-head [CI run 51600219914](https://github.com/geezlesocial/urban-staycation/actions/runs/51600219914) passed the disposable PostgreSQL regressions and the isolated browser suite on commit `1a6b4053067d3bd502bdfc5dd8a4f786bd87f1b0`. The managed SQL remains proposal-only; no Lovable or Frankfurt schema was changed. Exact hosted target identity, schema drift, direct REST/RPC denial, live Realtime assignment revocation, attachment policy, and session revocation still require synthetic staging evidence. See [Phase 8A security remediation](PHASE_8A_SECURITY_REMEDIATION.md).
