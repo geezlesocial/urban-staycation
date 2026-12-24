@@ -69,7 +69,7 @@ returns boolean language sql stable security definer set search_path = '' as $$
   select public.access_verified_staff_identity() and exists (
     select 1 from public.user_roles r
     where r.user_id = auth.uid() and r.property_id = p_property
-      and r.role = 'admin'
+      and r.role in ('admin','staff')
   )
 $$;
 create or replace function public.access_booking(p_booking uuid)
@@ -91,7 +91,7 @@ returns boolean language sql stable security definer set search_path = '' as $$
       or public.access_global_manager()
       or (
         public.access_global_desk() and (
-          c.assigned_to = auth.uid() or (c.assigned_to is null and c.status = 'open')
+          c.assigned_to = auth.uid()
         )
       )
       or (
@@ -127,6 +127,18 @@ create policy "Read own roles or manager" on public.user_roles for select to aut
 drop policy "Read own profile or staff" on public.profiles;
 create policy "Read own profile or manager" on public.profiles for select to authenticated
   using (id = (select auth.uid()) or (select public.access_global_manager()));
+drop policy "Staff read subscribers" on public.newsletter_subscribers;
+create policy "Managers read subscribers" on public.newsletter_subscribers for select to authenticated
+  using ((select public.access_global_manager()));
+drop policy "Staff read settings" on public.site_settings;
+create policy "Managers read settings" on public.site_settings for select to authenticated
+  using ((select public.access_global_manager()));
+drop policy "Signed-in reads published, own, staff all" on public.reviews;
+create policy "Read published own or managed reviews" on public.reviews for select to authenticated
+  using (
+    status = 'published' or user_id = (select auth.uid())
+    or (select public.access_global_manager())
+  );
 
 drop policy "Guests read own bookings, staff all" on public.bookings;
 create policy "Read own or managed bookings" on public.bookings for select to authenticated
@@ -150,6 +162,18 @@ create policy "Read own or managerial payments" on public.payments for select to
 drop policy "Staff read payment events" on public.payment_events;
 create policy "Managers read payment events" on public.payment_events for select to authenticated
   using ((select public.access_global_manager()));
+
+-- Inventory operations are property-scoped. Support has no direct allocation
+-- access because notes and booking linkage can reveal private stay information.
+drop policy "Staff read allocations" on public.unit_allocations;
+create policy "Assigned property staff read allocations" on public.unit_allocations
+  for select to authenticated using (
+    (select public.access_global_manager())
+    or exists (
+      select 1 from public.units u
+      where u.id = unit_id and public.access_property_manager(u.property_id)
+    )
+  );
 
 drop policy "Read own conversations, staff all" on public.conversations;
 create policy "Read member conversations" on public.conversations for select to authenticated

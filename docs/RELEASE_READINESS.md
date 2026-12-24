@@ -1,5 +1,9 @@
 # Release readiness
 
+## Phase 8A current gate
+
+**NO-GO for hosted staging acceptance and production.** Phase 8A.1 implements the app-side assigned-thread restriction and revises managed proposal 001 to address the three historical RLS release blockers plus support access to subscriber, settings, review, and allocation rows. Local application checks and disposable PostgreSQL regressions passed; exact-head GitHub CI and hosted acceptance remain pending. The hosted schema is unchanged and unverified. Proposal 002 owner controls remain unapplied; no real owner was activated. Seller/vendor onboarding and private vendor documents remain disabled because the managed vendor schema, RPCs, storage controls, and hosted acceptance do not exist. Keep production and live payments disabled. See [Phase 8A security remediation](PHASE_8A_SECURITY_REMEDIATION.md).
+
 ## Phase 7A infrastructure and deployment decision
 
 **Decision: NO-GO for production, hosted staging acceptance, and live financial processing.** Phase 7A adds an owner-controlled, manual staging delivery path and closes a production configuration gap that previously allowed sandbox provider transports to run if misconfigured. All six sandbox provider switches are now rejected in production, provider transport helpers fail closed in production, and live-processing enablement is rejected. Public Supabase configuration rejects both current `sb_secret_` keys and legacy JWTs carrying the `service_role` role.

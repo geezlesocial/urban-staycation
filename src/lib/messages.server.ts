@@ -32,8 +32,7 @@ export async function inbox(caller: Caller, staff: boolean) {
       .order("id")
       .range(first, last);
     if (!role) query = query.eq("user_id", caller.userId);
-    else if (role !== "owner" && role !== "admin")
-      query = query.or(`assigned_to.is.null,assigned_to.eq.${caller.userId}`);
+    else if (role !== "owner" && role !== "admin") query = query.eq("assigned_to", caller.userId);
     return query;
   });
   const result = [];

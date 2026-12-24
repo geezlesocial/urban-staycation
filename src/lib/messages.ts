@@ -15,7 +15,7 @@ export function messageAfter(timestamp: string, receipt: string) {
   return difference > 0 || (difference === 0 && micros(timestamp) > micros(receipt));
 }
 export function canHandle(assignment: string | null, userId: string, role: string) {
-  return assignment === null || assignment === userId || role === "owner" || role === "admin";
+  return assignment === userId || role === "owner" || role === "admin";
 }
 export const sendSchema = threadSchema.extend({
   clientId: z.uuid(),

@@ -53,7 +53,9 @@ describe("Private inbox", () => {
     ).toBe(false);
   });
   it("restricts handling assigned work to managers and the assignee", () => {
-    expect(canHandle(null, id, "support")).toBe(true);
+    expect(canHandle(null, id, "support")).toBe(false);
+    expect(canHandle(null, id, "staff")).toBe(false);
+    expect(canHandle(null, id, "admin")).toBe(true);
     expect(canHandle(id, id, "support")).toBe(true);
     expect(canHandle(id, "other", "staff")).toBe(false);
     expect(canHandle(id, "other", "admin")).toBe(true);

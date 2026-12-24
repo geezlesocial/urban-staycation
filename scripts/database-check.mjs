@@ -19,6 +19,18 @@ const data = join(work, "data");
 const password = randomUUID();
 // Stay below the Windows dynamic client-port range while keeping each test isolated.
 const port = 20000 + Math.floor(Math.random() * 20000);
+const requiredRlsScenarios = [
+  "support_finance_and_sensitive_data_denied",
+  "cross_property_booking_and_inventory_isolated",
+  "non_assignee_transcript_and_mutation_denied",
+  "assigned_support_transcript_allowed",
+  "conversation_reassignment_revokes_previous_agent",
+  "revoked_support_role_loses_access",
+  "property_staff_scope_matches_property",
+  "global_manager_scope_is_global",
+  "message_publication_uses_table_rls",
+];
+const completedRlsScenarios = new Set();
 const run = (name, args) =>
   execFileSync(join(process.env.PG_BIN ?? "", name), args, {
     stdio: ["ignore", "ignore", "inherit"],
@@ -265,13 +277,23 @@ try {
   );
   const scope = randomUUID(),
     support = randomUUID(),
+    otherSupport = randomUUID(),
     cleaner = randomUUID(),
-    manager = randomUUID();
-  await db`insert into auth.users(id) values(${support}),(${cleaner}),(${manager})`;
+    manager = randomUUID(),
+    propertyStaff = randomUUID();
+  await db`insert into auth.users(id) values
+    (${support}),(${otherSupport}),(${cleaner}),(${manager}),(${propertyStaff})`;
   await db`insert into properties(id,name,slug,property_type,destination_id,timezone,currency) values(${scope},'Other property','other','loft',${destination},'UTC','PHP')`;
-  await db`insert into user_roles(user_id,role,property_id) values(${support},'support',null),(${cleaner},'housekeeping',${property}),(${manager},'admin',${scope})`;
-  await db`update auth.users set email_confirmed_at=now() where id in (${owner},${support},${manager})`;
-  await db`insert into auth.mfa_factors(user_id,status,factor_type) values(${owner},'verified','totp'),(${support},'verified','totp'),(${manager},'verified','totp')`;
+  await db`insert into user_roles(user_id,role,property_id) values
+    (${support},'support',null),(${otherSupport},'support',null),
+    (${cleaner},'housekeeping',${property}),(${manager},'admin',${scope}),
+    (${propertyStaff},'staff',${property})`;
+  await db`update auth.users set email_confirmed_at=now()
+    where id in (${owner},${support},${otherSupport},${manager},${propertyStaff})`;
+  await db`insert into auth.mfa_factors(user_id,status,factor_type) values
+    (${owner},'verified','totp'),(${support},'verified','totp'),
+    (${otherSupport},'verified','totp'),(${manager},'verified','totp'),
+    (${propertyStaff},'verified','totp')`;
   await db`update conversations set assigned_to=${owner} where id=${thread}`;
   const checkPrivileges = async (client) => {
     const asIdentity = (user, action) =>
@@ -347,6 +369,161 @@ try {
     ),
   );
   assert.deepEqual(await checkPrivileges(db), []);
+  // Explicitly verify every release blocker after applying the proposal to this
+  // disposable database, including assignment changes and property-scoped roles.
+  await db`update conversations set booking_id=${booking.id} where id=${thread}`;
+  const payment = (
+    await db`insert into payments
+    (booking_id,provider,kind,status,amount_minor,currency,idempotency_key)
+    values(${booking.id},'synthetic','full','paid',12000,'PHP','qa-rls-payment') returning id`
+  )[0];
+  await db`insert into payment_events(payment_id,provider,event_id,event_type,outcome,payload)
+    values(${payment.id},'synthetic','qa-rls-event','payment.paid','accepted','{"synthetic":true}')`;
+  await db`insert into newsletter_subscribers(email,consent_text)
+    values('synthetic-support-rls@example.invalid','synthetic consent')`;
+  await db`insert into site_settings(key,value) values('synthetic_rls_marker','{"private":true}')`;
+  const privateReview = randomUUID();
+  await db`insert into reviews(id,property_id,user_id,author_name,rating,body,status,is_demo)
+    values(${privateReview},${property},${guest},'Synthetic reviewer',5,'Synthetic private review','pending',false)`;
+  assert.equal(
+    (
+      await db`select count(*) from pg_publication_tables
+      where pubname='supabase_realtime' and schemaname='public' and tablename='messages'`
+    )[0].count,
+    "1",
+    "Messages are published only through the existing Postgres Changes publication; row visibility remains governed by RLS.",
+  );
+  completedRlsScenarios.add("message_publication_uses_table_rls");
+  await asUser(support, async (sql) => {
+    assert.equal(
+      (await sql`select id from payments`).length,
+      0,
+      "Support cannot read guest payments.",
+    );
+    assert.equal(
+      (await sql`select id from payment_events`).length,
+      0,
+      "Support cannot read provider event payloads.",
+    );
+    assert.equal(
+      (await sql`select id from unit_allocations`).length,
+      0,
+      "Support cannot enumerate private inventory allocations.",
+    );
+    assert.equal(
+      (await sql`select email from newsletter_subscribers`).length,
+      0,
+      "Support cannot enumerate marketing identities.",
+    );
+    assert.equal(
+      (await sql`select key from site_settings`).length,
+      0,
+      "Support cannot inspect operational settings.",
+    );
+    assert.equal(
+      (await sql`select id from reviews where id=${privateReview}`).length,
+      0,
+      "Support cannot read unrelated pending reviews.",
+    );
+    assert.equal(
+      (await sql`select id from conversations where id=${thread}`).length,
+      0,
+      "Unassigned and non-assigned threads stay private.",
+    );
+    assert.equal((await sql`select id from messages where conversation_id=${thread}`).length, 0);
+  });
+  completedRlsScenarios.add("support_finance_and_sensitive_data_denied");
+  await asUser(manager, async (sql) => {
+    assert.equal((await sql`select id from bookings where property_id=${property}`).length, 0);
+    assert.equal((await sql`select id from conversations where id=${thread}`).length, 0);
+    assert.equal((await sql`select id from payment_events`).length, 0);
+    assert.equal((await sql`select email from newsletter_subscribers`).length, 0);
+    assert.equal((await sql`select key from site_settings`).length, 0);
+  });
+  completedRlsScenarios.add("cross_property_booking_and_inventory_isolated");
+  await asUser(owner, async (sql) => {
+    assert(
+      (await sql`select id from payment_events`).length > 0,
+      "Global finance manager can inspect provider events.",
+    );
+    assert.equal((await sql`select email from newsletter_subscribers`).length, 1);
+    assert.equal(
+      (await sql`select key from site_settings where key='synthetic_rls_marker'`).length,
+      1,
+    );
+    assert.equal((await sql`select id from reviews where id=${privateReview}`).length, 1);
+  });
+  completedRlsScenarios.add("global_manager_scope_is_global");
+  await asUser(propertyStaff, async (sql) => {
+    assert((await sql`select id from bookings where property_id=${property}`).length > 0);
+    assert.equal((await sql`select id from bookings where property_id=${scope}`).length, 0);
+    assert((await sql`select id from unit_allocations`).length > 0);
+    assert((await sql`select id from conversations where id=${thread}`).length === 1);
+    assert((await sql`select id from messages where conversation_id=${thread}`).length > 0);
+  });
+  await assert.rejects(
+    asUser(
+      propertyStaff,
+      (sql) =>
+        sql`select public.staff_decide_booking(${booking.id},'confirmed',${propertyStaff},'out of scope')`,
+    ),
+    /permission denied/,
+  );
+  completedRlsScenarios.add("property_staff_scope_matches_property");
+  await asUser(support, async (sql) => {
+    assert.equal((await sql`select public.access_thread(${thread}) as allowed`)[0].allowed, false);
+  });
+  await assert.rejects(
+    asUser(support, (sql) => sql`select public.manage_conversation(${thread},'resolve')`),
+    /FORBIDDEN/,
+  );
+  completedRlsScenarios.add("non_assignee_transcript_and_mutation_denied");
+  await db`update conversations set assigned_to=${support} where id=${thread}`;
+  await asUser(support, async (sql) => {
+    assert.equal((await sql`select id from conversations where id=${thread}`).length, 1);
+    assert((await sql`select id from messages where conversation_id=${thread}`).length > 0);
+  });
+  completedRlsScenarios.add("assigned_support_transcript_allowed");
+  await asUser(otherSupport, async (sql) => {
+    assert.equal((await sql`select id from conversations where id=${thread}`).length, 0);
+    assert.equal((await sql`select id from messages where conversation_id=${thread}`).length, 0);
+  });
+  await assert.rejects(
+    asUser(
+      otherSupport,
+      (sql) => sql`select public.mark_conversation_read(${thread},${randomUUID()})`,
+    ),
+    /FORBIDDEN/,
+  );
+  await db`update conversations set assigned_to=${otherSupport} where id=${thread}`;
+  await asUser(support, async (sql) => {
+    assert.equal((await sql`select id from conversations where id=${thread}`).length, 0);
+    assert.equal((await sql`select id from messages where conversation_id=${thread}`).length, 0);
+  });
+  await asUser(otherSupport, async (sql) => {
+    assert.equal((await sql`select id from conversations where id=${thread}`).length, 1);
+    assert((await sql`select id from messages where conversation_id=${thread}`).length > 0);
+  });
+  completedRlsScenarios.add("conversation_reassignment_revokes_previous_agent");
+  await db`delete from user_roles where user_id=${otherSupport} and role='support'`;
+  await asUser(otherSupport, async (sql) => {
+    assert.equal(
+      (await sql`select id from conversations where id=${thread}`).length,
+      0,
+      "Role revocation is checked against current database grants.",
+    );
+    assert.equal((await sql`select id from messages where conversation_id=${thread}`).length, 0);
+  });
+  completedRlsScenarios.add("revoked_support_role_loses_access");
+  await db`update conversations set assigned_to=${owner} where id=${thread}`;
+  assert.deepEqual(
+    [...completedRlsScenarios].sort(),
+    [...requiredRlsScenarios].sort(),
+    "The RLS release suite must execute every required scenario; missing checks fail closed.",
+  );
+  console.log(
+    "PASS proposed RLS release gates: support finance isolation, exact conversation assignment and revocation, property-scoped booking/inventory access, cross-property denial, and realtime table RLS parity",
+  );
   await db.begin(async (sql) => {
     await sql`set local role authenticated`;
     await sql`select set_config('request.jwt.claim.sub',${owner},true)`;

@@ -513,10 +513,14 @@ export async function loadAdmin(
         field: string,
         value: string | boolean,
       ) => {
-        let counter = db.from(table).select("id", { count: "exact", head: true }).eq(field, value);
-        if (table === "conversations" && (role === "staff" || role === "support"))
-          counter = counter.or(`assigned_to.is.null,assigned_to.eq.${caller.userId}`);
-        const result = await counter;
+        const result =
+          table === "conversations" && (role === "staff" || role === "support")
+            ? await db
+                .from("conversations")
+                .select("id", { count: "exact", head: true })
+                .eq(field, value)
+                .eq("assigned_to", caller.userId)
+            : await db.from(table).select("id", { count: "exact", head: true }).eq(field, value);
         if (result.error || result.count === null) throw new Error("Could not load counts");
         return { label, value: result.count };
       };
