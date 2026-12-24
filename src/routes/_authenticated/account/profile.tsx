@@ -9,6 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
 import { SignInSecurity } from "@/components/SignInSecurity";
+import { OwnerBootstrapPanel } from "@/components/OwnerBootstrapPanel";
 
 export const Route = createFileRoute("/_authenticated/account/profile")({
   head: () => ({
@@ -54,6 +55,7 @@ function Profile() {
       <h1 className="mt-2 text-4xl font-semibold">Profile</h1>
       <p className="mt-2 text-sm text-muted-foreground">Signed in as {user?.email}</p>
       {user?.email_confirmed_at && <SignInSecurity key={userId} userId={userId} />}
+      {user?.email_confirmed_at && <OwnerBootstrapPanel />}
       {q.isError && (
         <p role="alert" className="mt-6 text-destructive">
           Your profile could not be loaded.

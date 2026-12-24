@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatMoney, formatDate, STATUS_LABELS, label } from "@/lib/format";
 import { getAdmin, changeAdmin, reconcilePayment } from "@/lib/admin.functions";
+import { changeGlobalRole } from "@/lib/owner-bootstrap.functions";
 import { decideBooking } from "@/lib/booking.functions";
 import {
   deskFilter,
@@ -34,6 +35,109 @@ const actionLabels = {
   completed: "Check out",
   check_in: "Check in",
 };
+
+function StaffRoles({
+  data,
+  owner,
+}: {
+  data: Extract<DeskData, { section: "staff" }>;
+  owner: boolean;
+}) {
+  const cache = useQueryClient();
+  const change = useMutation({
+    mutationFn: (command: Parameters<typeof changeGlobalRole>[0]["data"]) =>
+      changeGlobalRole({ data: command }),
+    onSuccess: () => {
+      toast.success("Role change recorded in the security audit.");
+      void cache.invalidateQueries({ queryKey: ["desk"] });
+    },
+    onError: (error) => toast.error(error.message || "Role change was rejected."),
+  });
+  const submit = (
+    fields: FormData,
+    target: string,
+    role: "owner" | "admin" | "staff" | "support",
+    action: "grant" | "revoke",
+  ) => {
+    if (action === "revoke" && !window.confirm(`Revoke the global ${role} role from ${target}?`))
+      return;
+    change.mutate({
+      target,
+      role,
+      action,
+      changeRef: text(fields, "changeRef"),
+      reason: text(fields, "reason"),
+    });
+  };
+  return (
+    <>
+      {owner && (
+        <section className={card} aria-labelledby="global-role-controls">
+          <h2 id="global-role-controls" className="text-lg font-semibold">
+            Global role controls
+          </h2>
+          <p className="text-muted-foreground">
+            Only a confirmed, authenticator-verified owner in an MFA session can grant or revoke
+            global owner, admin, staff or support access. The target account must also have a
+            confirmed email and verified authenticator. Property assignments use a separate managed
+            workflow.
+          </p>
+          <fieldset disabled={change.isPending}>
+            <Form
+              action="Grant global role"
+              submit={(fields) =>
+                submit(
+                  fields,
+                  text(fields, "target"),
+                  text(fields, "role") as "owner" | "admin" | "staff" | "support",
+                  "grant",
+                )
+              }
+            >
+              <Field label="Target account UUID" name="target" />
+              <Field label="Global role" name="role">
+                <option value="admin">Admin</option>
+                <option value="staff">Staff</option>
+                <option value="support">Support</option>
+                <option value="owner">Owner</option>
+              </Field>
+              <Field label="Change reference" name="changeRef" />
+              <Field label="Reason" name="reason" />
+            </Form>
+          </fieldset>
+        </section>
+      )}
+      {data.rows.map((row) => {
+        const globalRole =
+          row.property_id === null && ["owner", "admin", "staff", "support"].includes(row.role)
+            ? (row.role as "owner" | "admin" | "staff" | "support")
+            : null;
+        return (
+          <article key={row.id} className={card}>
+            <strong>
+              {row.role} · {row.user_id}
+            </strong>
+            <p>
+              Scope: {row.property_id ?? "Global"} · Granted{" "}
+              {new Date(row.created_at).toLocaleString()}
+            </p>
+            {owner && globalRole && (
+              <fieldset disabled={change.isPending}>
+                <Form
+                  action={`Revoke global ${globalRole}`}
+                  submit={(fields) => submit(fields, row.user_id, globalRole, "revoke")}
+                >
+                  <Field label="Change reference" name="changeRef" />
+                  <Field label="Reason" name="reason" />
+                </Form>
+              </fieldset>
+            )}
+          </article>
+        );
+      })}
+    </>
+  );
+}
 
 function Reservations({
   data,
@@ -240,7 +344,7 @@ function CheckPayment({ id }: { id: string }) {
   );
 }
 
-function Content({ data, save, decide }: { data: DeskData } & Actions) {
+function Content({ data, save, decide, role }: { data: DeskData; role: StaffRole } & Actions) {
   switch (data.section) {
     case "dashboard":
       return (
@@ -556,21 +660,7 @@ function Content({ data, save, decide }: { data: DeskData } & Actions) {
         </>
       );
     case "staff":
-      return (
-        <>
-          {data.rows.map((row) => (
-            <div key={row.id} className={card}>
-              <strong>
-                {row.role} · {row.user_id}
-              </strong>
-              <p>
-                Scope: {row.property_id ?? "Global"} · Granted{" "}
-                {new Date(row.created_at).toLocaleString()}
-              </p>
-            </div>
-          ))}
-        </>
-      );
+      return <StaffRoles data={data} owner={role === "owner"} />;
     case "audit-logs":
       return (
         <>
@@ -800,7 +890,7 @@ export function Panel({
       ) : (
         data && (
           <fieldset className="min-w-0 space-y-4" disabled={mutation.isPending} key={offset}>
-            <Content data={data} save={mutation.mutate} decide={mutation.mutate} />
+            <Content data={data} save={mutation.mutate} decide={mutation.mutate} role={role} />
             {"rows" in data && (
               <>
                 {data.rows.length === 0 && <p className={card}>No matching records.</p>}

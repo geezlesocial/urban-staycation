@@ -435,33 +435,63 @@ try {
       "utf8",
     ),
   );
+  await db`update auth.users set email_confirmed_at=now() where id=${owner}`;
+  await db`insert into auth.mfa_factors(user_id,status,factor_type)
+    values(${owner},'verified','totp')`;
   await assert.rejects(
     db`insert into user_roles(user_id,role) values(${other},'owner')`,
     /OWNER_IDENTITY_UNVERIFIED/,
   );
   await db`update auth.users set email_confirmed_at=now() where id=${other}`;
   await db`insert into auth.mfa_factors(user_id,status,factor_type) values(${other},'verified','totp')`;
-  await db`insert into user_roles(user_id,role) values(${other},'owner')`;
+  await asUser(owner, async (sql) => {
+    const [grant] = await sql`select public.change_global_role(
+      ${other},'owner','grant','qa-owner-grant-001','Synthetic second-owner grant') as id`;
+    assert(grant.id);
+  });
   assert.equal((await db`select count(*) from role_change_audit`)[0].count, "1");
   await assert.rejects(
-    db`insert into user_roles(user_id,role) values(${other},'owner')`,
-    /duplicate key/,
+    asUser(
+      owner,
+      (sql) => sql`select public.change_global_role(
+      ${other},'owner','grant','qa-owner-grant-002','Duplicate owner grant')`,
+    ),
+    /ROLE_ALREADY_GRANTED/,
   );
-  await db`delete from user_roles where user_id=${other} and role='owner'`;
+  await asUser(
+    owner,
+    (sql) => sql`select public.change_global_role(
+    ${other},'owner','revoke','qa-owner-revoke-001','Synthetic owner role revocation')`,
+  );
+  await asUser(other, async (sql) =>
+    assert.equal((await sql`select public.is_staff(${other}) as allowed`)[0].allowed, false),
+  );
   await assert.rejects(
-    db`delete from user_roles where user_id=${owner} and role='owner'`,
+    asUser(
+      owner,
+      (sql) => sql`select public.change_global_role(
+      ${owner},'owner','revoke','qa-owner-revoke-002','Attempt to remove final owner')`,
+    ),
     /LAST_OWNER/,
   );
   await assert.rejects(
-    db`select public.bootstrap_first_owner(${guest},'ticket-12345')`,
-    /OWNER_EXISTS/,
+    asUser(guest, (sql) => sql`select public.bootstrap_first_owner()`),
+    /BOOTSTRAP_NOT_AUTHORIZED/,
+  );
+  await assert.rejects(
+    asUser(
+      guest,
+      (sql) => sql`select public.change_global_role(
+      ${guest},'owner','grant','qa-customer-escalation','Ordinary user escalation attempt')`,
+    ),
+    /OWNER_MFA_REQUIRED/,
   );
   await asUser(guest, async (sql) =>
     assert.equal((await sql`select id from role_change_audit`).length, 0),
   );
   assert.equal((await db`select count(*) from role_change_audit`)[0].count, "2");
   console.log(
-    "PASS proposed owner identity guard, duplicate denial, last-owner protection and audit",
+    "PASS proposed owner role lifecycle, audit, MFA, duplicate denial and last-owner protection",
   );
   await db.unsafe(
     readFileSync(
@@ -1300,30 +1330,126 @@ try {
     password,
     database: "urban_owner_test",
     ssl: false,
-    max: 1,
+    max: 4,
   });
   try {
-    const first = randomUUID();
-    await ownerTest`insert into auth.users(id,email_confirmed_at,is_anonymous) values(${first},now(),false)`;
-    await ownerTest`insert into auth.mfa_factors(user_id,status,factor_type) values(${first},'verified','totp')`;
-    await ownerTest.begin(async (sql) => {
-      await sql`set local role service_role`;
-      const [grant] = await sql`select public.bootstrap_first_owner(${first},'ticket-12345') as id`;
-      assert(grant.id);
-    });
+    const first = randomUUID(),
+      second = randomUUID(),
+      stranger = randomUUID(),
+      unverified = randomUUID(),
+      noMfa = randomUUID(),
+      anonymous = randomUUID(),
+      approver = randomUUID();
+    await ownerTest`insert into auth.users(id,email_confirmed_at,is_anonymous) values
+      (${first},now(),false),(${second},now(),false),(${stranger},now(),false),
+      (${unverified},null,false),(${noMfa},now(),false),(${anonymous},now(),true),
+      (${approver},now(),false)`;
+    await ownerTest`insert into auth.mfa_factors(user_id,status,factor_type) values
+      (${first},'verified','totp'),(${second},'verified','totp'),
+      (${stranger},'verified','totp'),(${unverified},'verified','totp'),
+      (${anonymous},'verified','totp')`;
+    const authorizedInsert = (target, ref) => ownerTest`
+      insert into public.owner_bootstrap_authorizations
+        (target_user_id,approved_by,operator_ref,expires_at)
+      values(${target},'synthetic-operator',${ref},statement_timestamp()+interval '1 hour')`;
+    await authorizedInsert(first, "qa-bootstrap-first-001");
+    await authorizedInsert(second, "qa-bootstrap-second-001");
+    await authorizedInsert(unverified, "qa-bootstrap-unverified-001");
+    await authorizedInsert(noMfa, "qa-bootstrap-no-mfa-001");
+    await authorizedInsert(anonymous, "qa-bootstrap-anonymous-001");
+    const asCandidate = (user, aal = "aal2", action = (sql) => sql`select 1`) =>
+      ownerTest.begin(async (sql) => {
+        await sql`set local role authenticated`;
+        await sql`select set_config('request.jwt.claim.sub',${user},true)`;
+        await sql`select set_config('request.jwt.claim.aal',${aal},true)`;
+        return action(sql);
+      });
+    assert.equal(
+      (
+        await asCandidate(
+          first,
+          "aal2",
+          (sql) => sql`select public.owner_bootstrap_status() as status`,
+        )
+      )[0].status,
+      "ready",
+    );
+    assert.equal(
+      (
+        await asCandidate(
+          stranger,
+          "aal2",
+          (sql) => sql`select public.owner_bootstrap_status() as status`,
+        )
+      )[0].status,
+      "not_authorized",
+    );
+    await assert.rejects(
+      asCandidate(stranger, "aal2", (sql) => sql`select public.bootstrap_first_owner()`),
+      /BOOTSTRAP_NOT_AUTHORIZED/,
+    );
+    await assert.rejects(
+      asCandidate(noMfa, "aal2", (sql) => sql`select public.bootstrap_first_owner()`),
+      /MFA_NOT_ENROLLED/,
+    );
+    await assert.rejects(
+      asCandidate(unverified, "aal2", (sql) => sql`select public.bootstrap_first_owner()`),
+      /EMAIL_UNVERIFIED/,
+    );
+    await assert.rejects(
+      asCandidate(anonymous, "aal2", (sql) => sql`select public.bootstrap_first_owner()`),
+      /IDENTITY_UNAVAILABLE/,
+    );
+    await assert.rejects(
+      asCandidate(first, "aal1", (sql) => sql`select public.bootstrap_first_owner()`),
+      /MFA_REQUIRED/,
+    );
+    await assert.rejects(
+      ownerTest.begin(async (sql) => {
+        await sql`set local role service_role`;
+        return sql`select public.bootstrap_first_owner()`;
+      }),
+      /permission denied/,
+    );
+    await assert.rejects(
+      ownerTest.begin(async (sql) => {
+        await sql`set local role anon`;
+        return sql`select public.bootstrap_first_owner()`;
+      }),
+      /permission denied/,
+    );
+    const attempts = await Promise.allSettled([
+      asCandidate(first, "aal2", (sql) => sql`select public.bootstrap_first_owner() as id`),
+      asCandidate(second, "aal2", (sql) => sql`select public.bootstrap_first_owner() as id`),
+    ]);
+    assert.equal(attempts.filter((item) => item.status === "fulfilled").length, 1);
+    assert.match(
+      attempts.find((item) => item.status === "rejected").reason.message,
+      /OWNER_EXISTS/,
+    );
+    const winnerIndex = attempts.findIndex((item) => item.status === "fulfilled");
+    const winner = winnerIndex === 0 ? first : second;
+    const ticket = winnerIndex === 0 ? "qa-bootstrap-first-001" : "qa-bootstrap-second-001";
+    assert(attempts[winnerIndex].value[0].id);
     assert.equal(
       (await ownerTest`select count(*) from user_roles where role='owner'`)[0].count,
       "1",
     );
-    assert.equal(
-      (await ownerTest`select operator_ref from role_change_audit`)[0].operator_ref,
-      "ticket-12345",
-    );
+    const [audit] = await ownerTest`select actor_id,approved_by,operator_ref,new_role
+      from role_change_audit where target_id=${winner} and new_role='owner'`;
+    assert.equal(audit.actor_id, winner);
+    assert.equal(audit.approved_by, "synthetic-operator");
+    assert.equal(audit.operator_ref, ticket);
+    const [consumed] = await ownerTest`select consumed_by from owner_bootstrap_authorizations
+      where target_user_id=${winner} and operator_ref=${ticket}`;
+    assert.equal(consumed.consumed_by, winner);
     await assert.rejects(
-      ownerTest`select public.bootstrap_first_owner(${first},'ticket-12345')`,
-      /OWNER_EXISTS/,
+      asCandidate(winner, "aal2", (sql) => sql`select public.bootstrap_first_owner()`),
+      /OWNER_BOOTSTRAP_ALREADY_CONSUMED/,
     );
-    console.log("PASS synthetic first-owner bootstrap and audited service-role grant");
+    console.log(
+      "PASS caller-bound first-owner bootstrap, MFA, authorization replay and concurrent winner tests",
+    );
   } finally {
     await ownerTest.end();
   }

@@ -371,6 +371,7 @@ try {
         password: randomUUID() + "A1!",
       };
       let userId;
+      let totpSecret;
       if (role === "customer A") {
         step = "registration mode switching at " + width;
         await page.goto("/auth");
@@ -600,6 +601,7 @@ try {
             .replace(/[^a-z0-9_]/gi, "")
             .slice(0, 64);
         assert(factor.totp?.secret);
+        totpSecret = factor.totp.secret;
         diagnostic = "";
         step = "MFA code verification " + role;
         if (Date.now() % 30000 > 26000) await wait(4100);
@@ -610,28 +612,50 @@ try {
           .getByText("Two-factor verification active for this session.", { exact: true })
           .waitFor();
         if (role === "admin" && hardenedContract && width === 390) {
-          step = "synthetic first-owner bootstrap";
-          const bootstrap = await auth.rpc("bootstrap_first_owner", {
-            p_user: userId,
-            p_operator_ref: "phase6-browser-" + randomUUID(),
-          });
-          assert(!bootstrap.error, bootstrap.error?.message);
+          step = "operator approval for synthetic first-owner bootstrap";
+          const ticket = "phase8-browser-" + randomUUID();
+          await database`
+            insert into public.owner_bootstrap_authorizations
+              (target_user_id,approved_by,operator_ref,expires_at)
+            values(${userId},'synthetic-operator',${ticket},statement_timestamp()+interval '1 hour')
+          `;
+          await page.reload();
+          await page.getByRole("heading", { name: "Business owner onboarding" }).waitFor();
+          step = "caller-bound synthetic first-owner bootstrap from profile";
+          page.once("dialog", (dialog) => void dialog.accept());
+          await page.getByRole("button", { name: "Complete owner onboarding" }).click();
+          await page.waitForURL("**/auth", { timeout: 20000 });
           const [owner] = await database`
             select role from public.user_roles where user_id=${userId} and property_id is null
               and role='owner'
           `;
           assert.equal(owner?.role, "owner");
           const [audit] = await database`
-            select action,new_role from public.role_change_audit
+            select action,new_role,approved_by,operator_ref from public.role_change_audit
             where target_id=${userId} and action='INSERT' and new_role='owner'
           `;
           assert.equal(audit?.new_role, "owner");
-          const repeat = await auth.rpc("bootstrap_first_owner", {
-            p_user: userId,
-            p_operator_ref: "phase6-repeat-" + randomUUID(),
-          });
-          assert.match(repeat.error?.message ?? "", /OWNER_EXISTS/);
-          log("synthetic verified owner bootstrap, audit and existing-owner rejection passed");
+          assert.equal(audit?.approved_by, "synthetic-operator");
+          assert.equal(audit?.operator_ref, ticket);
+          const [consumed] = await database`
+            select consumed_by from public.owner_bootstrap_authorizations
+            where target_user_id=${userId} and operator_ref=${ticket}
+          `;
+          assert.equal(consumed?.consumed_by, userId);
+          step = "owner fresh MFA sign-in after session revocation";
+          await page.locator(authClientReady).waitFor();
+          await page.locator("#in-email").fill(credentials.email);
+          await page.locator("#in-pass").fill(credentials.password);
+          await page.getByRole("button", { name: "Sign in", exact: true }).click();
+          await page.waitForURL("**/account/bookings");
+          await page.goto("/account/profile");
+          await page.getByText("Sign-in security", { exact: true }).click();
+          await page.getByLabel("Six-digit authenticator code").fill(testTotp(totpSecret));
+          await page.getByRole("button", { name: "Verify", exact: true }).click();
+          await page
+            .getByText("Two-factor verification active for this session.", { exact: true })
+            .waitFor();
+          log("caller-bound first-owner bootstrap, audit, session revocation and fresh MFA passed");
         }
       }
       return { page, context, userId, credentials };
