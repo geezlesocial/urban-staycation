@@ -112,6 +112,13 @@ function GalleryEditor({ initial }: { initial: { url: string; alt: string }[] })
   );
 }
 
+function toLocalDateTime(value?: string | null) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
 function ContentForm({
   kind,
   record,
@@ -126,6 +133,22 @@ function ContentForm({
   const edit = (fields: FormData) => {
     const gallery = parseGallery(text(fields, "gallery"));
     if (!gallery) return;
+    const requestedStatus = text(fields, "status");
+    const status =
+      requestedStatus === "published"
+        ? "published"
+        : requestedStatus === "scheduled"
+          ? "scheduled"
+          : "draft";
+    let scheduledAt: string | null = null;
+    if (status === "scheduled") {
+      const schedule = new Date(text(fields, "scheduledAt"));
+      if (!Number.isFinite(schedule.getTime()) || schedule.getTime() <= Date.now()) {
+        toast.error("Choose a publication time in the future.");
+        return;
+      }
+      scheduledAt = schedule.toISOString();
+    }
     const command: Extract<Edit, { kind: "content_item" }> = {
       kind: "content_item",
       mode: record ? "update" : "create",
@@ -142,7 +165,8 @@ function ContentForm({
         categorySlug: kind === "post" ? text(fields, "categorySlug") : "",
         seoTitle: text(fields, "seoTitle"),
         seoDescription: text(fields, "seoDescription"),
-        status: text(fields, "status") === "published" ? "published" : "draft",
+        status,
+        scheduledAt,
       },
     };
     save(command);
@@ -226,11 +250,25 @@ function ContentForm({
       <Field
         name="status"
         label="Visibility"
-        value={record?.status === "published" ? "published" : "draft"}
+        value={
+          record?.status === "published"
+            ? "published"
+            : record?.status === "scheduled"
+              ? "scheduled"
+              : "draft"
+        }
       >
         <option value="draft">Draft</option>
         <option value="published">Published now</option>
+        {kind !== "category" && <option value="scheduled">Schedule publication</option>}
       </Field>
+      <Field
+        name="scheduledAt"
+        label="Publish date and time (your local time)"
+        type="datetime-local"
+        value={toLocalDateTime(record?.scheduledAt)}
+        optional
+      />
       {record?.status === "archived" && (
         <p className="text-muted-foreground sm:col-span-2">
           Saving this item restores it as a draft or republishes it.

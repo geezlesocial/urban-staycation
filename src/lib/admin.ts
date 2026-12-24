@@ -303,7 +303,8 @@ export const editSchema = z.discriminatedUnion("kind", [
         categorySlug: z.union([z.literal(""), slug]),
         seoTitle: z.string().trim().max(120),
         seoDescription: z.string().trim().max(320),
-        status: z.enum(["draft", "published"]),
+        status: z.enum(["draft", "published", "scheduled"]),
+        scheduledAt: z.iso.datetime({ offset: true }).nullable(),
       }),
     })
     .superRefine((command, context) => {
@@ -339,6 +340,27 @@ export const editSchema = z.discriminatedUnion("kind", [
           code: "custom",
           path: ["fields", "imageAlt"],
           message: "Add descriptive alt text for the featured image.",
+        });
+      if (
+        command.fields.status === "scheduled" &&
+        (!command.fields.scheduledAt || Date.parse(command.fields.scheduledAt) <= Date.now())
+      )
+        context.addIssue({
+          code: "custom",
+          path: ["fields", "scheduledAt"],
+          message: "Choose a publication time in the future.",
+        });
+      if (command.contentKind === "category" && command.fields.status === "scheduled")
+        context.addIssue({
+          code: "custom",
+          path: ["fields", "status"],
+          message: "Blog categories cannot be scheduled.",
+        });
+      if (command.fields.status !== "scheduled" && command.fields.scheduledAt)
+        context.addIssue({
+          code: "custom",
+          path: ["fields", "scheduledAt"],
+          message: "A publication time is only valid for scheduled content.",
         });
     }),
   z.object({

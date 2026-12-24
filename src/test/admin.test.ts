@@ -110,6 +110,7 @@ describe("Staff authorisation", () => {
         seoTitle: "Guest guide",
         seoDescription: "How to prepare for a stay.",
         status: "draft",
+        scheduledAt: null,
       },
     };
     expect(editSchema.safeParse(page).success).toBe(true);
@@ -117,6 +118,33 @@ describe("Staff authorisation", () => {
       editSchema.safeParse({
         ...page,
         fields: { ...page.fields, imageAlt: "" },
+      }).success,
+    ).toBe(false);
+    expect(
+      editSchema.safeParse({
+        ...page,
+        fields: {
+          ...page.fields,
+          status: "scheduled",
+          scheduledAt: "2030-01-02T09:00:00.000Z",
+        },
+      }).success,
+    ).toBe(true);
+    expect(
+      editSchema.safeParse({
+        ...page,
+        fields: { ...page.fields, status: "scheduled" },
+      }).success,
+    ).toBe(false);
+    expect(
+      editSchema.safeParse({
+        ...page,
+        contentKind: "category",
+        fields: {
+          ...page.fields,
+          status: "scheduled",
+          scheduledAt: "2030-01-02T09:00:00.000Z",
+        },
       }).success,
     ).toBe(false);
     expect(

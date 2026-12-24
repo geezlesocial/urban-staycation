@@ -7,6 +7,8 @@ This checkpoint adds an initial working content-management vertical and listing 
 - Global owners and admins receive the new Content section. Staff and support cannot open or mutate it.
 - Admins can create, edit, publish, draft, archive, and restore pages, blog posts, and blog categories.
 - Gallery editing uses labeled HTTPS URL and alt-text controls with add/remove actions; archival asks for confirmation.
+- Featured images now have editable alt text and server-side validation. Older records remain compatible and use the title as the public image's accessible label when they have no saved alt text.
+- Pages and posts support scheduled publication. The saved schedule is an ISO timestamp; public routes reveal scheduled content only once the server clock reaches the selected time.
 - Content records use version comparisons before updates, retain up to 30 prior snapshots per item, and render plain text rather than trusted HTML.
 - Public `/blog`, `/blog/$slug`, and `/pages/$slug` routes show published records only. The nested story route now renders through the blog parent's outlet. Blog search and category filtering run in the public browser.
 - Listing galleries accept HTTPS image links, direct MP4/WebM/OGV URLs, and YouTube/Vimeo embeds. Existing private property-photo upload behavior is preserved.
@@ -49,10 +51,13 @@ The existing admin payment view is read-only. It reports sandbox configuration a
 
 ## Local validation checkpoint
 
+The latest complete CI result before scheduled publication is [run 51549476373](https://github.com/geezlesocial/urban-staycation/actions/runs/51549476373), which passed on `961e7b69a1c36e286164093daeea47f35bb5c1cd`. It verified the CMS category, post, page, gallery, publication, edit, archive, and public-route journey using synthetic identities and disposable Supabase. It did not cover the later scheduled-publication change.
+
 - TypeScript: `tsc --noEmit` passed.
 - ESLint: passed with exit code 0.
 - Unit suite: 26 files, 171 tests passed with one worker. The default two-worker run hit two Windows worker-start timeouts after 24 files and 165 passing tests; the single-worker retry completed cleanly.
 - Production build: Vite client, SSR and Nitro output completed successfully.
+- Scheduled-publication local tests: 173 tests across 27 files passed with one worker; scheduled visibility is covered by deterministic unit tests. This local run does not verify owner-hosted storage or database configuration.
 - Local route check: `/blog` returned HTTP 200 with its expected heading and empty state on the existing development server.
-- Hosted staging, Supabase CMS persistence, authenticated editor, file upload, CMS-specific PostgreSQL integration, provider and marketplace acceptance: not performed.
-- GitHub Actions run [51531952250](https://github.com/geezlesocial/urban-staycation/actions/runs/51531952250) passed on exact head `c807ebfa5ffd8ba52853e630dae77e4e48cfc8b1`. Disposable PostgreSQL integration and isolated browser acceptance passed, including navigation through all 19 admin sections. The browser run did not verify CMS writes or media uploads because the required server-only credential and private storage policies are absent.
+- Owner-hosted staging, CMS file upload, payment-provider, affiliate and marketplace acceptance: not performed.
+- CI CMS writes use disposable Supabase with a test-only server credential. The owner-controlled staging project still needs its own server-side credential and private storage policies before hosted CMS writes or uploads can be accepted.

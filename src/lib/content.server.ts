@@ -4,10 +4,11 @@ import type { Json } from "@/integrations/supabase/types";
 import { checked, requireStaff, type Caller } from "./access.server";
 import { limitActions, securityEvent } from "./policy.server";
 import type { DeskFilter, Edit } from "./admin";
+import { isPublicContent } from "./content.policy";
 
 export const contentKinds = ["page", "post", "category"] as const;
 export type ContentKind = (typeof contentKinds)[number];
-export type ContentStatus = "draft" | "published" | "archived";
+export type ContentStatus = "draft" | "published" | "scheduled" | "archived";
 type ContentSnapshot = Omit<ContentFields, "status"> & { status: ContentStatus };
 
 const galleryItem = z.object({
@@ -34,7 +35,8 @@ const fieldsSchema = z.object({
   ]),
   seoTitle: z.string().trim().max(120),
   seoDescription: z.string().trim().max(320),
-  status: z.enum(["draft", "published"]),
+  status: z.enum(["draft", "published", "scheduled"]),
+  scheduledAt: z.iso.datetime({ offset: true }).nullable().default(null),
 });
 
 export type ContentFields = z.infer<typeof fieldsSchema>;
@@ -49,10 +51,10 @@ export type ContentRecord = Omit<ContentFields, "status"> & { status: ContentSta
 };
 
 const snapshotSchema = fieldsSchema.omit({ status: true }).extend({
-  status: z.enum(["draft", "published", "archived"]),
+  status: z.enum(["draft", "published", "scheduled", "archived"]),
 });
 const recordSchema = fieldsSchema.omit({ status: true }).extend({
-  status: z.enum(["draft", "published", "archived"]),
+  status: z.enum(["draft", "published", "scheduled", "archived"]),
   kind: z.enum(contentKinds),
   createdAt: z.iso.datetime({ offset: true }),
   createdBy: z.uuid(),
@@ -114,7 +116,10 @@ export async function loadContentAdmin(caller: Caller, offset: number, filter?: 
     const rows = (result.data ?? []).flatMap((row) => {
       const kind = contentKindFromKey(row.key);
       const record = parseRecord(row.value);
-      return kind && record?.kind === kind ? [record] : [];
+      if (!kind || record?.kind !== kind) return [];
+      if (record.status === "scheduled" && isPublicContent(record.status, record.scheduledAt))
+        return [{ ...record, status: "published" as const, publishedAt: record.scheduledAt }];
+      return [record];
     });
     return {
       section: "content" as const,
@@ -142,6 +147,15 @@ export async function saveContent(
   const fields = toFields(command);
   if (fields.imageUrl && !fields.imageAlt)
     throw new Error("Add descriptive alt text for the featured image.");
+  if (
+    fields.status === "scheduled" &&
+    (!fields.scheduledAt || Date.parse(fields.scheduledAt) <= Date.now())
+  )
+    throw new Error("Choose a publication time in the future.");
+  if (command.contentKind === "category" && fields.status === "scheduled")
+    throw new Error("Blog categories cannot be scheduled.");
+  if (fields.status !== "scheduled" && fields.scheduledAt)
+    throw new Error("Clear the publication time unless this content is scheduled.");
   if (command.contentKind === "category" && fields.categorySlug)
     throw new Error("A category cannot be nested inside another category.");
   if (command.contentKind === "post" && fields.categorySlug) {
@@ -283,7 +297,8 @@ export async function publishedContent(
     if (result.error) return slug ? null : [];
     const records = (result.data ?? []).flatMap((row) => {
       const record = parseRecord(row.value);
-      return record?.kind === kind && record.status === "published" ? [record] : [];
+      const visible = record ? isPublicContent(record.status, record.scheduledAt) : false;
+      return record?.kind === kind && visible ? [record] : [];
     });
     return slug ? (records.find((record) => record.slug === slug) ?? null) : records;
   } catch {

@@ -808,8 +808,41 @@ try {
         await panel.getByRole("heading", { name: pageTitle, exact: true }).waitFor();
         await panel.goto("/pages/" + pageSlug);
         await panel.getByText("Public page acceptance body.", { exact: true }).waitFor();
+
+        step = "CMS scheduled post hidden until publication time";
+        await panel.goto("/admin/content");
+        const scheduledTitle = "Scheduled story " + suffix;
+        const scheduledSlug = "scheduled-story-" + suffix;
+        const scheduledFor = new Date(Date.now() + 86_400_000);
+        const scheduledLocal = new Date(
+          scheduledFor.getTime() - scheduledFor.getTimezoneOffset() * 60_000,
+        )
+          .toISOString()
+          .slice(0, 16);
+        const scheduledEditor = panel.locator("details").filter({ hasText: "Create post" }).first();
+        await scheduledEditor.locator("summary").click();
+        await scheduledEditor.getByLabel("Title", { exact: true }).fill(scheduledTitle);
+        await scheduledEditor.getByLabel("URL slug").fill(scheduledSlug);
+        await scheduledEditor.getByLabel("Page or article text").fill("Scheduled story body.");
+        await scheduledEditor.getByLabel("Visibility").selectOption("scheduled");
+        await scheduledEditor
+          .getByLabel("Publish date and time (your local time)")
+          .fill(scheduledLocal);
+        await scheduledEditor.getByRole("button", { name: "Create post" }).click();
+        await panel.getByRole("heading", { name: scheduledTitle, exact: true }).waitFor();
+        await panel.goto("/blog");
+        const scheduledLink = panel.getByRole("link", { name: scheduledTitle, exact: true });
+        assert.equal(await scheduledLink.count(), 0);
+        const dueAt = new Date(Date.now() - 60_000).toISOString();
+        await database`
+          update public.site_settings
+          set value=jsonb_set(value,'{scheduledAt}',to_jsonb(${dueAt}::text),true), updated_at=now()
+          where key=${"cms:v1:post:" + scheduledSlug}
+        `;
+        await panel.reload();
+        await scheduledLink.waitFor();
         log(
-          "CMS category, post, page, gallery, publication, edit, archive and public routes passed",
+          "CMS category, post, page, gallery, scheduled publication, edit, archive and public routes passed",
         );
       }
       if (path === "/admin/pricing") {
