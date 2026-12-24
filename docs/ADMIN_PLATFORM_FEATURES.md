@@ -53,4 +53,5 @@ The existing admin payment view is read-only. It reports sandbox configuration a
 - Unit suite: 26 files, 171 tests passed with one worker. The default two-worker run hit two Windows worker-start timeouts after 24 files and 165 passing tests; the single-worker retry completed cleanly.
 - Production build: Vite client, SSR and Nitro output completed successfully.
 - Local route check: `/blog` returned HTTP 200 with its expected heading and empty state on the existing development server.
-- Hosted staging, Supabase CMS persistence, authenticated editor, file upload, PostgreSQL integration, provider and marketplace acceptance: not performed.
+- Hosted staging, Supabase CMS persistence, authenticated editor, file upload, CMS-specific PostgreSQL integration, provider and marketplace acceptance: not performed.
+- GitHub Actions run [51531952250](https://github.com/geezlesocial/urban-staycation/actions/runs/51531952250) passed on exact head `c807ebfa5ffd8ba52853e630dae77e4e48cfc8b1`. Disposable PostgreSQL integration and isolated browser acceptance passed, including navigation through all 19 admin sections. The browser run did not verify CMS writes or media uploads because the required server-only credential and private storage policies are absent.
