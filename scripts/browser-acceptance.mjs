@@ -963,7 +963,7 @@ try {
       width + " admin index and 19 sections, promotion creation, activation, pause and CSV passed",
     );
     const guest = customer.page,
-      desk = support.page;
+      desk = manager.page;
     const button = (page, name) => page.getByRole("button", { name, exact: true });
     const subject = "Question " + randomUUID();
     const answer = "Reply " + randomUUID();
@@ -1024,7 +1024,7 @@ try {
     assert(!(await stranger.auth.signInWithPassword(other.credentials)).error);
     const [thread] =
       await database`select id,assigned_to,status from public.conversations where user_id=${customer.userId}`;
-    assert(thread.assigned_to === support.userId && thread.status === "resolved");
+    assert(thread.assigned_to === manager.userId && thread.status === "resolved");
     for (const [table, column] of [
       ["conversations", "id"],
       ["messages", "conversation_id"],
@@ -1035,8 +1035,8 @@ try {
     await stranger.auth.signOut();
     step = "staff grant revocation";
     await database`delete from user_roles where user_id=${support.userId} and role='support'`;
-    await desk.goto("/admin/messages");
-    await desk.waitForURL("**/account/profile");
+    await support.page.goto("/admin/messages");
+    await support.page.waitForURL("**/account/profile");
     log(width + " MFA enrollment, rejection before verification and staff grant revocation passed");
     step = "compare saved stays " + width;
     const second = randomUUID();
