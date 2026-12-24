@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -126,15 +126,16 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
     retry: 1,
   });
   const routingPage = routing.data?.pages[0];
-  const supervisorRouting = routingPage?.supervisor && routingPage.ready
-    ? {
-        ...routingPage,
-        conversations:
-          routing.data?.pages.flatMap((page) =>
-            page.supervisor && page.ready ? page.conversations : [],
-          ) ?? [],
-      }
-    : undefined;
+  const supervisorRouting = useMemo(() => {
+    if (!routingPage?.supervisor || !routingPage.ready) return undefined;
+    return {
+      ...routingPage,
+      conversations:
+        routing.data?.pages.flatMap((page) =>
+          page.supervisor && page.ready ? page.conversations : [],
+        ) ?? [],
+    };
+  }, [routing.data, routingPage]);
   const displayedThreads = supervisorRouting?.conversations ?? threads.data ?? [];
   const thread = displayedThreads.find((item) => item.id === selected);
   const id = thread?.id ?? "";

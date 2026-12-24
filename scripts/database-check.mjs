@@ -398,7 +398,11 @@ try {
     false,
   );
   await assert.rejects(
-    asUser(owner, (sql) => sql`select public.support_route_conversation(${thread},${owner},${support},'Banned agent')`),
+    asUser(
+      owner,
+      (sql) =>
+        sql`select public.support_route_conversation(${thread},${owner},${support},'Banned agent')`,
+    ),
     /INELIGIBLE_AGENT/,
   );
   await db`update auth.users set banned_until=null where id=${support}`;
@@ -413,29 +417,49 @@ try {
     false,
   );
   await assert.rejects(
-    asUser(owner, (sql) => sql`select public.support_route_conversation(${thread},${owner},${support},'MFA missing')`),
+    asUser(
+      owner,
+      (sql) =>
+        sql`select public.support_route_conversation(${thread},${owner},${support},'MFA missing')`,
+    ),
     /INELIGIBLE_AGENT/,
   );
   await db`insert into auth.mfa_factors(user_id,status,factor_type) values(${support},'verified','totp')`;
   completedRlsScenarios.add("support_access_revoked_by_mfa");
   await assert.rejects(
-    asUser(guest, (sql) => sql`select public.support_route_conversation(${thread},${owner},${support},'Unauthorized route')`),
+    asUser(
+      guest,
+      (sql) =>
+        sql`select public.support_route_conversation(${thread},${owner},${support},'Unauthorized route')`,
+    ),
     /FORBIDDEN/,
   );
   await assert.rejects(
-    asUser(owner, (sql) => sql`select public.support_route_conversation(${thread},${owner},${guest},'Customer target')`),
+    asUser(
+      owner,
+      (sql) =>
+        sql`select public.support_route_conversation(${thread},${owner},${guest},'Customer target')`,
+    ),
     /INELIGIBLE_AGENT/,
   );
   await assert.rejects(
-    asUser(owner, (sql) => sql`select public.support_route_conversation(${thread},${owner},${inactiveSupport},'Unverified agent')`),
+    asUser(
+      owner,
+      (sql) =>
+        sql`select public.support_route_conversation(${thread},${owner},${inactiveSupport},'Unverified agent')`,
+    ),
     /INELIGIBLE_AGENT/,
   );
-  await asUser(owner, (sql) =>
-    sql`select public.support_route_conversation(${thread},${owner},${support},'Initial supervisor assignment')`,
+  await asUser(
+    owner,
+    (sql) =>
+      sql`select public.support_route_conversation(${thread},${owner},${support},'Initial supervisor assignment')`,
   );
-  const [routed] = await asUser(owner, (sql) =>
-    sql`select id,assigned_to,priority,unread,total_count from public.support_routing_conversations()
-      where id=${thread}`,
+  const [routed] = await asUser(
+    owner,
+    (sql) =>
+      sql`select id,assigned_to,priority,unread,total_count from public.support_routing_conversations()
+        where id=${thread}`,
   );
   assert.equal(routed.assigned_to, support);
   assert.equal(routed.priority, "normal");
