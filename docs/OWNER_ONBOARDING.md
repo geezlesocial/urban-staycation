@@ -48,6 +48,7 @@ If the owner loses MFA, verify identity and recovery authority outside the appli
 
 ## Current limitations
 
+- Exact-head CI run [51574792977](https://github.com/geezlesocial/urban-staycation/actions/runs/51574792977) passed on commit `b8d0bae4a1c7aaf9c73cb70bb3668804a4a2c6b0`. It covered the disposable PostgreSQL owner authorization, replay, concurrency and audit checks, plus synthetic browser bootstrap, session sign-out and fresh MFA sign-in. TypeScript, ESLint, all 173 unit tests, production build and native checks also passed. This is isolated CI evidence only.
 - `docs/managed-proposals/002_owner_controls.sql` is still a proposal. It has not been applied to the hosted Lovable database or the user’s independent staging project by this implementation.
 - Hosted acceptance is pending: managed schema review, regenerated Supabase types, operator authorization, RLS/RPC denial checks and an independently verified synthetic staging identity.
 - Role membership changes are checked against current database role rows on privileged calls. The bootstrap success path globally signs out the candidate. Immediate revocation of already-issued access JWTs for another user must be verified against the managed Auth project’s revocation behavior before relying on it as an immediate session kill switch.
