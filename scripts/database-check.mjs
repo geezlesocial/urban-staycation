@@ -360,7 +360,14 @@ try {
     "non-assignee transcript read",
     "cross-property booking read",
   ]);
-  for (const gap of findings) console.warn("::warning::Managed RLS release blocker - " + gap);
+  for (const gap of findings)
+    console.warn(
+      "::warning::Expected pre-remediation baseline reproduction in disposable PostgreSQL; a hosted database still at this baseline blocks release - " +
+        gap,
+    );
+  console.log(
+    "PASS vulnerable baseline reproduced before applying managed access proposals; hardened-contract checks follow",
+  );
   console.log(
     "PASS anonymous and housekeeping restrictions, support write denial and role protection",
   );
@@ -377,6 +384,9 @@ try {
     ),
   );
   assert.deepEqual(await checkPrivileges(db), []);
+  console.log(
+    "PASS post-proposal disposable RLS check: all three baseline findings are denied after proposals 001 and 003",
+  );
   const inactiveSupport = randomUUID();
   await db`insert into auth.users(id) values(${inactiveSupport})`;
   await db`insert into user_roles(user_id,role) values(${inactiveSupport},'support')`;
