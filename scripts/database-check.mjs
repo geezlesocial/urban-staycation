@@ -464,42 +464,68 @@ try {
   assert.equal(routed.assigned_to, support);
   assert.equal(routed.priority, "normal");
   assert.equal(routed.total_count, "1");
-  const [firstRoutingPage] = await asUser(owner, (sql) =>
-    sql`select * from public.support_routing_conversations(null,null,'all',null,null,'recent',1,0)`,
+  const [firstRoutingPage] = await asUser(
+    owner,
+    (sql) =>
+      sql`select * from public.support_routing_conversations(null,null,'all',null,null,'recent',1,0)`,
   );
   assert.equal(firstRoutingPage.total_count, "1");
   assert.equal(
-    (await asUser(owner, (sql) =>
-      sql`select * from public.support_routing_conversations(null,null,'all',null,null,'recent',1,1)`,
-    )).length,
+    (
+      await asUser(
+        owner,
+        (sql) =>
+          sql`select * from public.support_routing_conversations(null,null,'all',null,null,'recent',1,1)`,
+      )
+    ).length,
     0,
   );
-  assert.equal((await asUser(owner, (sql) => sql`select * from public.support_routing_agents()`)).length, 2);
-  const [metrics] = await asUser(owner, (sql) => sql`select * from public.support_routing_metrics()`);
+  assert.equal(
+    (await asUser(owner, (sql) => sql`select * from public.support_routing_agents()`)).length,
+    2,
+  );
+  const [metrics] = await asUser(
+    owner,
+    (sql) => sql`select * from public.support_routing_metrics()`,
+  );
   assert.equal(Number(metrics.assigned) >= 1, true);
-  const [notification] = await asUser(support, (sql) =>
-    sql`select * from public.my_support_assignment_notifications()`
+  const [notification] = await asUser(
+    support,
+    (sql) => sql`select * from public.my_support_assignment_notifications()`,
   );
   assert.equal(notification.conversation_id, thread);
-  await asUser(support, (sql) =>
-    sql`select public.mark_support_assignment_notification_read(${notification.id})`,
+  await asUser(
+    support,
+    (sql) => sql`select public.mark_support_assignment_notification_read(${notification.id})`,
   );
   await assert.rejects(
-    asUser(support, (sql) => sql`select public.support_route_conversation(${thread},${support},${otherSupport},'Agent cannot reassign')`),
+    asUser(
+      support,
+      (sql) =>
+        sql`select public.support_route_conversation(${thread},${support},${otherSupport},'Agent cannot reassign')`,
+    ),
     /FORBIDDEN/,
   );
-  await asUser(support, (sql) =>
-    sql`select public.support_manage_escalation(${thread},'request','Needs supervisor review')`,
+  await asUser(
+    support,
+    (sql) => sql`select public.support_manage_escalation(${thread},'request','Needs supervisor review')`,
   );
-  await asUser(owner, (sql) =>
-    sql`select public.support_set_conversation_priority(${thread},'urgent','Guest arrival is today')`,
+  await asUser(
+    owner,
+    (sql) => sql`select public.support_set_conversation_priority(${thread},'urgent','Guest arrival is today')`,
   );
   await assert.rejects(
-    asUser(support, (sql) => sql`select public.support_set_conversation_priority(${thread},'low','Agent cannot set manager priority')`),
+    asUser(
+      support,
+      (sql) =>
+        sql`select public.support_set_conversation_priority(${thread},'low','Agent cannot set manager priority')`,
+    ),
     /FORBIDDEN/,
   );
-  await asUser(owner, (sql) =>
-    sql`select public.support_route_conversation(${thread},${support},${otherSupport},'Move to second agent')`,
+  await asUser(
+    owner,
+    (sql) =>
+      sql`select public.support_route_conversation(${thread},${support},${otherSupport},'Move to second agent')`,
   );
   await asUser(support, async (sql) => {
     assert.equal((await sql`select id from conversations where id=${thread}`).length, 0);
