@@ -6,6 +6,7 @@ This checkpoint adds an initial working content-management vertical and listing 
 
 - Global owners and admins receive the new Content section. Staff and support cannot open or mutate it.
 - Admins can create, edit, publish, draft, archive, and restore pages, blog posts, and blog categories.
+- Gallery editing uses labeled HTTPS URL and alt-text controls with add/remove actions; archival asks for confirmation.
 - Content records use version comparisons before updates, retain up to 30 prior snapshots per item, and render plain text rather than trusted HTML.
 - Public `/blog`, `/blog/$slug`, and `/pages/$slug` routes show published records only. Blog search and category filtering run in the public browser.
 - Listing galleries accept HTTPS image links, direct MP4/WebM/OGV URLs, and YouTube/Vimeo embeds. Existing private property-photo upload behavior is preserved.

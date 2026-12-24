@@ -1,5 +1,7 @@
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { useState } from "react";
 import type { ContentRecord } from "@/lib/content.server";
 import type { Edit } from "@/lib/admin";
 import { card, Field, Form, type DeskData, type Save } from "./forms";
@@ -11,12 +13,103 @@ type Kind = "page" | "post" | "category";
 function parseGallery(value: string) {
   try {
     const parsed: unknown = JSON.parse(value || "[]");
-    if (!Array.isArray(parsed) || parsed.length > 30) throw new Error();
-    return parsed as { url: string; alt: string }[];
+    if (
+      !Array.isArray(parsed) ||
+      parsed.length > 30 ||
+      parsed.some(
+        (item) =>
+          typeof item !== "object" ||
+          item === null ||
+          typeof item.url !== "string" ||
+          typeof item.alt !== "string",
+      )
+    )
+      throw new Error();
+    const items = (parsed as { url: string; alt: string }[])
+      .map((item) => ({ url: item.url.trim(), alt: item.alt.trim() }))
+      .filter((item) => item.url || item.alt);
+    if (
+      items.length > 30 ||
+      items.some((item) => {
+        if (!item.url || !item.alt) return true;
+        try {
+          return new URL(item.url).protocol !== "https:";
+        } catch {
+          return true;
+        }
+      })
+    )
+      throw new Error();
+    return items;
   } catch {
-    toast.error("Gallery must be a JSON list of image objects, with at most 30 items.");
+    toast.error("Check the gallery image details and try again.");
     return null;
   }
+}
+
+function GalleryEditor({ initial }: { initial: { url: string; alt: string }[] }) {
+  const [items, setItems] = useState(initial);
+  const updateItem = (index: number, field: "url" | "alt", value: string) =>
+    setItems((current) =>
+      current.map((item, itemIndex) => (itemIndex === index ? { ...item, [field]: value } : item)),
+    );
+
+  return (
+    <fieldset className="grid min-w-0 gap-3 rounded-xl border p-3 sm:col-span-2">
+      <legend className="px-1 text-sm font-semibold">Gallery images</legend>
+      <p className="text-xs text-muted-foreground">
+        Add HTTPS image links and descriptive alt text. Up to 30 images; private uploads are not
+        available until storage access is configured.
+      </p>
+      {items.map((item, index) => (
+        <div key={index} className="grid min-w-0 gap-2 rounded-lg bg-muted/40 p-3 sm:grid-cols-2">
+          <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
+            Image URL {index + 1}
+            <Input
+              aria-label={`Gallery image ${index + 1} URL`}
+              type="url"
+              inputMode="url"
+              placeholder="https://example.com/image.jpg"
+              value={item.url}
+              onChange={(event) => updateItem(index, "url", event.target.value)}
+            />
+          </label>
+          <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
+            Alt text {index + 1}
+            <Input
+              aria-label={`Gallery image ${index + 1} alt text`}
+              value={item.alt}
+              maxLength={120}
+              placeholder="Describe the image"
+              onChange={(event) => updateItem(index, "alt", event.target.value)}
+            />
+          </label>
+          <div className="sm:col-span-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() =>
+                setItems((current) => current.filter((_, itemIndex) => itemIndex !== index))
+              }
+            >
+              Remove image {index + 1}
+            </Button>
+          </div>
+        </div>
+      ))}
+      <input type="hidden" name="gallery" value={JSON.stringify(items)} />
+      <div>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={items.length >= 30}
+          onClick={() => setItems((current) => [...current, { url: "", alt: "" }])}
+        >
+          Add gallery image
+        </Button>
+      </div>
+    </fieldset>
+  );
 }
 
 function ContentForm({
@@ -74,13 +167,7 @@ function ContentForm({
             value={record?.imageUrl}
             optional
           />
-          <Field
-            name="gallery"
-            label='Image gallery (JSON: [{"url":"https://…","alt":"…"}])'
-            type="textarea"
-            value={JSON.stringify(record?.gallery ?? [], null, 2)}
-            optional
-          />
+          <GalleryEditor initial={record?.gallery ?? []} />
         </>
       )}
       {kind !== "category" && (
@@ -112,13 +199,7 @@ function ContentForm({
                 ))}
             </Field>
           )}
-          <Field
-            name="gallery"
-            label='Image gallery (JSON: [{"url":"https://…","alt":"…"}])'
-            type="textarea"
-            value={JSON.stringify(record?.gallery ?? [], null, 2)}
-            optional
-          />
+          <GalleryEditor initial={record?.gallery ?? []} />
         </>
       )}
       <Field name="seoTitle" label="Search title" value={record?.seoTitle} optional />
@@ -194,14 +275,17 @@ export function ContentManager({ data, save }: { data: ContentData; save: Save }
               <Button
                 type="button"
                 variant="outline"
-                onClick={() =>
-                  save({
-                    kind: "content_archive",
-                    contentKind: record.kind,
-                    slug: record.slug,
-                    expectedVersion: record.updatedAt,
-                  })
-                }
+                onClick={() => {
+                  if (
+                    window.confirm(`Archive “${record.title}”? It will no longer appear publicly.`)
+                  )
+                    save({
+                      kind: "content_archive",
+                      contentKind: record.kind,
+                      slug: record.slug,
+                      expectedVersion: record.updatedAt,
+                    });
+                }}
               >
                 Archive
               </Button>

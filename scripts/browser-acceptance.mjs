@@ -689,6 +689,87 @@ try {
         await panel.getByRole("button", { name: "Refresh reference rates" }).click();
         await panel.getByText("Reference rates refreshed", { exact: true }).waitFor();
       }
+      if (path === "/admin/content" && width === 390) {
+        step = "CMS category create with gallery";
+        const suffix = randomUUID().replaceAll("-", "").slice(0, 12);
+        const categoryTitle = "Browser guide " + suffix;
+        const categorySlug = "browser-guide-" + suffix;
+        const categoryEditor = panel
+          .locator("details")
+          .filter({ hasText: "Create category" })
+          .first();
+        await categoryEditor.locator("summary").click();
+        await categoryEditor.getByLabel("Title").fill(categoryTitle);
+        await categoryEditor.getByLabel("URL slug").fill(categorySlug);
+        await categoryEditor.getByLabel("Visibility").selectOption("published");
+        await categoryEditor.getByRole("button", { name: "Add gallery image" }).click();
+        await categoryEditor
+          .getByLabel("Gallery image 1 URL")
+          .fill("https://images.example.invalid/category.jpg");
+        await categoryEditor.getByLabel("Gallery image 1 alt text").fill("City guide cover");
+        await categoryEditor.getByRole("button", { name: "Create category" }).click();
+        await panel.getByRole("heading", { name: categoryTitle, exact: true }).waitFor();
+
+        step = "CMS post create, publication and category filtering";
+        const postTitle = "Browser story " + suffix;
+        const postSlug = "browser-story-" + suffix;
+        const postEditor = panel.locator("details").filter({ hasText: "Create post" }).first();
+        await postEditor.locator("summary").click();
+        await postEditor.getByLabel("Title").fill(postTitle);
+        await postEditor.getByLabel("URL slug").fill(postSlug);
+        await postEditor.getByLabel("Summary").fill("A synthetic published story.");
+        await postEditor.getByLabel("Page or article text").fill("Browser acceptance story body.");
+        await postEditor.getByLabel("Blog category").selectOption(categorySlug);
+        await postEditor.getByLabel("Visibility").selectOption("published");
+        await postEditor.getByRole("button", { name: "Add gallery image" }).click();
+        await postEditor
+          .getByLabel("Gallery image 1 URL")
+          .fill("https://images.example.invalid/story.jpg");
+        await postEditor.getByLabel("Gallery image 1 alt text").fill("Story gallery image");
+        await postEditor.getByRole("button", { name: "Create post" }).click();
+        await panel.getByRole("heading", { name: postTitle, exact: true }).waitFor();
+        await panel.goto("/blog");
+        await panel.getByLabel("Filter stories by category").selectOption(categorySlug);
+        await panel.getByRole("link", { name: postTitle, exact: true }).waitFor();
+        await panel.getByRole("link", { name: postTitle, exact: true }).click();
+        await panel.getByText("Browser acceptance story body.", { exact: true }).waitFor();
+        await panel.getByRole("img", { name: "Story gallery image" }).waitFor();
+
+        step = "CMS post edit and archive confirmation";
+        const editedTitle = postTitle + " updated";
+        await panel.goto("/admin/content");
+        let postRecord = panel.locator("article").filter({ hasText: postTitle }).first();
+        await postRecord.locator("summary").filter({ hasText: "Edit" }).click();
+        await postRecord.getByLabel("Title").fill(editedTitle);
+        await postRecord.getByRole("button", { name: "Save content" }).click();
+        await panel.getByRole("heading", { name: editedTitle, exact: true }).waitFor();
+        await panel.goto("/blog/" + postSlug);
+        await panel.getByRole("heading", { name: editedTitle, exact: true }).waitFor();
+        await panel.goto("/admin/content");
+        postRecord = panel.locator("article").filter({ hasText: editedTitle }).first();
+        panel.once("dialog", (dialog) => dialog.accept());
+        await postRecord.getByRole("button", { name: "Archive" }).click();
+        await postRecord.getByText("archived", { exact: false }).waitFor();
+        await panel.goto("/blog/" + postSlug);
+        await panel.getByText("Story not found.", { exact: true }).waitFor();
+
+        step = "CMS page create and public rendering";
+        const pageTitle = "Browser page " + suffix;
+        const pageSlug = "browser-page-" + suffix;
+        const pageEditor = panel.locator("details").filter({ hasText: "Create page" }).first();
+        await pageEditor.locator("summary").click();
+        await pageEditor.getByLabel("Title").fill(pageTitle);
+        await pageEditor.getByLabel("URL slug").fill(pageSlug);
+        await pageEditor.getByLabel("Page or article text").fill("Public page acceptance body.");
+        await pageEditor.getByLabel("Visibility").selectOption("published");
+        await pageEditor.getByRole("button", { name: "Create page" }).click();
+        await panel.getByRole("heading", { name: pageTitle, exact: true }).waitFor();
+        await panel.goto("/pages/" + pageSlug);
+        await panel.getByText("Public page acceptance body.", { exact: true }).waitFor();
+        log(
+          "CMS category, post, page, gallery, publication, edit, archive and public routes passed",
+        );
+      }
       if (path === "/admin/pricing") {
         step = "rate and extra management " + width;
         await panel.locator("summary").filter({ hasText: "QA stay" }).first().click();
