@@ -745,10 +745,13 @@ try {
         await panel.waitForURL("**/blog/" + postSlug);
         await panel.getByRole("heading", { name: postTitle, exact: true }).waitFor();
         step = "CMS public post body and gallery rendering";
-        await panel
-          .locator("article")
-          .getByText("Browser acceptance story body.", { exact: true })
-          .waitFor();
+        const publicArticle = panel.locator("article");
+        await publicArticle.waitFor();
+        const renderedBody = await publicArticle.textContent();
+        assert(
+          renderedBody?.includes("Browser acceptance story body."),
+          `Published article body is missing from DOM: ${JSON.stringify(renderedBody)}`,
+        );
         await panel.getByRole("img", { name: "Story gallery image" }).waitFor();
 
         step = "CMS post edit and archive confirmation";
