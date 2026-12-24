@@ -37,7 +37,7 @@ The root `.env` is tracked in this private repository and contains the local Sup
 
 ## CI evidence for the tooling and checkpoint commit
 
-[Prior checkpoint CI run 51671426436](https://github.com/geezlesocial/urban-staycation/actions/runs/51671426436) passed on `ba82c34a1bcec124fcba35d25aafc406a80750c5`: 177 tests across 28 files, TypeScript, ESLint, dependency audit, secret scan, disposable PostgreSQL, production build, Android/iOS exports, native checks and synthetic browser acceptance. The run emitted the three expected baseline-vulnerability annotations, then passed the hardened post-proposal RLS assertion. Hosted Supabase was not accessed. The documentation changes in this continuation require a fresh exact-head run before they can be called verified.
+Exact-head [CI run 51688678554](https://github.com/geezlesocial/urban-staycation/actions/runs/51688678554) passed on `d4f90f5010db97c5114b115d37c7be6809274c77`: 177 tests across 28 files, TypeScript, ESLint, dependency audit, secret scan, disposable PostgreSQL, production build, Android/iOS exports, native checks and synthetic browser acceptance. It emitted the three expected baseline-vulnerability annotations, then passed the hardened post-proposal RLS assertion. Hosted Supabase was not accessed.
 
 ## Safe read-only inventory
 
