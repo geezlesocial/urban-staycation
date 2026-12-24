@@ -104,6 +104,7 @@ describe("Staff authorisation", () => {
         excerpt: "A helpful page",
         body: "Plain text only",
         imageUrl: "https://media.example/cover.webp",
+        imageAlt: "City apartment at dusk",
         gallery: [{ url: "https://media.example/room.webp", alt: "Living room" }],
         categorySlug: "",
         seoTitle: "Guest guide",
@@ -112,6 +113,12 @@ describe("Staff authorisation", () => {
       },
     };
     expect(editSchema.safeParse(page).success).toBe(true);
+    expect(
+      editSchema.safeParse({
+        ...page,
+        fields: { ...page.fields, imageAlt: "" },
+      }).success,
+    ).toBe(false);
     expect(
       editSchema.safeParse({
         ...page,

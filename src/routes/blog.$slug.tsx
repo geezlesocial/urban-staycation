@@ -33,7 +33,7 @@ function BlogPost() {
       {post.imageUrl && (
         <img
           src={post.imageUrl}
-          alt=""
+          alt={post.imageAlt || post.title}
           className="mt-8 max-h-[36rem] w-full rounded-2xl object-cover"
         />
       )}

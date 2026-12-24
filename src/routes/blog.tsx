@@ -74,7 +74,7 @@ function BlogLanding() {
               {post.imageUrl && (
                 <img
                   src={post.imageUrl}
-                  alt=""
+                  alt={post.imageAlt || post.title}
                   loading="lazy"
                   className="aspect-[4/3] w-full object-cover"
                 />

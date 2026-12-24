@@ -30,7 +30,7 @@ function ContentPage() {
       {page.imageUrl && (
         <img
           src={page.imageUrl}
-          alt=""
+          alt={page.imageAlt || page.title}
           className="mt-8 max-h-[36rem] w-full rounded-2xl object-cover"
         />
       )}

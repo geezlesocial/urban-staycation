@@ -291,6 +291,7 @@ export const editSchema = z.discriminatedUnion("kind", [
         excerpt: z.string().trim().max(1000),
         body: z.string().trim().max(100000),
         imageUrl: z.union([z.literal(""), z.url({ protocol: /^https$/ }).max(2048)]),
+        imageAlt: z.string().trim().max(120),
         gallery: z
           .array(
             z.object({
@@ -332,6 +333,12 @@ export const editSchema = z.discriminatedUnion("kind", [
           code: "custom",
           path: ["fields", "categorySlug"],
           message: "Categories cannot belong to another category.",
+        });
+      if (command.fields.imageUrl && !command.fields.imageAlt)
+        context.addIssue({
+          code: "custom",
+          path: ["fields", "imageAlt"],
+          message: "Add descriptive alt text for the featured image.",
         });
     }),
   z.object({

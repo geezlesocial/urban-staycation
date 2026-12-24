@@ -23,6 +23,7 @@ const fieldsSchema = z.object({
   excerpt: z.string().trim().max(1000),
   body: z.string().trim().max(100000),
   imageUrl: z.union([z.literal(""), z.url({ protocol: /^https$/ }).max(2048)]),
+  imageAlt: z.string().trim().max(120).default(""),
   gallery: z.array(galleryItem).max(30),
   categorySlug: z.union([
     z.literal(""),
@@ -139,6 +140,8 @@ export async function saveContent(
   if (!storageAvailable()) readableError();
 
   const fields = toFields(command);
+  if (fields.imageUrl && !fields.imageAlt)
+    throw new Error("Add descriptive alt text for the featured image.");
   if (command.contentKind === "category" && fields.categorySlug)
     throw new Error("A category cannot be nested inside another category.");
   if (command.contentKind === "post" && fields.categorySlug) {

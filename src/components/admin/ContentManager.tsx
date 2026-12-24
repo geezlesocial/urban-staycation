@@ -137,6 +137,7 @@ function ContentForm({
         excerpt: text(fields, "excerpt"),
         body: text(fields, "body"),
         imageUrl: text(fields, "imageUrl"),
+        imageAlt: text(fields, "imageAlt"),
         gallery,
         categorySlug: kind === "post" ? text(fields, "categorySlug") : "",
         seoTitle: text(fields, "seoTitle"),
@@ -167,6 +168,12 @@ function ContentForm({
             value={record?.imageUrl}
             optional
           />
+          <Field
+            name="imageAlt"
+            label="Featured image alt text"
+            value={record?.imageAlt}
+            optional
+          />
           <GalleryEditor initial={record?.gallery ?? []} />
         </>
       )}
@@ -185,6 +192,12 @@ function ContentForm({
             label="Featured image URL (HTTPS)"
             type="url"
             value={record?.imageUrl}
+            optional
+          />
+          <Field
+            name="imageAlt"
+            label="Featured image alt text"
+            value={record?.imageAlt}
             optional
           />
           {kind === "post" && (
