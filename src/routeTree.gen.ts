@@ -12,13 +12,16 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthRouteImport } from './routes/auth'
+import { Route as BlogRouteImport } from './routes/blog'
 import { Route as CheckoutRouteImport } from './routes/checkout'
 import { Route as HelpRouteImport } from './routes/help'
 import { Route as OffersRouteImport } from './routes/offers'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SearchRouteImport } from './routes/search'
 import { Route as AuthenticatedAdminRouteRouteImport } from './routes/_authenticated/admin/route'
+import { Route as BlogSlugRouteImport } from './routes/blog.$slug'
 import { Route as BookingReferenceRouteImport } from './routes/booking/$reference'
+import { Route as PagesSlugRouteImport } from './routes/pages.$slug'
 import { Route as StaysSlugRouteImport } from './routes/stays/$slug'
 import { Route as AuthenticatedAccountBookingsRouteImport } from './routes/_authenticated/account/bookings'
 import { Route as AuthenticatedAccountMessagesRouteImport } from './routes/_authenticated/account/messages'
@@ -41,6 +44,11 @@ const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
 const AuthRoute = AuthRouteImport.update({
   id: '/auth',
   path: '/auth',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BlogRoute = BlogRouteImport.update({
+  id: '/blog',
+  path: '/blog',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CheckoutRoute = CheckoutRouteImport.update({
@@ -73,9 +81,19 @@ const AuthenticatedAdminRouteRoute = AuthenticatedAdminRouteRouteImport.update({
   path: '/admin',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const BlogSlugRoute = BlogSlugRouteImport.update({
+  id: '/$slug',
+  path: '/$slug',
+  getParentRoute: () => BlogRoute,
+} as any)
 const BookingReferenceRoute = BookingReferenceRouteImport.update({
   id: '/booking/$reference',
   path: '/booking/$reference',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PagesSlugRoute = PagesSlugRouteImport.update({
+  id: '/pages/$slug',
+  path: '/pages/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
 const StaysSlugRoute = StaysSlugRouteImport.update({
@@ -134,13 +152,16 @@ const ApiPublicPhotosPropertyIdNameRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/blog': typeof BlogRouteWithChildren
   '/checkout': typeof CheckoutRoute
   '/help': typeof HelpRoute
   '/offers': typeof OffersRoute
   '/reset-password': typeof ResetPasswordRoute
   '/search': typeof SearchRoute
   '/admin': typeof AuthenticatedAdminRouteRouteWithChildren
+  '/blog/$slug': typeof BlogSlugRoute
   '/booking/$reference': typeof BookingReferenceRoute
+  '/pages/$slug': typeof PagesSlugRoute
   '/stays/$slug': typeof StaysSlugRoute
   '/account/bookings': typeof AuthenticatedAccountBookingsRoute
   '/account/messages': typeof AuthenticatedAccountMessagesRoute
@@ -154,12 +175,15 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/blog': typeof BlogRouteWithChildren
   '/checkout': typeof CheckoutRoute
   '/help': typeof HelpRoute
   '/offers': typeof OffersRoute
   '/reset-password': typeof ResetPasswordRoute
   '/search': typeof SearchRoute
+  '/blog/$slug': typeof BlogSlugRoute
   '/booking/$reference': typeof BookingReferenceRoute
+  '/pages/$slug': typeof PagesSlugRoute
   '/stays/$slug': typeof StaysSlugRoute
   '/account/bookings': typeof AuthenticatedAccountBookingsRoute
   '/account/messages': typeof AuthenticatedAccountMessagesRoute
@@ -175,13 +199,16 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRoute
+  '/blog': typeof BlogRouteWithChildren
   '/checkout': typeof CheckoutRoute
   '/help': typeof HelpRoute
   '/offers': typeof OffersRoute
   '/reset-password': typeof ResetPasswordRoute
   '/search': typeof SearchRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRouteRouteWithChildren
+  '/blog/$slug': typeof BlogSlugRoute
   '/booking/$reference': typeof BookingReferenceRoute
+  '/pages/$slug': typeof PagesSlugRoute
   '/stays/$slug': typeof StaysSlugRoute
   '/_authenticated/account/bookings': typeof AuthenticatedAccountBookingsRoute
   '/_authenticated/account/messages': typeof AuthenticatedAccountMessagesRoute
@@ -197,13 +224,16 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/auth'
+    | '/blog'
     | '/checkout'
     | '/help'
     | '/offers'
     | '/reset-password'
     | '/search'
     | '/admin'
+    | '/blog/$slug'
     | '/booking/$reference'
+    | '/pages/$slug'
     | '/stays/$slug'
     | '/account/bookings'
     | '/account/messages'
@@ -217,12 +247,15 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/auth'
+    | '/blog'
     | '/checkout'
     | '/help'
     | '/offers'
     | '/reset-password'
     | '/search'
+    | '/blog/$slug'
     | '/booking/$reference'
+    | '/pages/$slug'
     | '/stays/$slug'
     | '/account/bookings'
     | '/account/messages'
@@ -237,13 +270,16 @@ export interface FileRouteTypes {
     | '/'
     | '/_authenticated'
     | '/auth'
+    | '/blog'
     | '/checkout'
     | '/help'
     | '/offers'
     | '/reset-password'
     | '/search'
     | '/_authenticated/admin'
+    | '/blog/$slug'
     | '/booking/$reference'
+    | '/pages/$slug'
     | '/stays/$slug'
     | '/_authenticated/account/bookings'
     | '/_authenticated/account/messages'
@@ -259,12 +295,14 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
+  BlogRoute: typeof BlogRouteWithChildren
   CheckoutRoute: typeof CheckoutRoute
   HelpRoute: typeof HelpRoute
   OffersRoute: typeof OffersRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   SearchRoute: typeof SearchRoute
   BookingReferenceRoute: typeof BookingReferenceRoute
+  PagesSlugRoute: typeof PagesSlugRoute
   StaysSlugRoute: typeof StaysSlugRoute
   ApiPublicWebhooksPaymongoRoute: typeof ApiPublicWebhooksPaymongoRoute
   ApiPublicPhotosPropertyIdNameRoute: typeof ApiPublicPhotosPropertyIdNameRoute
@@ -291,6 +329,13 @@ declare module '@tanstack/react-router' {
       path: '/auth'
       fullPath: '/auth'
       preLoaderRoute: typeof AuthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/blog': {
+      id: '/blog'
+      path: '/blog'
+      fullPath: '/blog'
+      preLoaderRoute: typeof BlogRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/checkout': {
@@ -335,11 +380,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminRouteRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/blog/$slug': {
+      id: '/blog/$slug'
+      path: '/$slug'
+      fullPath: '/blog/$slug'
+      preLoaderRoute: typeof BlogSlugRouteImport
+      parentRoute: typeof BlogRoute
+    }
     '/booking/$reference': {
       id: '/booking/$reference'
       path: '/booking/$reference'
       fullPath: '/booking/$reference'
       preLoaderRoute: typeof BookingReferenceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pages/$slug': {
+      id: '/pages/$slug'
+      path: '/pages/$slug'
+      fullPath: '/pages/$slug'
+      preLoaderRoute: typeof PagesSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/stays/$slug': {
@@ -443,16 +502,28 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
 const AuthenticatedRouteRouteWithChildren =
   AuthenticatedRouteRoute._addFileChildren(AuthenticatedRouteRouteChildren)
 
+interface BlogRouteChildren {
+  BlogSlugRoute: typeof BlogSlugRoute
+}
+
+const BlogRouteChildren: BlogRouteChildren = {
+  BlogSlugRoute: BlogSlugRoute,
+}
+
+const BlogRouteWithChildren = BlogRoute._addFileChildren(BlogRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
+  BlogRoute: BlogRouteWithChildren,
   CheckoutRoute: CheckoutRoute,
   HelpRoute: HelpRoute,
   OffersRoute: OffersRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   SearchRoute: SearchRoute,
   BookingReferenceRoute: BookingReferenceRoute,
+  PagesSlugRoute: PagesSlugRoute,
   StaysSlugRoute: StaysSlugRoute,
   ApiPublicWebhooksPaymongoRoute: ApiPublicWebhooksPaymongoRoute,
   ApiPublicPhotosPropertyIdNameRoute: ApiPublicPhotosPropertyIdNameRoute,

@@ -21,6 +21,7 @@ import { CurrencySelector } from "@/components/currency/CurrencySelector";
 const NAV = [
   { to: "/search", label: "Stays" },
   { to: "/offers", label: "Offers" },
+  { to: "/blog", label: "Stories" },
   { to: "/help", label: "Help" },
 ] as const;
 const ACCOUNT = [

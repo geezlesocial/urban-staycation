@@ -7,6 +7,8 @@ import { formatMoney } from "@/lib/format";
 import { card, Field, Form, type DeskData, type Save } from "./forms";
 import { minor, number, text } from "./values";
 import { RateEditor } from "./RateEditor";
+import { PropertyMedia } from "@/components/stays/PropertyMedia";
+import { isImageMedia } from "@/lib/property-media";
 
 type Catalog = Extract<DeskData, { section: "properties" | "units" | "pricing" }>;
 type Property = Catalog["rows"][number];
@@ -272,7 +274,7 @@ function Gallery({
   return (
     <details>
       <summary className="cursor-pointer py-3 font-semibold">
-        Gallery · {property.property_images.length} photos
+        Gallery · {property.property_images.length} items
       </summary>
       {[...property.property_images]
         .sort((left, right) => left.sort_order - right.sort_order)
@@ -281,11 +283,10 @@ function Gallery({
             key={photo.id + ":" + property.cover_image}
             className="flex flex-wrap items-center gap-3 border-b py-3"
           >
-            <img
+            <PropertyMedia
               className="h-20 w-28 rounded-lg object-cover"
               src={previews[photo.url] ?? photo.url}
               alt={photo.alt}
-              loading="lazy"
             />
             <Form
               action="Update photo"
@@ -299,14 +300,16 @@ function Gallery({
               }
             >
               <Field name="sort" type="number" label="Position" value={photo.sort_order} />
-              <label>
-                <input
-                  name="cover"
-                  type="checkbox"
-                  defaultChecked={photo.url === property.cover_image}
-                />{" "}
-                Use as cover
-              </label>
+              {isImageMedia(photo.url) && (
+                <label>
+                  <input
+                    name="cover"
+                    type="checkbox"
+                    defaultChecked={photo.url === property.cover_image}
+                  />{" "}
+                  Use as cover
+                </label>
+              )}
             </Form>
           </div>
         ))}
@@ -333,7 +336,7 @@ function Gallery({
         </fieldset>
       )}
       <Form
-        action="Add hosted photo"
+        action="Add hosted media"
         submit={(data) =>
           save({
             kind: "image",
@@ -346,8 +349,12 @@ function Gallery({
           })
         }
       >
-        <Field name="url" type="url" label="Hosted photo URL (HTTPS)" />
-        <Field name="alt" label="Image description" />
+        <Field name="url" type="url" label="Hosted media URL (HTTPS)" />
+        <Field name="alt" label="Accessible media description" />
+        <p className="text-xs text-muted-foreground sm:col-span-2">
+          Add an image URL, a direct MP4/WebM/OGV video, or a YouTube/Vimeo link. Choose an image as
+          the property cover. Uploaded files remain unavailable until private storage is configured.
+        </p>
       </Form>
     </details>
   );

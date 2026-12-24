@@ -31,6 +31,8 @@ import { ACCESS_LABELS, AMENITY_LABELS, CANCELLATION, formatDate, label } from "
 import { stayQuery } from "@/lib/queries";
 import { compact, parseStaySearch, type StaySearch } from "@/lib/search-params";
 import { DisplayMoney } from "@/components/currency/DisplayMoney";
+import { propertyMedia } from "@/lib/property-media";
+import { PropertyMedia } from "@/components/stays/PropertyMedia";
 
 export const Route = createFileRoute("/stays/$slug")({
   validateSearch: parseStaySearch,
@@ -81,38 +83,46 @@ function Gallery({ stay }: { stay: Stay }) {
     <>
       <div
         className="flex snap-x snap-mandatory gap-2 overflow-x-auto rounded-2xl md:grid md:h-[30rem] md:grid-cols-4 md:grid-rows-2 md:overflow-hidden"
-        aria-label="Photos"
+        aria-label="Photos and videos"
       >
-        {images.slice(0, 5).map((img, i) => (
-          <button
-            key={img.url}
-            type="button"
-            onClick={() => setOpen(i)}
-            aria-label={`Open photo ${i + 1} of ${images.length}: ${img.alt}`}
-            className={`relative aspect-[4/3] w-[86%] shrink-0 snap-center overflow-hidden bg-muted md:aspect-auto md:w-auto ${i === 0 ? "md:col-span-2 md:row-span-2" : ""}`}
-          >
-            <img
-              src={img.url}
-              alt={img.alt}
-              loading={i === 0 ? "eager" : "lazy"}
-              fetchPriority={i === 0 ? "high" : "auto"}
-              className="h-full w-full object-cover transition-transform duration-500 hover:scale-105"
-            />
-          </button>
-        ))}
+        {images.slice(0, 5).map((img, i) =>
+          propertyMedia(img.url).kind === "image" ? (
+            <button
+              key={img.url}
+              type="button"
+              onClick={() => setOpen(i)}
+              aria-label={`Open photo ${i + 1} of ${images.length}: ${img.alt}`}
+              className={`relative aspect-[4/3] w-[86%] shrink-0 snap-center overflow-hidden bg-muted md:aspect-auto md:w-auto ${i === 0 ? "md:col-span-2 md:row-span-2" : ""}`}
+            >
+              <PropertyMedia
+                src={img.url}
+                alt={img.alt}
+                loading={i === 0 ? "eager" : "lazy"}
+                className="h-full w-full object-cover transition-transform duration-500 hover:scale-105"
+              />
+            </button>
+          ) : (
+            <div
+              key={img.url}
+              className={`relative aspect-video w-[86%] shrink-0 snap-center overflow-hidden rounded-xl bg-muted md:aspect-auto md:w-auto ${i === 0 ? "md:col-span-2 md:row-span-2" : ""}`}
+            >
+              <PropertyMedia src={img.url} alt={img.alt} className="h-full w-full" />
+            </div>
+          ),
+        )}
       </div>
       <Dialog open={open !== null} onOpenChange={(o) => !o && setOpen(null)}>
         <DialogContent className="max-w-5xl border-0 bg-navy p-2 text-navy-foreground sm:p-4">
-          <DialogTitle className="sr-only">Photos of {stay.name}</DialogTitle>
+          <DialogTitle className="sr-only">Photos and videos of {stay.name}</DialogTitle>
           <DialogDescription className="sr-only">
-            Swipe or use the arrows to move between photos.
+            Swipe or use the arrows to move between listing media.
           </DialogDescription>
           <Carousel opts={{ startIndex: open ?? 0, loop: true }} className="mx-auto w-full">
             <CarouselContent>
               {images.map((img) => (
                 <CarouselItem key={img.url}>
                   <figure>
-                    <img
+                    <PropertyMedia
                       src={img.url}
                       alt={img.alt}
                       className="max-h-[78vh] w-full rounded-lg object-contain"

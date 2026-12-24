@@ -20,6 +20,9 @@ export function SiteFooter() {
           <Link to="/offers" className="opacity-85 hover:opacity-100">
             Special offers
           </Link>
+          <Link to="/blog" className="opacity-85 hover:opacity-100">
+            Stories and guides
+          </Link>
           <Link to="/help" className="opacity-85 hover:opacity-100">
             Help and FAQ
           </Link>

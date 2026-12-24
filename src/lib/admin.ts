@@ -18,6 +18,7 @@ export const sections = [
   "staff",
   "reports",
   "settings",
+  "content",
   "security",
   "audit-logs",
 ] as const;
@@ -277,6 +278,68 @@ export const editSchema = z.discriminatedUnion("kind", [
   }),
   z.object({ kind: z.literal("withdraw"), id }),
   z.object({ kind: z.literal("settings"), minutes: z.int().min(5).max(60) }),
+  z
+    .object({
+      kind: z.literal("content_item"),
+      mode: z.enum(["create", "update"]),
+      contentKind: z.enum(["page", "post", "category"]),
+      originalSlug: slug.optional(),
+      expectedVersion: z.iso.datetime({ offset: true }).optional(),
+      fields: z.object({
+        title,
+        slug,
+        excerpt: z.string().trim().max(1000),
+        body: z.string().trim().max(100000),
+        imageUrl: z.union([z.literal(""), z.url({ protocol: /^https$/ }).max(2048)]),
+        gallery: z
+          .array(
+            z.object({
+              url: z.url({ protocol: /^https$/ }).max(2048),
+              alt: title,
+            }),
+          )
+          .max(30),
+        categorySlug: z.union([z.literal(""), slug]),
+        seoTitle: z.string().trim().max(120),
+        seoDescription: z.string().trim().max(320),
+        status: z.enum(["draft", "published"]),
+      }),
+    })
+    .superRefine((command, context) => {
+      if (command.mode === "update" && !command.expectedVersion)
+        context.addIssue({
+          code: "custom",
+          path: ["expectedVersion"],
+          message: "Refresh before updating this content.",
+        });
+      if (
+        command.mode === "update" &&
+        (!command.originalSlug || command.fields.slug !== command.originalSlug)
+      )
+        context.addIssue({
+          code: "custom",
+          path: ["fields", "slug"],
+          message: "Content slugs cannot be changed after creation.",
+        });
+      if (command.mode === "create" && command.originalSlug)
+        context.addIssue({
+          code: "custom",
+          path: ["originalSlug"],
+          message: "New content cannot supply an existing slug.",
+        });
+      if (command.contentKind === "category" && command.fields.categorySlug)
+        context.addIssue({
+          code: "custom",
+          path: ["fields", "categorySlug"],
+          message: "Categories cannot belong to another category.",
+        });
+    }),
+  z.object({
+    kind: z.literal("content_archive"),
+    contentKind: z.enum(["page", "post", "category"]),
+    slug,
+    expectedVersion: z.iso.datetime({ offset: true }),
+  }),
 ]);
 export type Edit = z.infer<typeof editSchema>;
 export const permission: Record<Edit["kind"], Section> = {
@@ -301,4 +364,6 @@ export const permission: Record<Edit["kind"], Section> = {
   announcement: "settings",
   withdraw: "settings",
   settings: "settings",
+  content_item: "content",
+  content_archive: "content",
 };

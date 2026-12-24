@@ -20,5 +20,8 @@
 - [~] Arrival requests, staff check-in/checkout, verified stay reviews, moderation and in-app booking status updates
 - [ ] Managed policy hardening, verified owner onboarding, private storage, hosted two-client chat acceptance
 - [ ] Refund execution, security deposits, balance collection, fiscal receipts, date/unit changes, ICS, rewards
-- [ ] Emails/SMS/push, staff MFA, audit log, iCal sync, housekeeping, CMS/blog, finance reports
+- [~] Blog posts/categories and Pages CMS create/edit/publish/archive with version checks; hosted verification, private uploads and full-site block editing pending
+- [ ] Vendor marketplace and affiliate attribution/commission/payout lifecycle (managed schema and tenant RLS required)
+- [ ] Admin payment API settings and gateway method activation (managed configuration contract and verified merchant capabilities required)
+- [ ] Emails/SMS/push, staff MFA, audit log, iCal sync, housekeeping, finance reports
 - [ ] Languages/currencies, sitemap, installable app, setup/admin/backup/release documentation

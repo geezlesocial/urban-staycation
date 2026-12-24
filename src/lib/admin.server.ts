@@ -14,6 +14,7 @@ import { localToday } from "./catalog.server";
 import { paymongoConfigured, comparePayment } from "./payments/paymongo.server";
 import { paymentGatewayReadiness } from "./payments/payment-registry.server";
 import { draftPreviews, uploadsEnabled } from "./media.server";
+import { archiveContent, loadContentAdmin, saveContent } from "./content.server";
 import type { z } from "zod";
 
 async function reservation(caller: Caller, id: string) {
@@ -454,6 +455,13 @@ export async function edit(caller: Caller, command: Edit) {
           .select("key")
           .single(),
       );
+      break;
+    case "content_item":
+      await saveContent(caller, command);
+      break;
+    case "content_archive":
+      await archiveContent(caller, command);
+      break;
   }
   securityEvent("staff_write", command.kind);
 }
@@ -744,6 +752,8 @@ export async function loadAdmin(
             .order("starts_at", { ascending: false }),
         ),
       } as const;
+    case "content":
+      return loadContentAdmin(caller, offset, filter);
     case "security": {
       const owners = await db
         .from("user_roles")

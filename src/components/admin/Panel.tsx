@@ -23,6 +23,7 @@ import { DateRangeField } from "@/components/stays/fields";
 import { occupiedNights } from "@/lib/availability";
 import { Inbox } from "@/components/messages/Inbox";
 import { CurrencyRates } from "@/components/admin/CurrencyRates";
+import { ContentManager } from "@/components/admin/ContentManager";
 
 type Decision = Parameters<typeof decideBooking>[0]["data"];
 type Actions = { save: Save; decide: (command: Decision) => void };
@@ -653,6 +654,8 @@ function Content({ data, save, decide }: { data: DeskData } & Actions) {
       );
     case "reports":
       return <Reports />;
+    case "content":
+      return <ContentManager data={data} save={save} />;
     case "messages":
       return <Inbox key={data.userId} userId={data.userId} staff />;
   }
@@ -718,7 +721,7 @@ export function Panel({
           Refresh
         </Button>
       </header>
-      {(bookings || payments || section === "audit-logs") && (
+      {(bookings || payments || section === "audit-logs" || section === "content") && (
         <form
           className="grid min-w-0 gap-3 rounded-xl border p-3 sm:grid-cols-2 xl:grid-cols-3"
           onReset={() => {
@@ -745,7 +748,13 @@ export function Panel({
         >
           <Field
             label={
-              bookings ? "Reference or guest name" : payments ? "Payment provider" : "New status"
+              bookings
+                ? "Reference or guest name"
+                : payments
+                  ? "Payment provider"
+                  : section === "content"
+                    ? "Content title"
+                    : "New status"
             }
             name="term"
             optional

@@ -93,6 +93,44 @@ describe("Staff authorisation", () => {
     expect(editSchema.safeParse({ ...offer, value: 10001 }).success).toBe(false);
     expect(editSchema.safeParse({ ...offer, ends: "2026-12-31" }).success).toBe(false);
   });
+  it("validates CMS publication, gallery URLs and immutable slugs", () => {
+    const page = {
+      kind: "content_item",
+      mode: "create",
+      contentKind: "page",
+      fields: {
+        title: "Guest guide",
+        slug: "guest-guide",
+        excerpt: "A helpful page",
+        body: "Plain text only",
+        imageUrl: "https://media.example/cover.webp",
+        gallery: [{ url: "https://media.example/room.webp", alt: "Living room" }],
+        categorySlug: "",
+        seoTitle: "Guest guide",
+        seoDescription: "How to prepare for a stay.",
+        status: "draft",
+      },
+    };
+    expect(editSchema.safeParse(page).success).toBe(true);
+    expect(
+      editSchema.safeParse({
+        ...page,
+        fields: {
+          ...page.fields,
+          gallery: [{ url: "http://media.example/photo.jpg", alt: "Room" }],
+        },
+      }).success,
+    ).toBe(false);
+    expect(
+      editSchema.safeParse({
+        ...page,
+        mode: "update",
+        originalSlug: "guest-guide",
+        expectedVersion: "2026-01-01T00:00:00.000Z",
+        fields: { ...page.fields, slug: "renamed-guide" },
+      }).success,
+    ).toBe(false);
+  });
   it("rejects single-factor staff when MFA enforcement is enabled", async () => {
     vi.stubEnv("STAFF_REQUIRE_MFA", "true");
     try {
