@@ -978,10 +978,23 @@ try {
     await desk.getByText(/No conversations yet|Choose a conversation/).waitFor();
     await desk.getByText(/Secure supervisor routing is disabled in this environment/).waitFor();
     let received = false;
+    let receivedMessageInsert = false;
     guest.on("websocket", (socket) => {
       if (socket.url().includes("/realtime/"))
         socket.on("framereceived", (frame) => {
-          if (frame.payload.toString().includes(answer)) received = true;
+          const payload = frame.payload.toString();
+          if (!payload.includes(answer)) return;
+          received = true;
+          try {
+            const event = JSON.parse(payload);
+            receivedMessageInsert =
+              event.event === "postgres_changes" &&
+              event.payload?.data?.schema === "public" &&
+              event.payload?.data?.table === "messages" &&
+              event.payload?.data?.type === "INSERT";
+          } catch {
+            receivedMessageInsert = false;
+          }
         });
     });
     await guest.goto("/account/messages");
@@ -1012,6 +1025,7 @@ try {
       });
       const authenticated = await customerProbe.auth.signInWithPassword(customer.credentials);
       let rlsResult = "auth_failed";
+      let threadRlsResult = "not_checked";
       if (!authenticated.error) {
         const visible = await customerProbe
           .from("messages")
@@ -1020,20 +1034,58 @@ try {
         rlsResult = visible.error
           ? "query_error_" + (visible.error.code ?? "unknown")
           : "rows_" + (visible.data?.length ?? 0);
+        const threadId = persistedRows[0]?.conversation_id;
+        if (threadId) {
+          const visibleThread = await customerProbe
+            .from("conversations")
+            .select("id")
+            .eq("id", threadId);
+          threadRlsResult = visibleThread.error
+            ? "query_error_" + (visibleThread.error.code ?? "unknown")
+            : "rows_" + (visibleThread.data?.length ?? 0);
+        }
       }
       const visibleInInbox = await guest.getByText(answer, { exact: true }).count();
+      const messageLog = guest.locator('[role="log"][aria-label="Messages"]').first();
+      const logState =
+        (await messageLog.count()) > 0
+          ? await messageLog.evaluate(
+              (element, values) => {
+                const text = element.textContent ?? "";
+                return {
+                  hasQuestion: text.includes(values.question),
+                  hasAnswer: text.includes(values.answer),
+                };
+              },
+              { question, answer },
+            )
+          : { hasQuestion: false, hasAnswer: false };
+      const subjectRowCount = await guest.getByRole("button").filter({ hasText: subject }).count();
+      const historyErrorCount = await guest.getByRole("alert").count();
       diagnostic =
         "staffReplyPersisted=" +
         String(persistedRows.length > 0) +
         ", customerRls=" +
         rlsResult +
+        ", customerThreadRls=" +
+        threadRlsResult +
         ", inboxMatches=" +
         visibleInInbox +
+        ", logQuestion=" +
+        String(logState.hasQuestion) +
+        ", logAnswer=" +
+        String(logState.hasAnswer) +
+        ", subjectRows=" +
+        subjectRowCount +
+        ", historyErrors=" +
+        historyErrorCount +
         ", realtimeFrame=" +
-        String(received);
+        String(received) +
+        ", realtimeMessageInsert=" +
+        String(receivedMessageInsert);
       throw new Error("Customer inbox did not render the staff reply.");
     }
-    assert(received);
+    assert(receivedMessageInsert, "The customer did not receive the staff message INSERT event.");
     await desk
       .getByText(/You .* · Read/)
       .first()
