@@ -37,27 +37,27 @@ The existing admin payment view is read-only. It reports sandbox configuration a
 
 ## Classification
 
-| Capability                                                  | Status                                                        |
-| ----------------------------------------------------------- | ------------------------------------------------------------- |
-| Page/blog/category application CRUD                         | IMPLEMENTED — VERIFICATION PENDING                            |
-| Public published-only CMS routes                            | IMPLEMENTED — VERIFICATION PENDING                            |
-| Listing hosted image/video gallery                          | IMPLEMENTED — VERIFICATION PENDING                            |
-| Private CMS upload and media cleanup                        | BLOCKED BY EXTERNAL CONFIGURATION                             |
-| Durable cross-instance CMS audit and dedicated tables       | BLOCKED BY MANAGED DATABASE CHANGE                            |
-| Affiliate applications, attribution, commissions and payout | NOT IMPLEMENTED                                               |
-| Multi-vendor onboarding, tenant operations and settlements  | NOT IMPLEMENTED                                               |
-| Admin gateway/API configuration and method activation       | BLOCKED BY MANAGED DATABASE CHANGE AND PROVIDER CONFIGURATION |
-| Live payment processing                                     | DISABLED                                                      |
+| Capability                         | Status                 | Evidence and remaining boundary                                                                                   |
+| ---------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Page/blog/category application CRUD | COMPLETED AND VERIFIED | Isolated CI verified create, edit, publish, archive, and scheduling with synthetic identities. Owner-hosted acceptance remains pending. |
+| Public published-only CMS routes  | COMPLETED AND VERIFIED | Isolated CI verified public page/blog rendering and scheduled visibility on disposable Supabase; owner-hosted acceptance remains pending. |
+| Listing hosted image/video gallery | IMPLEMENTED — VERIFICATION PENDING | Browser CI covers gallery rendering; owner-hosted media and upload acceptance remain pending. |
+| Private CMS upload and media cleanup | BLOCKED BY EXTERNAL CONFIGURATION | Requires owner-provisioned private storage, reviewed policies, upload validation and cleanup worker. |
+| Durable cross-instance CMS audit and dedicated tables | BLOCKED BY MANAGED DATABASE CHANGE | Current CMS uses versioned records in `site_settings`; dedicated managed schema and audit RPC are needed for production scale. |
+| Affiliate applications, attribution, commissions and payout | NOT IMPLEMENTED | Referral calculations exist; no persisted affiliate lifecycle, ledger, payout or reconciliation workflow. |
+| Multi-vendor onboarding, tenant operations and settlements | NOT IMPLEMENTED | Managed tenant isolation, property grants, commission snapshots, settlement and payout controls are required. |
+| Admin gateway/API configuration and method activation | BLOCKED BY MANAGED DATABASE CHANGE AND PROVIDER CONFIGURATION | Current payment view is read-only; secret storage, audited settings and provider merchant capability verification are absent. |
+| Live payment processing | DISABLED | Keep disabled; no live transactions or production activation. |
 
 ## Local validation checkpoint
 
-The latest complete CI result before scheduled publication is [run 51549476373](https://github.com/geezlesocial/urban-staycation/actions/runs/51549476373), which passed on `961e7b69a1c36e286164093daeea47f35bb5c1cd`. It verified the CMS category, post, page, gallery, publication, edit, archive, and public-route journey using synthetic identities and disposable Supabase. It did not cover the later scheduled-publication change.
+GitHub Actions [run 51554639253](https://github.com/geezlesocial/urban-staycation/actions/runs/51554639253) passed on `c6a36ccf81125a002bc82d512ab5d276c1024058`. It passed secret scanning, dependency checks, TypeScript, ESLint, 173 unit/routing/authorization tests, disposable PostgreSQL, production build, Android/iOS exports and native checks, and isolated browser acceptance. The synthetic browser suite verified category, post and page create/publication, gallery rendering, post edit/archive, scheduled-post hidden-before/due-after visibility, public routes, messaging, role guards, and mobile/desktop behavior. This is disposable CI evidence, not owner-hosted staging acceptance.
 
 - TypeScript: `tsc --noEmit` passed.
 - ESLint: passed with exit code 0.
 - Unit suite: 26 files, 171 tests passed with one worker. The default two-worker run hit two Windows worker-start timeouts after 24 files and 165 passing tests; the single-worker retry completed cleanly.
 - Production build: Vite client, SSR and Nitro output completed successfully.
-- Scheduled-publication local tests: 173 tests across 27 files passed with one worker; scheduled visibility is covered by deterministic unit tests. This local run does not verify owner-hosted storage or database configuration.
+- Scheduled publication: 11 focused local admin and policy tests passed after the final category guard. Exact-head CI also passed all 173 tests across 27 files and the scheduled visibility browser scenario.
 - Local route check: `/blog` returned HTTP 200 with its expected heading and empty state on the existing development server.
 - Owner-hosted staging, CMS file upload, payment-provider, affiliate and marketplace acceptance: not performed.
 - CI CMS writes use disposable Supabase with a test-only server credential. The owner-controlled staging project still needs its own server-side credential and private storage policies before hosted CMS writes or uploads can be accepted.
