@@ -468,6 +468,14 @@ try {
   );
   await assert.rejects(
     asUser(
+      other,
+      (sql) => sql`select public.change_global_role(
+      ${guest},'staff','grant','qa-revoked-owner-attempt','Revoked owner must not grant roles')`,
+    ),
+    /OWNER_REQUIRED/,
+  );
+  await assert.rejects(
+    asUser(
       owner,
       (sql) => sql`select public.change_global_role(
       ${owner},'owner','revoke','qa-owner-revoke-002','Attempt to remove final owner')`,

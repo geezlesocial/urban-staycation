@@ -229,6 +229,18 @@ begin
     raise exception 'CHANGE_REFERENCE_AND_REASON_REQUIRED';
   end if;
   perform pg_catalog.pg_advisory_xact_lock(408255, 1);
+  -- Recheck after waiting for the shared role lock. A caller may have been
+  -- revoked by another owner while this transaction was blocked.
+  if not exists (select 1 from auth.users u where u.id = v_actor
+      and u.email_confirmed_at is not null and coalesce(u.is_anonymous,false) = false)
+    or not exists (select 1 from auth.mfa_factors f where f.user_id = v_actor
+      and f.status = 'verified' and f.factor_type = 'totp') then
+    raise exception 'OWNER_MFA_REQUIRED';
+  end if;
+  if not exists (select 1 from public.user_roles r where r.user_id = v_actor
+      and r.role = 'owner' and r.property_id is null) then
+    raise exception 'OWNER_REQUIRED';
+  end if;
   if p_action = 'grant' then
     if not exists (select 1 from auth.users u where u.id = p_target
       and u.email_confirmed_at is not null and coalesce(u.is_anonymous,false) = false)
