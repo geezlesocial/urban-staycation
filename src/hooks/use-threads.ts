@@ -10,18 +10,38 @@ export function useThreads(userId: string, staff: boolean) {
     queryFn: () => listThreads({ data: { staff } }),
     enabled: !!userId,
     gcTime: 0,
-    refetchInterval: 30000,
+    refetchInterval: staff ? 10000 : 30000,
     retry: 1,
   });
   useEffect(() => {
     if (!userId) return;
-    const refresh = () => {
+    const refreshInbox = () => {
       void cache.invalidateQueries({ queryKey: ["inbox", userId] });
       void cache.invalidateQueries({ queryKey: ["history", userId] });
     };
+    const refreshRouting = () => {
+      void cache.invalidateQueries({ queryKey: ["support-routing", userId] });
+      void cache.invalidateQueries({ queryKey: ["conversation-routing-state", userId] });
+      void cache.invalidateQueries({ queryKey: ["support-assignment-notifications", userId] });
+      void cache.invalidateQueries({ queryKey: ["assignment-history", userId] });
+    };
+    const refresh = () => {
+      refreshInbox();
+      refreshRouting();
+    };
+    const refreshNotifications = () => {
+      refreshInbox();
+      void cache.invalidateQueries({ queryKey: ["support-assignment-notifications", userId] });
+    };
     const channel = supabase
       .channel(`inbox:${crypto.randomUUID()}`)
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, refresh)
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, refreshInbox)
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "conversations" }, refresh)
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "support_assignment_notifications" } as never,
+        refreshNotifications,
+      )
       .subscribe((state) => {
         if (state === "SUBSCRIBED") refresh();
       });

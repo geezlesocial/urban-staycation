@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useMutation, useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -18,8 +18,17 @@ import {
   changeThread,
   attachImage,
   downloadAttachment,
+  getSupportRouting,
+  getAssignmentHistory,
+  getConversationRoutingState,
+  getAssignmentNotifications,
+  markAssignmentNotification,
+  routeSupportConversation,
+  updateSupportPriority,
+  updateSupportEscalation,
 } from "@/lib/messages.functions";
 import { useThreads } from "@/hooks/use-threads";
+import { metricDuration, supportPriority } from "@/lib/support-routing";
 
 function useTyping(id: string, staff: boolean) {
   const [typing, setTyping] = useState(false);
@@ -69,13 +78,77 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
   const [messageSearch, setMessageSearch] = useState("");
   const [filter, setFilter] = useState("all");
   const [body, setBody] = useState("");
+  const [assignment, setAssignment] = useState("all");
+  const [agentId, setAgentId] = useState("");
+  const [priority, setPriority] = useState("all");
+  const [routingSort, setRoutingSort] = useState("recent");
+  const [status, setStatus] = useState("all");
+  const [agentSearch, setAgentSearch] = useState("");
+  const [assignmentTarget, setAssignmentTarget] = useState("");
+  const [priorityTarget, setPriorityTarget] = useState("normal");
+  const [operationReason, setOperationReason] = useState("");
   const [subject, setSubject] = useState(
     reference ? `Booking ${reference}` : property ? `Inquiry: ${property}` : "Stay support",
   );
   const pending = useRef<Send | null>(null);
   const viewport = useRef<HTMLDivElement>(null);
-  const thread = threads.data?.find((item) => item.id === selected);
+  const routing = useInfiniteQuery({
+    queryKey: ["support-routing", userId, search, status, assignment, agentId, priority, routingSort],
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
+      getSupportRouting({
+        data: {
+          search,
+          status: status as "all" | "open" | "resolved",
+          assignment: assignment as "all" | "assigned" | "unassigned",
+          agentId,
+          priority: priority as "all" | (typeof supportPriority)[number],
+          sort: routingSort as "recent" | "oldest" | "priority",
+          limit: 50,
+          offset: pageParam,
+        },
+      }),
+    getNextPageParam: (lastPage, pages) => {
+      if (!lastPage.supervisor || !lastPage.ready) return undefined;
+      const total = lastPage.conversations[0]?.total_count ?? 0;
+      const nextOffset = pages.length * 50;
+      return nextOffset < total ? nextOffset : undefined;
+    },
+    enabled: staff,
+    refetchInterval: 30000,
+    retry: 1,
+  });
+  const assignmentNotices = useQuery({
+    queryKey: ["support-assignment-notifications", userId],
+    queryFn: () => getAssignmentNotifications({ data: {} }),
+    enabled: staff,
+    refetchInterval: 30000,
+    retry: 1,
+  });
+  const routingPage = routing.data?.pages[0];
+  const supervisorRouting = routingPage?.supervisor && routingPage.ready
+    ? {
+        ...routingPage,
+        conversations: routing.data.pages.flatMap((page) =>
+          page.supervisor && page.ready ? page.conversations : [],
+        ),
+      }
+    : undefined;
+  const displayedThreads = supervisorRouting?.conversations ?? threads.data ?? [];
+  const thread = displayedThreads.find((item) => item.id === selected);
   const id = thread?.id ?? "";
+  const historyEvents = useQuery({
+    queryKey: ["assignment-history", userId, id],
+    queryFn: () => getAssignmentHistory({ data: { id, staff: true } }),
+    enabled: !!id && !!supervisorRouting,
+    refetchInterval: 30000,
+  });
+  const routingState = useQuery({
+    queryKey: ["conversation-routing-state", userId, id],
+    queryFn: () => getConversationRoutingState({ data: { id, staff: true } }),
+    enabled: !!id && staff,
+    refetchInterval: 30000,
+  });
   const history = useInfiniteQuery({
     queryKey: ["history", userId, staff, id, messageSearch],
     initialPageParam: undefined as HistoryCursor,
@@ -91,6 +164,10 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
   const refresh = () => {
     void cache.invalidateQueries({ queryKey: ["inbox", userId] });
     void cache.invalidateQueries({ queryKey: ["history", userId] });
+    void cache.invalidateQueries({ queryKey: ["support-routing", userId] });
+    void cache.invalidateQueries({ queryKey: ["support-assignment-notifications", userId] });
+    void cache.invalidateQueries({ queryKey: ["assignment-history", userId] });
+    void cache.invalidateQueries({ queryKey: ["conversation-routing-state", userId] });
   };
   const last = messageSearch ? undefined : history.data?.pages[0]?.at(-1)?.id;
   useEffect(() => {
@@ -125,6 +202,49 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
     onSuccess: refresh,
     onError: () => toast.error("Conversation not updated"),
   });
+  const route = useMutation({
+    mutationFn: () =>
+      routeSupportConversation({
+        data: {
+          id,
+          staff: true,
+          expectedAssignee: thread?.assigned_to ?? null,
+          targetId: assignmentTarget || null,
+          reason: operationReason,
+        },
+      }),
+    onSuccess: () => {
+      setOperationReason("");
+      toast.success(assignmentTarget ? "Conversation assigned" : "Conversation returned to the supervisor queue");
+      refresh();
+    },
+    onError: () => toast.error("Assignment was not changed. Refresh and verify the agent and conversation."),
+  });
+  const changePriority = useMutation({
+    mutationFn: (next: (typeof supportPriority)[number]) =>
+      updateSupportPriority({ data: { id, staff: true, priority: next, reason: operationReason } }),
+    onSuccess: () => {
+      setOperationReason("");
+      toast.success("Conversation priority updated");
+      refresh();
+    },
+    onError: () => toast.error("Priority was not changed. Refresh and try again."),
+  });
+  const escalation = useMutation({
+    mutationFn: (action: "request" | "clear") =>
+      updateSupportEscalation({ data: { id, staff: true, action, reason: operationReason } }),
+    onSuccess: () => {
+      setOperationReason("");
+      toast.success("Supervisor escalation updated");
+      refresh();
+    },
+    onError: () => toast.error("Escalation was not changed. Refresh and try again."),
+  });
+  const markNotification = useMutation({
+    mutationFn: (notificationId: string) => markAssignmentNotification({ data: { id: notificationId } }),
+    onSuccess: refresh,
+    onError: () => toast.error("Assignment notification could not be marked as read."),
+  });
   const upload = useMutation({
     mutationFn: (file: File) => {
       const data = new FormData();
@@ -138,10 +258,30 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
   });
   const select = (next: string) => {
     setSelected(next);
+    const nextThread = displayedThreads.find((item) => item.id === next);
+    setAssignmentTarget(nextThread?.assigned_to ?? "");
+    setPriorityTarget(nextThread && "priority" in nextThread ? nextThread.priority : "normal");
+    setOperationReason("");
     setBody("");
     pending.current = null;
     setMessageSearch("");
   };
+  useEffect(() => {
+    if (!selected) return;
+    const supervisorLoaded = routingPage?.supervisor === true && routingPage.ready === true
+      ? supervisorRouting
+      : undefined;
+    const accessLost = staff && threads.isError;
+    const noLongerVisible =
+      (threads.isSuccess && !supervisorLoaded && !threads.data?.some((item) => item.id === selected)) ||
+      (!!supervisorLoaded && !supervisorLoaded.conversations.some((item) => item.id === selected));
+    if (accessLost || noLongerVisible) {
+      cache.removeQueries({ queryKey: ["history", userId, staff, selected] });
+      setSelected(null);
+      setBody("");
+      pending.current = null;
+    }
+  }, [selected, staff, threads.isError, threads.isSuccess, threads.data, supervisorRouting, routingPage, cache, userId]);
   if (threads.isPending) return <p role="status">Opening inbox…</p>;
   if (threads.isError)
     return (
@@ -152,23 +292,112 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
         </button>
       </p>
     );
-  const matches = threads.data.filter(
+  const matches = displayedThreads.filter(
     (item) =>
       item.subject.toLowerCase().includes(search.toLowerCase()) &&
       (filter === "all" || item.status === filter || (filter === "unread" && item.unread > 0)),
   );
+  const visibleMatches = supervisorRouting ? matches : matches.slice(0, visible);
+  const totalMatches = supervisorRouting?.conversations[0]?.total_count ?? matches.length;
+  const availableAgents = supervisorRouting?.agents.filter((agent) =>
+    agent.display_name.toLowerCase().includes(agentSearch.toLowerCase()),
+  ) ?? [];
   const otherRead = staff ? thread?.guest_last_read_at : thread?.staff_last_read_at;
   return (
     <div
       className={`grid min-w-0 gap-4 text-sm ${compact ? "" : "md:grid-cols-[minmax(12rem,1fr)_minmax(0,2fr)]"}`}
     >
+      {staff && routingPage?.supervisor && !routingPage.ready && (
+        <p className="col-span-full rounded-xl border border-amber-300 bg-amber-50 p-3" role="status">
+          Secure supervisor routing is disabled in this environment. Apply and verify the managed
+          support-routing contract, then enable the server-side readiness setting before routing
+          conversations to named agents.
+        </p>
+      )}
+      {staff && routing.isError && (
+        <p className="col-span-full rounded-xl border border-destructive/30 p-3" role="alert">
+          Supervisor routing data is unavailable. The existing inbox remains available; retry the
+          routing request after checking the managed database deployment.
+          <Button className="ml-2" variant="outline" size="sm" onClick={() => void routing.refetch()}>
+            Retry routing
+          </Button>
+        </p>
+      )}
+      {staff && (assignmentNotices.data?.some((notice) => !notice.read_at) ?? false) && (
+        <section className="col-span-full space-y-2 rounded-xl border bg-card p-3" aria-label="New support assignments">
+          <h2 className="font-semibold">New assignments</h2>
+          {assignmentNotices.data?.filter((notice) => !notice.read_at).map((notice) => (
+            <Button
+              key={notice.id}
+              type="button"
+              variant="outline"
+              className="mr-2 max-w-full"
+              disabled={markNotification.isPending}
+              onClick={() => {
+                if (notice.notification_kind === "assigned") select(notice.conversation_id);
+                markNotification.mutate(notice.id);
+              }}
+            >
+              {notice.notification_kind === "assigned"
+                ? `Open assigned conversation: ${notice.subject}`
+                : `Assignment ended: ${notice.subject}`}
+            </Button>
+          ))}
+        </section>
+      )}
+      {supervisorRouting && (
+        <section className="col-span-full space-y-3 rounded-2xl border bg-card p-4" aria-label="Support operations overview">
+          <div>
+            <h2 className="font-semibold">Support operations</h2>
+            <p className="text-xs text-muted-foreground">
+              Counts use all authorized conversations. First response uses the first staff reply after the first guest message.
+              Resolution time includes only conversations with a recorded resolution event since the managed routing contract was applied.
+            </p>
+          </div>
+          <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
+            {[
+              ["Unassigned", supervisorRouting.metrics.unassigned],
+              ["Assigned", supervisorRouting.metrics.assigned],
+              ["Open", supervisorRouting.metrics.open],
+              ["Resolved", supervisorRouting.metrics.resolved],
+              ["Unread", supervisorRouting.metrics.unread],
+              ["Escalated", supervisorRouting.metrics.escalated],
+              ["Avg. first response", metricDuration(supervisorRouting.metrics.average_first_response_seconds)],
+              ["Avg. resolution", metricDuration(supervisorRouting.metrics.average_resolution_seconds)],
+            ].map(([label, value]) => (
+              <div key={String(label)} className="rounded-lg bg-secondary/60 p-2">
+                <dt className="text-xs text-muted-foreground">{label}</dt>
+                <dd className="font-semibold">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="space-y-1">
+            <h3 className="text-sm font-medium">Eligible agents and workload</h3>
+            {supervisorRouting.agents.length ? (
+              <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {supervisorRouting.agents.map((agent) => (
+                  <li key={agent.user_id} className="rounded-lg border p-2">
+                    <span className="font-medium">{agent.display_name}</span>
+                    <span className="ml-2 text-xs text-muted-foreground">{agent.role}</span>
+                    <span className="block text-xs text-muted-foreground">
+                      {agent.open_conversations} open · {agent.unread_conversations} unread
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p role="status">No eligible support agents. Agents need an active global support or staff role, confirmed email and verified TOTP.</p>
+            )}
+          </div>
+        </section>
+      )}
       <div className="min-w-0 space-y-2">
         {!staff && (
           <Button variant="outline" disabled={send.isPending} onClick={() => select("")}>
             New conversation
           </Button>
         )}
-        {threads.data.length > 0 && (
+        {(displayedThreads.length > 0 || supervisorRouting) && (
           <>
             <Input
               aria-label="Search conversations"
@@ -193,8 +422,79 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
               <option value="unread">Unread</option>
               <option value="resolved">Resolved</option>
             </select>
+            {supervisorRouting && (
+              <div className="grid gap-2 sm:grid-cols-2">
+                <label className="space-y-1">
+                  <span className="text-xs">Queue</span>
+                  <select
+                    aria-label="Filter assignment status"
+                    className="w-full rounded border bg-background p-2"
+                    value={assignment}
+                    onChange={(event) => setAssignment(event.target.value)}
+                  >
+                    <option value="all">All assignments</option>
+                    <option value="unassigned">Supervisor queue</option>
+                    <option value="assigned">Assigned</option>
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="text-xs">Conversation status</span>
+                  <select
+                    aria-label="Filter support conversation status"
+                    className="w-full rounded border bg-background p-2"
+                    value={status}
+                    onChange={(event) => setStatus(event.target.value)}
+                  >
+                    <option value="all">All statuses</option>
+                    <option value="open">Open</option>
+                    <option value="resolved">Resolved</option>
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="text-xs">Assigned agent</span>
+                  <select
+                    aria-label="Filter by support agent"
+                    className="w-full rounded border bg-background p-2"
+                    value={agentId}
+                    onChange={(event) => setAgentId(event.target.value)}
+                  >
+                    <option value="">All agents</option>
+                    {supervisorRouting.agents.map((agent) => (
+                      <option key={agent.user_id} value={agent.user_id}>{agent.display_name} · {agent.role}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="text-xs">Priority</span>
+                  <select
+                    aria-label="Filter by conversation priority"
+                    className="w-full rounded border bg-background p-2"
+                    value={priority}
+                    onChange={(event) => setPriority(event.target.value)}
+                  >
+                    <option value="all">All priorities</option>
+                    {supportPriority.map((value) => (
+                      <option key={value} value={value}>{value}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="text-xs">Sort conversations</span>
+                  <select
+                    aria-label="Sort support conversations"
+                    className="w-full rounded border bg-background p-2"
+                    value={routingSort}
+                    onChange={(event) => setRoutingSort(event.target.value)}
+                  >
+                    <option value="recent">Most recent</option>
+                    <option value="oldest">Oldest activity</option>
+                    <option value="priority">Highest priority</option>
+                  </select>
+                </label>
+              </div>
+            )}
             <div className={`${compact ? "max-h-24" : "max-h-52 md:max-h-[60vh]"} overflow-auto`}>
-              {matches.slice(0, visible).map((item) => (
+              {visibleMatches.map((item) => (
                 <button
                   key={item.id}
                   disabled={send.isPending}
@@ -204,6 +504,15 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
                 >
                   <strong className="block truncate">{item.subject}</strong>
                   {item.status}{" "}
+                  {supervisorRouting && "priority" in item && (
+                    <span className="ml-1 rounded bg-secondary px-1.5 py-0.5 text-xs">{item.priority}</span>
+                  )}
+                  {supervisorRouting && "escalated_at" in item && item.escalated_at && (
+                    <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-950">Escalated</span>
+                  )}
+                  {supervisorRouting && "assigned_name" in item && item.assigned_name && (
+                    <span className="block text-xs text-muted-foreground">Assigned: {item.assigned_name}</span>
+                  )}
                   {item.unread > 0 && (
                     <span className="font-bold text-primary">· {item.unread} unread</span>
                   )}
@@ -212,9 +521,16 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
                   </span>
                 </button>
               ))}
-              {matches.length > visible && (
-                <Button variant="outline" onClick={() => setVisible(visible + 25)}>
-                  More conversations
+              {(supervisorRouting ? routing.hasNextPage : visible < totalMatches) && (
+                <Button
+                  variant="outline"
+                  disabled={routing.isFetchingNextPage}
+                  onClick={() => {
+                    if (supervisorRouting) void routing.fetchNextPage();
+                    else setVisible(visible + 25);
+                  }}
+                >
+                  {routing.isFetchingNextPage ? "Loading conversations…" : "More conversations"}
                 </Button>
               )}
               {!matches.length && <p>No matches</p>}
@@ -235,7 +551,7 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
           {id ? (
             <>
               <h2 className="break-words font-sans text-base font-bold">{thread?.subject}</h2>
-              {staff && thread && (
+              {staff && thread && !supervisorRouting && (
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
                     size="sm"
@@ -259,6 +575,10 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
                       Return to queue
                     </Button>
                   )}
+                </div>
+              )}
+              {staff && thread && (
+                <div className="flex flex-wrap items-center gap-2">
                   <Button
                     size="sm"
                     variant="outline"
@@ -267,6 +587,169 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
                   >
                     {thread.status === "open" ? "Resolve" : "Reopen"}
                   </Button>
+                </div>
+              )}
+              {supervisorRouting && thread && "priority" in thread && (
+                <section className="space-y-3 rounded-xl border bg-secondary/30 p-3" aria-label="Conversation routing and priority">
+                  <div>
+                    <p className="font-medium">Assignment</p>
+                    <p className="text-xs text-muted-foreground">
+                      {thread.assigned_to
+                        ? `Assigned to ${thread.assigned_name || "eligible support agent"}${thread.assigned_at ? ` since ${new Date(thread.assigned_at).toLocaleString()}` : ""}`
+                        : "In the supervisor queue"}
+                    </p>
+                  </div>
+                  <label className="block space-y-1">
+                    <span className="text-xs">Search eligible agents</span>
+                    <Input
+                      aria-label="Search eligible support agents"
+                      value={agentSearch}
+                      onChange={(event) => setAgentSearch(event.target.value)}
+                      placeholder="Filter agents by name"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-xs">Assign conversation</span>
+                    <select
+                      aria-label="Assign conversation to a support agent"
+                      className="w-full rounded border bg-background p-2"
+                      value={assignmentTarget}
+                      onChange={(event) => setAssignmentTarget(event.target.value)}
+                    >
+                      <option value="">Supervisor queue (unassigned)</option>
+                      {availableAgents.map((agent) => (
+                        <option key={agent.user_id} value={agent.user_id}>
+                          {agent.display_name} · {agent.role} · {agent.open_conversations} open
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-xs">Reason for assignment or priority change</span>
+                    <Input
+                      aria-label="Support operation reason"
+                      maxLength={500}
+                      minLength={3}
+                      value={operationReason}
+                      onChange={(event) => setOperationReason(event.target.value)}
+                      placeholder="Add a short operational reason"
+                    />
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      disabled={
+                        route.isPending || operationReason.trim().length < 3 ||
+                        assignmentTarget === (thread.assigned_to ?? "")
+                      }
+                      onClick={() => {
+                        const targetName = availableAgents.find((agent) => agent.user_id === assignmentTarget)?.display_name;
+                        const action = assignmentTarget
+                          ? `assign this conversation to ${targetName || "the selected support agent"}`
+                          : "return this conversation to the supervisor queue";
+                        if (window.confirm(`Confirm: ${action}? This operation will be recorded in the audit history.`))
+                          route.mutate();
+                      }}
+                    >
+                      {route.isPending ? "Saving…" : assignmentTarget ? "Save assignment" : "Return to supervisor queue"}
+                    </Button>
+                    <label className="sr-only" htmlFor="support-priority">Conversation priority</label>
+                    <select
+                      id="support-priority"
+                      aria-label="Conversation priority"
+                      className="rounded border bg-background px-2"
+                      value={priorityTarget}
+                      onChange={(event) => setPriorityTarget(event.target.value)}
+                    >
+                      {supportPriority.map((value) => <option key={value} value={value}>{value}</option>)}
+                    </select>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={changePriority.isPending || operationReason.trim().length < 3 || priorityTarget === thread.priority}
+                      onClick={() => {
+                        if (window.confirm(`Change this conversation's priority to ${priorityTarget}? This operation will be recorded in the audit history.`))
+                          changePriority.mutate(priorityTarget as (typeof supportPriority)[number]);
+                      }}
+                    >
+                      {changePriority.isPending ? "Saving…" : "Update priority"}
+                    </Button>
+                    {thread.escalated_at && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={escalation.isPending || operationReason.trim().length < 3}
+                        onClick={() => {
+                          if (window.confirm("Clear this supervisor escalation? The action will be recorded in the audit history."))
+                            escalation.mutate("clear");
+                        }}
+                      >
+                        Clear escalation
+                      </Button>
+                    )}
+                  </div>
+                  {thread.escalated_at && (
+                    <p className="rounded-lg bg-amber-100 p-2 text-amber-950" role="status">
+                      Escalated {new Date(thread.escalated_at).toLocaleString()}
+                      {thread.escalation_reason ? `: ${thread.escalation_reason}` : ""}
+                    </p>
+                  )}
+                  <div>
+                    <h3 className="text-sm font-medium">Assignment and operations history</h3>
+                    {historyEvents.isPending ? (
+                      <p role="status">Loading history…</p>
+                    ) : historyEvents.isError ? (
+                      <p role="alert">History unavailable. <button className="underline" onClick={() => void historyEvents.refetch()}>Retry</button></p>
+                    ) : historyEvents.data?.length ? (
+                      <ol className="max-h-40 space-y-1 overflow-y-auto text-xs">
+                        {historyEvents.data.map((event) => (
+                          <li key={event.id} className="border-t pt-1">
+                            <span className="font-medium">{event.event_type.replaceAll("_", " ")}</span>
+                            {event.actor_name ? ` · ${event.actor_name}` : ""}
+                            {event.previous_assignee_name || event.next_assignee_name
+                              ? ` · ${event.previous_assignee_name || "Supervisor queue"} → ${event.next_assignee_name || "Supervisor queue"}`
+                              : ""}
+                            {event.reason ? ` · ${event.reason}` : ""}
+                            <time className="block text-muted-foreground" dateTime={event.created_at}>
+                              {new Date(event.created_at).toLocaleString()}
+                            </time>
+                          </li>
+                        ))}
+                      </ol>
+                    ) : <p className="text-xs text-muted-foreground">No recorded operations yet.</p>}
+                  </div>
+                </section>
+              )}
+              {staff && !supervisorRouting && routingState.data && (
+                <div className="space-y-2 rounded-xl border bg-secondary/30 p-3">
+                  <p className="text-xs text-muted-foreground">
+                    Priority: {routingState.data.priority}
+                    {routingState.data.assigned_at ? ` · Assigned since ${new Date(routingState.data.assigned_at).toLocaleString()}` : ""}
+                  </p>
+                  {routingState.data.escalated_at ? (
+                    <p className="text-xs" role="status">
+                      Supervisor escalation requested {new Date(routingState.data.escalated_at).toLocaleString()}
+                      {routingState.data.escalation_reason ? `: ${routingState.data.escalation_reason}` : ""}
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      <Input
+                        aria-label="Reason for supervisor escalation"
+                        maxLength={500}
+                        value={operationReason}
+                        onChange={(event) => setOperationReason(event.target.value)}
+                        placeholder="Why does this need supervisor review?"
+                      />
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={escalation.isPending || operationReason.trim().length < 3}
+                        onClick={() => escalation.mutate("request")}
+                      >
+                        {escalation.isPending ? "Sending…" : "Request supervisor review"}
+                      </Button>
+                    </div>
+                  )}
                 </div>
               )}
               <Input

@@ -26,6 +26,8 @@ const requiredRlsScenarios = [
   "assigned_support_transcript_allowed",
   "conversation_reassignment_revokes_previous_agent",
   "revoked_support_role_loses_access",
+  "support_access_revoked_by_ban",
+  "support_access_revoked_by_mfa",
   "property_staff_scope_matches_property",
   "global_manager_scope_is_global",
   "message_publication_uses_table_rls",
@@ -95,7 +97,7 @@ try {
   assert.equal(realpathSync((await db`show data_directory`)[0].data_directory), realpathSync(data));
   await db.unsafe(`create role anon;create role authenticated;create role service_role bypassrls;
     create schema auth;create table auth.users(id uuid primary key,raw_user_meta_data jsonb,
-      email_confirmed_at timestamptz,is_anonymous boolean not null default false);
+      email_confirmed_at timestamptz,is_anonymous boolean not null default false,banned_until timestamptz);
     create table auth.mfa_factors(user_id uuid references auth.users(id),status text,factor_type text);
     create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
     create function auth.jwt() returns jsonb language sql stable as $$select jsonb_build_object('aal',current_setting('request.jwt.claim.aal',true))$$;
@@ -368,7 +370,160 @@ try {
       "utf8",
     ),
   );
+  await db.unsafe(
+    readFileSync(
+      new URL("../docs/managed-proposals/003_support_routing.sql", import.meta.url),
+      "utf8",
+    ),
+  );
   assert.deepEqual(await checkPrivileges(db), []);
+  const inactiveSupport = randomUUID();
+  await db`insert into auth.users(id) values(${inactiveSupport})`;
+  await db`insert into user_roles(user_id,role) values(${inactiveSupport},'support')`;
+  await db`insert into profiles(id,display_name) values
+    (${owner},'Owner QA'),(${support},'Support QA'),(${otherSupport},'Second Support QA')
+    on conflict (id) do update set display_name=excluded.display_name`;
+  assert.equal(
+    (await db`select public.support_agent_is_eligible(${inactiveSupport}) as eligible`)[0].eligible,
+    false,
+    "Unconfirmed support identities must not be routable.",
+  );
+  await db`update auth.users set banned_until=now()+interval '5 minutes' where id=${support}`;
+  assert.equal(
+    (await asUser(support, (sql) => sql`select public.access_global_desk() as allowed`))[0].allowed,
+    false,
+  );
+  assert.equal(
+    (await db`select public.support_agent_is_eligible(${support}) as eligible`)[0].eligible,
+    false,
+  );
+  await assert.rejects(
+    asUser(owner, (sql) => sql`select public.support_route_conversation(${thread},${owner},${support},'Banned agent')`),
+    /INELIGIBLE_AGENT/,
+  );
+  await db`update auth.users set banned_until=null where id=${support}`;
+  completedRlsScenarios.add("support_access_revoked_by_ban");
+  await db`delete from auth.mfa_factors where user_id=${support}`;
+  assert.equal(
+    (await asUser(support, (sql) => sql`select public.access_global_desk() as allowed`))[0].allowed,
+    false,
+  );
+  assert.equal(
+    (await db`select public.support_agent_is_eligible(${support}) as eligible`)[0].eligible,
+    false,
+  );
+  await assert.rejects(
+    asUser(owner, (sql) => sql`select public.support_route_conversation(${thread},${owner},${support},'MFA missing')`),
+    /INELIGIBLE_AGENT/,
+  );
+  await db`insert into auth.mfa_factors(user_id,status,factor_type) values(${support},'verified','totp')`;
+  completedRlsScenarios.add("support_access_revoked_by_mfa");
+  await assert.rejects(
+    asUser(guest, (sql) => sql`select public.support_route_conversation(${thread},${owner},${support},'Unauthorized route')`),
+    /FORBIDDEN/,
+  );
+  await assert.rejects(
+    asUser(owner, (sql) => sql`select public.support_route_conversation(${thread},${owner},${guest},'Customer target')`),
+    /INELIGIBLE_AGENT/,
+  );
+  await assert.rejects(
+    asUser(owner, (sql) => sql`select public.support_route_conversation(${thread},${owner},${inactiveSupport},'Unverified agent')`),
+    /INELIGIBLE_AGENT/,
+  );
+  await asUser(owner, (sql) =>
+    sql`select public.support_route_conversation(${thread},${owner},${support},'Initial supervisor assignment')`,
+  );
+  const [routed] = await asUser(owner, (sql) =>
+    sql`select id,assigned_to,priority,unread,total_count from public.support_routing_conversations()
+      where id=${thread}`,
+  );
+  assert.equal(routed.assigned_to, support);
+  assert.equal(routed.priority, "normal");
+  assert.equal(routed.total_count, "1");
+  const [firstRoutingPage] = await asUser(owner, (sql) =>
+    sql`select * from public.support_routing_conversations(null,null,'all',null,null,'recent',1,0)`,
+  );
+  assert.equal(firstRoutingPage.total_count, "1");
+  assert.equal(
+    (await asUser(owner, (sql) =>
+      sql`select * from public.support_routing_conversations(null,null,'all',null,null,'recent',1,1)`,
+    )).length,
+    0,
+  );
+  assert.equal((await asUser(owner, (sql) => sql`select * from public.support_routing_agents()`)).length, 2);
+  const [metrics] = await asUser(owner, (sql) => sql`select * from public.support_routing_metrics()`);
+  assert.equal(Number(metrics.assigned) >= 1, true);
+  const [notification] = await asUser(support, (sql) =>
+    sql`select * from public.my_support_assignment_notifications()`
+  );
+  assert.equal(notification.conversation_id, thread);
+  await asUser(support, (sql) =>
+    sql`select public.mark_support_assignment_notification_read(${notification.id})`,
+  );
+  await assert.rejects(
+    asUser(support, (sql) => sql`select public.support_route_conversation(${thread},${support},${otherSupport},'Agent cannot reassign')`),
+    /FORBIDDEN/,
+  );
+  await asUser(support, (sql) =>
+    sql`select public.support_manage_escalation(${thread},'request','Needs supervisor review')`,
+  );
+  await asUser(owner, (sql) =>
+    sql`select public.support_set_conversation_priority(${thread},'urgent','Guest arrival is today')`,
+  );
+  await assert.rejects(
+    asUser(support, (sql) => sql`select public.support_set_conversation_priority(${thread},'low','Agent cannot set manager priority')`),
+    /FORBIDDEN/,
+  );
+  await asUser(owner, (sql) =>
+    sql`select public.support_route_conversation(${thread},${support},${otherSupport},'Move to second agent')`,
+  );
+  await asUser(support, async (sql) => {
+    assert.equal((await sql`select id from conversations where id=${thread}`).length, 0);
+    assert.equal((await sql`select id from messages where conversation_id=${thread}`).length, 0);
+  });
+  const concurrentRoutes = await Promise.allSettled([
+    asUser(owner, (sql) => sql`select public.support_route_conversation(${thread},${otherSupport},null,'Concurrent route A')`),
+    asUser(owner, (sql) => sql`select public.support_route_conversation(${thread},${otherSupport},${support},'Concurrent route B')`),
+  ]);
+  assert.equal(concurrentRoutes.filter((item) => item.status === "fulfilled").length, 1);
+  for (const result of concurrentRoutes) {
+    if (result.status === "rejected") assert.match(result.reason.message, /ASSIGNMENT_CONFLICT/);
+  }
+  const [state] = await asUser(owner, (sql) =>
+    sql`select * from public.support_conversation_routing_state(${thread})`,
+  );
+  assert([null, support].includes(state.assigned_to));
+  assert(state.escalated_at);
+  assert.equal(state.priority, "urgent");
+  const operationHistory = await asUser(owner, (sql) =>
+    sql`select * from public.support_assignment_history(${thread})`,
+  );
+  assert(operationHistory.length >= 4);
+  assert(operationHistory.some((event) => event.event_type === "reassigned"));
+  assert(operationHistory.some((event) => event.event_type === "priority_changed"));
+  assert(operationHistory.some((event) => event.event_type === "escalated"));
+  await asUser(otherSupport, async (sql) => {
+    assert(
+      (await sql`select id from public.my_support_assignment_notifications()
+        where conversation_id=${thread} and notification_kind='revoked'`).length > 0,
+      "A former assignee receives a content-free revocation notification.",
+    );
+    assert.equal((await sql`select id from conversations where id=${thread}`).length, 0);
+    assert.equal((await sql`select id from messages where conversation_id=${thread}`).length, 0);
+  });
+  await asUser(owner, (sql) =>
+    sql`select public.support_manage_escalation(${thread},'clear','Supervisor reviewed the escalation')`,
+  );
+  await assert.rejects(
+    asUser(owner, (sql) => sql`insert into conversation_operations_events(conversation_id,event_type)
+      values(${thread},'resolved')`),
+    /permission denied/,
+  );
+  await db`update conversations set assigned_to=${owner},priority='normal',
+    escalated_at=null,escalated_by=null,escalation_reason=null,status='open' where id=${thread}`;
+  console.log(
+    "PASS support routing: manager-only named assignment, eligible identities, workload/unread, notifications, concurrent reassignments, escalation, priority, audit and former-agent RLS revocation",
+  );
   // Explicitly verify every release blocker after applying the proposal to this
   // disposable database, including assignment changes and property-scoped roles.
   await db`update conversations set booking_id=${booking.id} where id=${thread}`;

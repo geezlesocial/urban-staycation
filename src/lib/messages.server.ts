@@ -4,6 +4,160 @@ import { currentPolicy, limitActions, securityEvent } from "./policy.server";
 import { unread, attachmentName, canHandle, type HistoryCursor, type Send } from "./messages";
 import { storeImage } from "./media.server";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import {
+  assignmentEventSchema,
+  assignmentNotificationSchema,
+  routedConversationSchema,
+  supportAgentSchema,
+  supportMetricsSchema,
+  supportRoutingEnabled,
+  supportThreadStateSchema,
+  type SupportRoutingFilter,
+} from "./support-routing";
+
+type SupportRpcClient = {
+  rpc(
+    name: string,
+    args: Record<string, unknown>,
+  ): Promise<{ data: unknown; error: { code?: string } | null }>;
+};
+
+async function supportRpc(caller: Caller, name: string, args: Record<string, unknown>) {
+  const { data, error } = await (caller.supabase as unknown as SupportRpcClient).rpc(name, args);
+  if (error) throw new Error("Support operation unavailable. Refresh and try again.");
+  return data;
+}
+
+function supportRoutingReady() {
+  return supportRoutingEnabled(process.env, currentPolicy().secure);
+}
+
+export async function loadSupportRouting(caller: Caller, filter: SupportRoutingFilter) {
+  const role = await requireStaff(caller, "messages");
+  if (role !== "owner" && role !== "admin") return { supervisor: false as const, ready: false as const };
+  if (!supportRoutingReady()) return { supervisor: true as const, ready: false as const };
+  limitActions("report", caller.userId, 60);
+  const [agents, conversations, metrics] = await Promise.all([
+    supportRpc(caller, "support_routing_agents", {}),
+    supportRpc(caller, "support_routing_conversations", {
+      p_search: filter.search || null,
+      p_status: filter.status === "all" ? null : filter.status,
+      p_assignment: filter.assignment,
+      p_agent: filter.agentId || null,
+      p_priority: filter.priority === "all" ? null : filter.priority,
+      p_sort: filter.sort,
+      p_limit: filter.limit,
+      p_offset: filter.offset,
+    }),
+    supportRpc(caller, "support_routing_metrics", {}),
+  ]);
+  const metricRows = supportMetricsSchema.array().parse(metrics);
+  if (!metricRows[0]) throw new Error("Support metrics unavailable.");
+  return {
+    supervisor: true as const,
+    ready: true as const,
+    agents: supportAgentSchema.array().parse(agents),
+    conversations: routedConversationSchema.array().parse(conversations),
+    metrics: metricRows[0],
+  };
+}
+
+export async function assignmentHistory(caller: Caller, id: string) {
+  const role = await requireStaff(caller, "messages");
+  if (role !== "owner" && role !== "admin") throw new Error("Forbidden");
+  if (!supportRoutingReady()) throw new Error("Support routing is not enabled.");
+  await member(caller, true, id);
+  return assignmentEventSchema.array().parse(
+    await supportRpc(caller, "support_assignment_history", { p_thread: id }),
+  );
+}
+
+export async function conversationRoutingState(caller: Caller, id: string) {
+  await requireStaff(caller, "messages");
+  if (!supportRoutingReady()) return null;
+  await member(caller, true, id);
+  const rows = supportThreadStateSchema.array().parse(
+    await supportRpc(caller, "support_conversation_routing_state", { p_thread: id }),
+  );
+  if (!rows[0]) throw new Error("Conversation routing state unavailable.");
+  return rows[0];
+}
+
+export async function assignmentNotifications(caller: Caller) {
+  const role = await requireStaff(caller, "messages");
+  if (role === "owner" || role === "admin" || !supportRoutingReady()) return [];
+  return assignmentNotificationSchema.array().parse(
+    await supportRpc(caller, "my_support_assignment_notifications", { p_limit: 10 }),
+  );
+}
+
+export async function markAssignmentNotificationRead(caller: Caller, notificationId: string) {
+  const role = await requireStaff(caller, "messages");
+  if (role === "owner" || role === "admin" || !supportRoutingReady())
+    throw new Error("Notification unavailable.");
+  await supportRpc(caller, "mark_support_assignment_notification_read", {
+    p_notification: notificationId,
+  });
+}
+
+export async function routeConversation(
+  caller: Caller,
+  id: string,
+  expectedAssignee: string | null,
+  targetId: string | null,
+  reason: string,
+) {
+  const role = await requireStaff(caller, "messages");
+  if (role !== "owner" && role !== "admin") throw new Error("Forbidden");
+  if (!supportRoutingReady()) throw new Error("Support routing is not enabled.");
+  await member(caller, true, id);
+  limitActions("mutation", caller.userId, 60);
+  await supportRpc(caller, "support_route_conversation", {
+    p_thread: id,
+    p_expected_assignee: expectedAssignee,
+    p_target: targetId,
+    p_reason: reason,
+  });
+  securityEvent("staff_write", targetId ? "conversation_route" : "conversation_unassign");
+}
+
+export async function setConversationPriority(
+  caller: Caller,
+  id: string,
+  priority: string,
+  reason: string,
+) {
+  const role = await requireStaff(caller, "messages");
+  if (role !== "owner" && role !== "admin") throw new Error("Forbidden");
+  if (!supportRoutingReady()) throw new Error("Support routing is not enabled.");
+  await member(caller, true, id);
+  limitActions("mutation", caller.userId, 60);
+  await supportRpc(caller, "support_set_conversation_priority", {
+    p_thread: id,
+    p_priority: priority,
+    p_reason: reason,
+  });
+  securityEvent("staff_write", "conversation_priority");
+}
+
+export async function manageEscalation(
+  caller: Caller,
+  id: string,
+  action: "request" | "clear",
+  reason: string,
+) {
+  const role = await requireStaff(caller, "messages");
+  if (action === "clear" && role !== "owner" && role !== "admin") throw new Error("Forbidden");
+  if (!supportRoutingReady()) throw new Error("Support routing is not enabled.");
+  await member(caller, true, id);
+  limitActions("mutation", caller.userId, 60);
+  await supportRpc(caller, "support_manage_escalation", {
+    p_thread: id,
+    p_action: action,
+    p_reason: reason,
+  });
+  securityEvent("staff_write", `conversation_escalation_${action}`);
+}
 
 async function member(caller: Caller, staff: boolean, id: string) {
   const role = staff ? await requireStaff(caller, "messages") : null;

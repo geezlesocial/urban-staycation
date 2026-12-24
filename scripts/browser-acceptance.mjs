@@ -976,6 +976,7 @@ try {
     step = "message submission and unread count";
     await desk.goto("/admin/messages");
     await desk.getByText(/No conversations yet|Choose a conversation/).waitFor();
+    await desk.getByText(/Secure supervisor routing is disabled in this environment/).waitFor();
     let received = false;
     guest.on("websocket", (socket) => {
       if (socket.url().includes("/realtime/"))
