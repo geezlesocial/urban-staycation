@@ -1,5 +1,13 @@
 # Independent environment rehearsal and rollback
 
+## Phase 8A.4-8A.6 preflight result (2026-12-25)
+
+Repository proposal checksums were recalculated from the checked-in files and match the recorded values: 001 `b95392d42cb6a313685c8e0bc0644f70ba3df0663feafb3eeb8817af4b37f2b3`, 002 `5420df1eb83fc7d3b17325f174c6798d5a7a93664ff955d809d7f5737d17b030`, and 003 `34bf0eca054d4ae3536555baaa20ddcbb580520a38432ca4ec5d38d0911520d10`. This confirms repository artifact identity only, not a hosted migration. Proposal 001 was reportedly run by the operator, but exact target and current state remain unverified; proposal 002 is unverified and 003 remains proposal-only. No Lovable-managed or Frankfurt schema was changed.
+
+Static destructive-operation review found no `DROP TABLE`, `DROP SCHEMA`, `TRUNCATE` or broad data deletion in proposals 001/003. They replace functions and remove/recreate named policies/triggers inside transactions. Proposal 002 also deletes a specific global role row for an authorized role revocation; its guard is intended to preserve the last owner, so exact migration and concurrency behavior must be matched to the hosted definition before use. This is source review only, not an independent hosted-schema comparison or migration approval.
+
+The read-only [`hosted-schema-inventory.sql`](../scripts/hosted-schema-inventory.sql) gathers catalog metadata, migration identifiers, trigger definitions by hash, RLS, grants and publication membership without reading application rows. It has not been executed. The exact project reference and owner confirmation are required before running even this read-only query. Do not reconcile or apply a proposal based on screenshots or CI fixtures alone.
+
 This is a proposed runbook. No cutover, provisioning or live export was performed. Preserve Lovable, credentials, settings, billing and customer records until the business separately authorizes a change.
 
 1. Have the business designate two custodians, verify project, region and billing ownership, and record recovery access. Agree on maximum downtime, tolerable data loss and deletion deadlines. Get provider confirmation of export rights for Auth, database, objects and logs. Stop if any critical collection cannot be restored.

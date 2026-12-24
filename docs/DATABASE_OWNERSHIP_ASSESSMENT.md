@@ -1,5 +1,9 @@
 # Database ownership and continuity
 
+## Phase 8A.4 project-binding evidence (2026-12-25)
+
+The local web and server URLs both point to a Lovable Cloud proxy. This workspace has no verified direct connection to the separate Frankfurt project. The proxy's project identity cannot be inferred from its hostname; a configured project ID alone is not independent proof of its backend. No hosted database request or export was made. The operator-provided project screenshots establish only that a Free Frankfurt project was created and appeared healthy when captured. Its exact reference, current state, owner access, schema, backup and restore route remain unverified. Preserve the current Lovable-managed system while the independent project is evaluated. See [hosted infrastructure verification](PHASE_8A_4_HOSTED_INFRASTRUCTURE.md).
+
 ## Evidence at the Phase 3 inspection
 
 A read-only Lovable connector inspection reported an enabled Supabase stack. The SQL session runs as postgres through Lovable. This establishes a mediated query path. There is no evidence of an independent business-controlled dashboard, project membership, management token, direct connection, export privilege or tested restore. The repository's public API settings give none of those capabilities. No keys were exported or replaced. There was no hosted DDL, grant, account creation, bucket creation or data migration.

@@ -1,5 +1,9 @@
 # Staging acceptance checklist
 
+## Phase 8A.4-8A.6 checkpoint (2026-12-25)
+
+**Hosted acceptance: NOT RUN.** Local web/server configuration points to the Lovable Cloud proxy, not a verified Frankfurt project. The exact project reference, owner, schema state, recovery artifact and deployed staging origin are missing. The GitHub repository currently has no configured Actions secrets, variables, protected staging environment or recorded deployment. CI run 51641050352 is disposable-only and does not satisfy any checked hosted identity, direct REST/RPC, Realtime, Storage, backup or restore item. The SQL catalog inventory is prepared at [`scripts/hosted-schema-inventory.sql`](../scripts/hosted-schema-inventory.sql) and must only be run after confirming the exact project and authorized read access.
+
 The manual delivery workflow in `.github/workflows/staging-deploy.yml` is preparation only until an owner-controlled Supabase project and protected GitHub/Cloudflare staging environments exist. A successful workflow smoke test is not hosted business acceptance; record the database, Auth, RLS, Storage, Realtime, payment, backup, restore and rollback cases below separately.
 
 **State:** Not run. The operator reports an independent Frankfurt Supabase Free staging project was created. Its exact project reference, owner identity, application binding, current schema, recovery evidence, and synthetic acceptance identities have not been verified in this checkpoint. No hosted security acceptance has been performed.
