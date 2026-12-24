@@ -191,13 +191,16 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
     refetchIntervalInBackground: true,
   });
   const { typing, signal } = useTyping(id, staff);
-  const refresh = (includeInbox = true) => {
-    if (includeInbox) void cache.invalidateQueries({ queryKey: ["inbox", userId] });
+  const refreshRelated = () => {
     void cache.invalidateQueries({ queryKey: ["history", userId] });
     void cache.invalidateQueries({ queryKey: ["support-routing", userId] });
     void cache.invalidateQueries({ queryKey: ["support-assignment-notifications", userId] });
     void cache.invalidateQueries({ queryKey: ["assignment-history", userId] });
     void cache.invalidateQueries({ queryKey: ["conversation-routing-state", userId] });
+  };
+  const refresh = () => {
+    void cache.invalidateQueries({ queryKey: ["inbox", userId] });
+    refreshRelated();
   };
   const last = messageSearch ? undefined : history.data?.pages[0]?.at(-1)?.id;
   useEffect(() => {
@@ -232,7 +235,7 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
           "Message sent, but the new conversation did not appear. Refresh the inbox to retry.",
         );
       }
-      refresh(false);
+      refreshRelated();
     },
     onError: () => toast.error("Not sent. Your message is still here — retry when connected."),
   });
