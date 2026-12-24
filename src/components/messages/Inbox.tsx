@@ -191,8 +191,8 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
     refetchIntervalInBackground: true,
   });
   const { typing, signal } = useTyping(id, staff);
-  const refresh = () => {
-    void cache.invalidateQueries({ queryKey: ["inbox", userId] });
+  const refresh = (includeInbox = true) => {
+    if (includeInbox) void cache.invalidateQueries({ queryKey: ["inbox", userId] });
     void cache.invalidateQueries({ queryKey: ["history", userId] });
     void cache.invalidateQueries({ queryKey: ["support-routing", userId] });
     void cache.invalidateQueries({ queryKey: ["support-assignment-notifications", userId] });
@@ -215,14 +215,24 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
   }, [last, id, staff, cache, userId]);
   const send = useMutation({
     mutationFn: (data: Send) => sendMessage({ data }),
-    onSuccess: (threadId) => {
-      setSelected(threadId);
+    onSuccess: async (threadId) => {
       setMessageSearch("");
       setFilter("all");
       setSearch("");
       setBody("");
       pending.current = null;
-      refresh();
+      const inboxKey = ["inbox", userId, staff] as const;
+      await cache.invalidateQueries({ queryKey: inboxKey, exact: true });
+      const refreshedThreads = cache.getQueryData<{ id: string }[]>(inboxKey);
+      if (refreshedThreads?.some((item) => item.id === threadId)) {
+        setSelected(threadId);
+      } else {
+        setSelected(null);
+        toast.error(
+          "Message sent, but the new conversation did not appear. Refresh the inbox to retry.",
+        );
+      }
+      refresh(false);
     },
     onError: () => toast.error("Not sent. Your message is still here — retry when connected."),
   });

@@ -979,6 +979,7 @@ try {
     await desk.getByText(/Secure supervisor routing is disabled in this environment/).waitFor();
     let received = false;
     let receivedMessageInsert = false;
+    let receivedEventMetadata = "not_seen";
     guest.on("websocket", (socket) => {
       if (socket.url().includes("/realtime/"))
         socket.on("framereceived", (frame) => {
@@ -987,13 +988,26 @@ try {
           received = true;
           try {
             const event = JSON.parse(payload);
+            const data = event.payload?.data;
+            const safeValue = (value) =>
+              typeof value === "string" && /^[a-zA-Z_]{1,40}$/.test(value) ? value : "other";
+            const payloadKeys = Object.keys(event.payload ?? {}).sort().join(".") || "none";
+            const dataKeys = Object.keys(data ?? {}).sort().join(".") || "none";
+            receivedEventMetadata =
+              "event=" + safeValue(event.event) +
+              ",schema=" + safeValue(data?.schema) +
+              ",table=" + safeValue(data?.table) +
+              ",type=" + safeValue(data?.type) +
+              ",payloadKeys=" + payloadKeys +
+              ",dataKeys=" + dataKeys;
             receivedMessageInsert =
               event.event === "postgres_changes" &&
-              event.payload?.data?.schema === "public" &&
-              event.payload?.data?.table === "messages" &&
-              event.payload?.data?.type === "INSERT";
+              data?.schema === "public" &&
+              data?.table === "messages" &&
+              data?.type === "INSERT";
           } catch {
             receivedMessageInsert = false;
+            receivedEventMetadata = "unparseable_json";
           }
         });
     });
@@ -1082,10 +1096,17 @@ try {
         ", realtimeFrame=" +
         String(received) +
         ", realtimeMessageInsert=" +
-        String(receivedMessageInsert);
+        String(receivedMessageInsert) +
+        ", realtimeMetadata=" +
+        receivedEventMetadata;
       throw new Error("Customer inbox did not render the staff reply.");
     }
-    assert(receivedMessageInsert, "The customer did not receive the staff message INSERT event.");
+    assert(
+      receivedMessageInsert,
+      "The customer did not receive the staff message INSERT event (" +
+        receivedEventMetadata +
+        ").",
+    );
     await desk
       .getByText(/You .* · Read/)
       .first()

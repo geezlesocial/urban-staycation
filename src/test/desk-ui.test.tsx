@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Panel } from "@/components/admin/Panel";
+import { Inbox } from "@/components/messages/Inbox";
 import { useThreads } from "@/hooks/use-threads";
 
 const api = vi.hoisted(() => ({
@@ -10,6 +11,9 @@ const api = vi.hoisted(() => ({
   edit: vi.fn(),
   decide: vi.fn(),
   inbox: vi.fn(),
+  history: vi.fn(),
+  send: vi.fn(),
+  change: vi.fn(),
   remove: vi.fn(),
   on: vi.fn().mockReturnThis(),
   subscribe: vi.fn().mockReturnThis(),
@@ -20,7 +24,22 @@ vi.mock("@/lib/admin.functions", () => ({
   addPhoto: vi.fn(),
 }));
 vi.mock("@/lib/booking.functions", () => ({ decideBooking: api.decide }));
-vi.mock("@/lib/messages.functions", () => ({ listThreads: api.inbox }));
+vi.mock("@/lib/messages.functions", () => ({
+  listThreads: api.inbox,
+  listMessages: api.history,
+  sendMessage: api.send,
+  changeThread: api.change,
+  attachImage: vi.fn(),
+  downloadAttachment: vi.fn(),
+  getSupportRouting: vi.fn(),
+  getAssignmentHistory: vi.fn(),
+  getConversationRoutingState: vi.fn(),
+  getAssignmentNotifications: vi.fn(),
+  markAssignmentNotification: vi.fn(),
+  routeSupportConversation: vi.fn(),
+  updateSupportPriority: vi.fn(),
+  updateSupportEscalation: vi.fn(),
+}));
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: { channel: () => api, removeChannel: api.remove },
 }));
@@ -117,6 +136,58 @@ describe("Staff desk forms", () => {
 });
 
 describe("Conversation refresh", () => {
+  it("opens a newly sent conversation after the inbox refresh completes", async () => {
+    vi.stubGlobal("crypto", { randomUUID: () => id });
+    let created = false;
+    api.inbox.mockImplementation(async () =>
+      created
+        ? [
+            {
+              id,
+              subject: "Help with my stay",
+              status: "open",
+              assigned_to: null,
+              last_message_at: "2030-01-01T00:00:00.000Z",
+              guest_last_read_at: null,
+              staff_last_read_at: null,
+              unread: 0,
+            },
+          ]
+        : [],
+    );
+    api.history.mockResolvedValue([
+      {
+        id,
+        body: "Please help with my reservation.",
+        sender_role: "guest",
+        created_at: "2030-01-01T00:00:00.000Z",
+      },
+    ]);
+    api.send.mockImplementation(async () => {
+      created = true;
+      return id;
+    });
+    api.change.mockResolvedValue(undefined);
+
+    render(<Inbox userId={id} />, { wrapper: wrapper() });
+    fireEvent.click(await screen.findByRole("button", { name: "New conversation" }));
+    fireEvent.change(screen.getByLabelText("Subject"), {
+      target: { value: "Help with my stay" },
+    });
+    fireEvent.change(screen.getByLabelText("Message"), {
+      target: { value: "Please help with my reservation." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+
+    expect(await screen.findByRole("heading", { name: "Help with my stay" })).toBeTruthy();
+    expect(
+      await screen.findByText("Please help with my reservation.", { exact: true }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /Help with my stay/ }).getAttribute("aria-pressed"),
+    ).toBe("true");
+  });
+
   it("refetches the member inbox on an insert and on rejoin and detaches on unmount", async () => {
     vi.stubGlobal("crypto", { randomUUID: () => id });
     api.inbox.mockResolvedValue([]);
