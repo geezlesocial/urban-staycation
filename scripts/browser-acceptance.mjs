@@ -987,31 +987,49 @@ try {
           if (!payload.includes(answer)) return;
           received = true;
           try {
-            const event = JSON.parse(payload);
-            const data = event.payload?.data;
+            let root = JSON.parse(payload);
+            if (typeof root === "string") root = JSON.parse(root);
+            const envelopes = [];
+            const changes = [];
+            const inspect = (value, depth = 0) => {
+              if (!value || typeof value !== "object" || depth > 5) return;
+              if (Array.isArray(value)) {
+                value.forEach((item) => inspect(item, depth + 1));
+                return;
+              }
+              if (value.event === "postgres_changes") envelopes.push(value);
+              if (
+                value.schema === "public" &&
+                value.table === "messages" &&
+                value.type === "INSERT"
+              )
+                changes.push(value);
+              Object.values(value).forEach((item) => inspect(item, depth + 1));
+            };
+            inspect(root);
+            const event = envelopes[0];
+            const data = changes[0];
             const safeValue = (value) =>
               typeof value === "string" && /^[a-zA-Z_]{1,40}$/.test(value) ? value : "other";
+            const rootKeys =
+              root && typeof root === "object"
+                ? Object.keys(root).sort().join(".") || "none"
+                : typeof root;
             const payloadKeys =
-              Object.keys(event.payload ?? {})
+              Object.keys(event?.payload ?? {})
                 .sort()
                 .join(".") || "none";
-            const dataKeys =
-              Object.keys(data ?? {})
-                .sort()
-                .join(".") || "none";
+            const dataKeys = Object.keys(data ?? {}).sort().join(".") || "none";
             receivedEventMetadata = [
-              `event=${safeValue(event.event)}`,
+              `event=${safeValue(event?.event)}`,
               `schema=${safeValue(data?.schema)}`,
               `table=${safeValue(data?.table)}`,
               `type=${safeValue(data?.type)}`,
+              `rootKeys=${rootKeys}`,
               `payloadKeys=${payloadKeys}`,
               `dataKeys=${dataKeys}`,
             ].join(",");
-            receivedMessageInsert =
-              event.event === "postgres_changes" &&
-              data?.schema === "public" &&
-              data?.table === "messages" &&
-              data?.type === "INSERT";
+            receivedMessageInsert = !!event && !!data;
           } catch {
             receivedMessageInsert = false;
             receivedEventMetadata = "unparseable_json";
