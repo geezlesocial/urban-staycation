@@ -2,6 +2,8 @@
 
 **Decision: NO-GO for managed migration and hosted security acceptance.** The application work can continue locally and in CI. The missing evidence is the exact authorized project/schema identity and a redacted read-only inventory from that project. Do not infer that the Lovable-connected backend and the separate Supabase project are the same environment.
 
+The operator has reported and shown dashboard screenshots of a separate Frankfurt Supabase Free project. This is useful setup evidence, but does not establish the project reference, current database state, application binding, or recovery readiness. Exact-head CI [run 51638614727](https://github.com/geezlesocial/urban-staycation/actions/runs/51638614727) passed the proposed support-routing contract in disposable PostgreSQL and synthetic browser scenarios. CI did not connect to or modify the Frankfurt project.
+
 ## Evidence available
 
 - The operator created an independent Supabase organization and a project named **My Urban Staycation Staging** on the Free plan. The dashboard screenshot showed Frankfurt (`eu-central-1`), Nano compute, healthy status, no GitHub repository connection, and at that time no migrations or backups.
@@ -30,6 +32,22 @@ The exact reviewed proposal checksum is `34bf0eca054d4ae3536555baaa20ddcbb580520
 5. Review proposal 003 prerequisites and checksum from the repository against the project. Preserve a copy of the reviewed SQL outside the SQL editor.
 6. Obtain explicit operator authorization for **that exact project reference and exact checksum**. Apply proposal 003 once, then verify schema, grants, RLS, RPC denial cases, assignment audit, and Realtime behavior with dedicated synthetic identities.
 7. Only after all checks pass, configure server-side `MANAGED_SUPPORT_ROUTING_RPC_READY=true` in that staging deployment and verify the app uses the same project. Keep production unset.
+
+## Current verification boundary
+
+| Area | State |
+| --- | --- |
+| Independent Frankfurt project | Operator-reported and screenshot-evidenced; exact reference and ownership not independently verified |
+| Proposal 001 | Operator reported running an access proposal and a readiness query; current exact target and resulting schema are not verified |
+| Proposal 002 owner controls | Not confirmed applied to the authorized staging project |
+| Proposal 003 support routing | Not applied to a confirmed hosted project; disposable PostgreSQL CI passed |
+| Hosted Auth, direct REST/RPC, RLS, Storage and Realtime | Not tested against the project |
+| Backup and restore | No verified recovery evidence in this checkpoint |
+| Synthetic hosted support/owner identities | Not established or tested |
+| Owner activation | Not performed; identity, MFA/AAL2, exact UUID and authorized bootstrap are still required |
+| Vendor onboarding | Must remain disabled until schema, private storage and hosted authorization acceptance pass |
+
+The [exact-head CI run](https://github.com/geezlesocial/urban-staycation/actions/runs/51638614727) passed 177 automated tests, disposable PostgreSQL integration, type/lint/build checks, native JavaScript exports and isolated browser acceptance. Those results establish application and disposable-database behavior only; they do not satisfy the hosted checklist in [staging acceptance](STAGING_ACCEPTANCE.md).
 
 The local project may be used for frontend work with the new routing controls disabled. No hosted proposal 003 migration or owner-role grant was performed by this change. The real owner account remains unactivated. The intended owner still needs verified email ownership, password rotation, TOTP enrollment, fresh AAL2, exact UUID confirmation, and a separately authorized staging bootstrap after the necessary managed owner proposal is verified.
 

@@ -1,8 +1,8 @@
 # Phase 8A.2 support routing
 
-**Application status:** implemented; local and hosted verification pending.
+**Application status:** implemented; exact-head CI unit, authorization, and isolated browser checks passed.
 **Managed SQL status:** proposal only; not applied by this change.
-**Release status:** production NO-GO; staging acceptance is not established.
+**Release status:** hosted staging acceptance and production remain NO-GO.
 
 ## Application behavior
 
@@ -45,14 +45,18 @@ The application requires both a secure `URBAN_ENV=staging|production` policy and
 
 | Capability | Result |
 | --- | --- |
-| Supervisor routing/list/filter/workload UI | Implemented; browser and local unit verification pending |
-| Server-side manager authorization and validation | Implemented; depends on staging SQL 003 |
-| Assignment audit and locked concurrency | Defined in proposal; disposable PostgreSQL test pending |
-| Agent eligibility and MFA enrollment check | Defined in proposal; disposable PostgreSQL test pending |
-| Agent assignment/revocation notifications | Defined in proposal and wired to realtime refresh; hosted delivery pending |
-| Prior-agent transcript denial/cache clearing | Existing RLS contract plus client invalidation/fallback; hosted revocation timing pending |
-| Browser keyboard/mobile acceptance | Pending exact-head CI browser run |
-| Hosted staging RPC/RLS/Realtime acceptance | Blocked pending exact target/schema approval and migration |
+| Supervisor routing/list/filter/workload UI | CI verified with isolated synthetic identities at 390px and 1440px |
+| Server-side manager authorization and validation | Disposable PostgreSQL CI verified against the proposed contract; hosted SQL 003 not applied |
+| Assignment audit and locked concurrency | Disposable PostgreSQL CI verified, including concurrent reassignment and audit history |
+| Agent eligibility and MFA enrollment check | Disposable PostgreSQL CI verified against proposal 003; hosted eligibility state unverified |
+| Agent assignment/revocation notifications | Proposal and application path verified in CI; hosted delivery and active-subscription revocation unverified |
+| Prior-agent transcript denial/cache clearing | Disposable PostgreSQL RLS denial and application cache invalidation verified; hosted revocation timing unverified |
+| Browser keyboard/mobile acceptance | Isolated browser CI passed at 390px and 1440px; no physical-device or assistive-technology certification |
+| Hosted staging RPC/RLS/Realtime acceptance | Blocked pending exact target verification, approved migration, and synthetic hosted tests |
 | Production acceptance | Not run; NO-GO |
 
-Local lint, TypeScript, unit-test, and build commands are currently blocked by an incomplete Bun dependency installation on the external FAT32 drive: the required `eslint`, `vitest`, and `vite` executables are missing, and TypeScript reports widespread missing-package/type errors. `bun audit --audit-level=high` passed against the official npm registry override (910 packages checked; no high or critical advisories, six lower-severity advisories). Previous CI remains valid only for its recorded commit and does not verify this patch. The next exact-head CI run and disposable PostgreSQL acceptance will establish the results for this patch.
+## Exact-head verification
+
+GitHub Actions [run 51638614727](https://github.com/geezlesocial/urban-staycation/actions/runs/51638614727) passed on `e3dc15cea4432743be773c8462e22342c15a3347`: 177 tests across 28 files, TypeScript, ESLint, dependency advisories, secret scanning, disposable PostgreSQL integration, production build, Android and iOS JavaScript exports, native type/unit checks, and isolated browser acceptance. Browser coverage included both 390px and 1440px flows, supervisor assignment, unread counts, realtime message receipt, read receipts, reconnect, resolution, cross-customer isolation, and logout. The browser run used synthetic identities and a disposable database; hosted projects were not accessed.
+
+Local `node --check` and `git diff --check` passed. The local external-drive Bun dependency installation remains incomplete, so local lint, TypeScript, unit, and build results are unavailable; CI is the authoritative result for this commit. CI also reported the existing managed RLS release findings for support finance, non-assignee transcript, and cross-property booking reads. Proposal 001/003 contract checks passed in disposable PostgreSQL, but neither proposal is confirmed applied to the hosted project. These findings keep hosted staging and production at NO-GO.
