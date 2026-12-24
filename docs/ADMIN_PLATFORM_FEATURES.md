@@ -45,7 +45,7 @@ The existing admin payment view is read-only. It reports sandbox configuration a
 | Private CMS upload and media cleanup | BLOCKED BY EXTERNAL CONFIGURATION | Requires owner-provisioned private storage, reviewed policies, upload validation and cleanup worker. |
 | Durable cross-instance CMS audit and dedicated tables | BLOCKED BY MANAGED DATABASE CHANGE | Current CMS uses versioned records in `site_settings`; dedicated managed schema and audit RPC are needed for production scale. |
 | Affiliate applications, attribution, commissions and payout | NOT IMPLEMENTED | Referral calculations exist; no persisted affiliate lifecycle, ledger, payout or reconciliation workflow. |
-| Multi-vendor onboarding, tenant operations and settlements | NOT IMPLEMENTED | Managed tenant isolation, property grants, commission snapshots, settlement and payout controls are required. |
+| Seller applications and multi-vendor onboarding/operations | NOT IMPLEMENTED | No application form or review queue exists. Managed proposal 010 now defines submit/withdraw/request-info/review, audited approval, tenant isolation, property grants, commission snapshots, settlement and payout controls. |
 | Admin gateway/API configuration and method activation | BLOCKED BY MANAGED DATABASE CHANGE AND PROVIDER CONFIGURATION | Current payment view is read-only; secret storage, audited settings and provider merchant capability verification are absent. |
 | Live payment processing | DISABLED | Keep disabled; no live transactions or production activation. |
 
