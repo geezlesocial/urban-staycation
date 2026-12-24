@@ -659,7 +659,7 @@ try {
     const nav = panel.locator('nav[aria-label="Staff desk"]').first();
     await nav.waitFor({ state: "attached" });
     const paths = await nav.locator("a").evaluateAll((links) => links.map((link) => link.pathname));
-    assert.equal(new Set(paths).size, 18);
+    assert.equal(new Set(paths).size, 19);
     for (const path of paths) {
       step = "staff desk " + path + " at " + width;
       assert(/^\/admin\/[a-z-]+$/.test(path));
@@ -780,7 +780,7 @@ try {
       assert(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     }
     log(
-      width + " admin index and 18 sections, promotion creation, activation, pause and CSV passed",
+      width + " admin index and 19 sections, promotion creation, activation, pause and CSV passed",
     );
     const guest = customer.page,
       desk = support.page;
