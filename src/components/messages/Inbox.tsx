@@ -129,9 +129,10 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
   const supervisorRouting = routingPage?.supervisor && routingPage.ready
     ? {
         ...routingPage,
-        conversations: routing.data.pages.flatMap((page) =>
-          page.supervisor && page.ready ? page.conversations : [],
-        ),
+        conversations:
+          routing.data?.pages.flatMap((page) =>
+            page.supervisor && page.ready ? page.conversations : [],
+          ) ?? [],
       }
     : undefined;
   const displayedThreads = supervisorRouting?.conversations ?? threads.data ?? [];
