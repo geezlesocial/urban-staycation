@@ -34,7 +34,8 @@ function supportRoutingReady() {
 
 export async function loadSupportRouting(caller: Caller, filter: SupportRoutingFilter) {
   const role = await requireStaff(caller, "messages");
-  if (role !== "owner" && role !== "admin") return { supervisor: false as const, ready: false as const };
+  if (role !== "owner" && role !== "admin")
+    return { supervisor: false as const, ready: false as const };
   if (!supportRoutingReady()) return { supervisor: true as const, ready: false as const };
   limitActions("report", caller.userId, 60);
   const [agents, conversations, metrics] = await Promise.all([
@@ -67,18 +68,18 @@ export async function assignmentHistory(caller: Caller, id: string) {
   if (role !== "owner" && role !== "admin") throw new Error("Forbidden");
   if (!supportRoutingReady()) throw new Error("Support routing is not enabled.");
   await member(caller, true, id);
-  return assignmentEventSchema.array().parse(
-    await supportRpc(caller, "support_assignment_history", { p_thread: id }),
-  );
+  return assignmentEventSchema
+    .array()
+    .parse(await supportRpc(caller, "support_assignment_history", { p_thread: id }));
 }
 
 export async function conversationRoutingState(caller: Caller, id: string) {
   await requireStaff(caller, "messages");
   if (!supportRoutingReady()) return null;
   await member(caller, true, id);
-  const rows = supportThreadStateSchema.array().parse(
-    await supportRpc(caller, "support_conversation_routing_state", { p_thread: id }),
-  );
+  const rows = supportThreadStateSchema
+    .array()
+    .parse(await supportRpc(caller, "support_conversation_routing_state", { p_thread: id }));
   if (!rows[0]) throw new Error("Conversation routing state unavailable.");
   return rows[0];
 }
@@ -86,9 +87,9 @@ export async function conversationRoutingState(caller: Caller, id: string) {
 export async function assignmentNotifications(caller: Caller) {
   const role = await requireStaff(caller, "messages");
   if (role === "owner" || role === "admin" || !supportRoutingReady()) return [];
-  return assignmentNotificationSchema.array().parse(
-    await supportRpc(caller, "my_support_assignment_notifications", { p_limit: 10 }),
-  );
+  return assignmentNotificationSchema
+    .array()
+    .parse(await supportRpc(caller, "my_support_assignment_notifications", { p_limit: 10 }));
 }
 
 export async function markAssignmentNotificationRead(caller: Caller, notificationId: string) {

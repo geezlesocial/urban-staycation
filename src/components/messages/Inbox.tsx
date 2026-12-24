@@ -93,7 +93,16 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
   const pending = useRef<Send | null>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const routing = useInfiniteQuery({
-    queryKey: ["support-routing", userId, search, status, assignment, agentId, priority, routingSort],
+    queryKey: [
+      "support-routing",
+      userId,
+      search,
+      status,
+      assignment,
+      agentId,
+      priority,
+      routingSort,
+    ],
     initialPageParam: 0,
     queryFn: ({ pageParam }) =>
       getSupportRouting({
@@ -217,10 +226,15 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
       }),
     onSuccess: () => {
       setOperationReason("");
-      toast.success(assignmentTarget ? "Conversation assigned" : "Conversation returned to the supervisor queue");
+      toast.success(
+        assignmentTarget
+          ? "Conversation assigned"
+          : "Conversation returned to the supervisor queue",
+      );
       refresh();
     },
-    onError: () => toast.error("Assignment was not changed. Refresh and verify the agent and conversation."),
+    onError: () =>
+      toast.error("Assignment was not changed. Refresh and verify the agent and conversation."),
   });
   const changePriority = useMutation({
     mutationFn: (next: (typeof supportPriority)[number]) =>
@@ -243,7 +257,8 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
     onError: () => toast.error("Escalation was not changed. Refresh and try again."),
   });
   const markNotification = useMutation({
-    mutationFn: (notificationId: string) => markAssignmentNotification({ data: { id: notificationId } }),
+    mutationFn: (notificationId: string) =>
+      markAssignmentNotification({ data: { id: notificationId } }),
     onSuccess: refresh,
     onError: () => toast.error("Assignment notification could not be marked as read."),
   });
@@ -270,12 +285,15 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
   };
   useEffect(() => {
     if (!selected) return;
-    const supervisorLoaded = routingPage?.supervisor === true && routingPage.ready === true
-      ? supervisorRouting
-      : undefined;
+    const supervisorLoaded =
+      routingPage?.supervisor === true && routingPage.ready === true
+        ? supervisorRouting
+        : undefined;
     const accessLost = staff && threads.isError;
     const noLongerVisible =
-      (threads.isSuccess && !supervisorLoaded && !threads.data?.some((item) => item.id === selected)) ||
+      (threads.isSuccess &&
+        !supervisorLoaded &&
+        !threads.data?.some((item) => item.id === selected)) ||
       (!!supervisorLoaded && !supervisorLoaded.conversations.some((item) => item.id === selected));
     if (accessLost || noLongerVisible) {
       cache.removeQueries({ queryKey: ["history", userId, staff, selected] });
@@ -283,7 +301,17 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
       setBody("");
       pending.current = null;
     }
-  }, [selected, staff, threads.isError, threads.isSuccess, threads.data, supervisorRouting, routingPage, cache, userId]);
+  }, [
+    selected,
+    staff,
+    threads.isError,
+    threads.isSuccess,
+    threads.data,
+    supervisorRouting,
+    routingPage,
+    cache,
+    userId,
+  ]);
   if (threads.isPending) return <p role="status">Opening inbox…</p>;
   if (threads.isError)
     return (
@@ -301,16 +329,20 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
   );
   const visibleMatches = supervisorRouting ? matches : matches.slice(0, visible);
   const totalMatches = supervisorRouting?.conversations[0]?.total_count ?? matches.length;
-  const availableAgents = supervisorRouting?.agents.filter((agent) =>
-    agent.display_name.toLowerCase().includes(agentSearch.toLowerCase()),
-  ) ?? [];
+  const availableAgents =
+    supervisorRouting?.agents.filter((agent) =>
+      agent.display_name.toLowerCase().includes(agentSearch.toLowerCase()),
+    ) ?? [];
   const otherRead = staff ? thread?.guest_last_read_at : thread?.staff_last_read_at;
   return (
     <div
       className={`grid min-w-0 gap-4 text-sm ${compact ? "" : "md:grid-cols-[minmax(12rem,1fr)_minmax(0,2fr)]"}`}
     >
       {staff && routingPage?.supervisor && !routingPage.ready && (
-        <p className="col-span-full rounded-xl border border-amber-300 bg-amber-50 p-3" role="status">
+        <p
+          className="col-span-full rounded-xl border border-amber-300 bg-amber-50 p-3"
+          role="status"
+        >
           Secure supervisor routing is disabled in this environment. Apply and verify the managed
           support-routing contract, then enable the server-side readiness setting before routing
           conversations to named agents.
@@ -320,40 +352,54 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
         <p className="col-span-full rounded-xl border border-destructive/30 p-3" role="alert">
           Supervisor routing data is unavailable. The existing inbox remains available; retry the
           routing request after checking the managed database deployment.
-          <Button className="ml-2" variant="outline" size="sm" onClick={() => void routing.refetch()}>
+          <Button
+            className="ml-2"
+            variant="outline"
+            size="sm"
+            onClick={() => void routing.refetch()}
+          >
             Retry routing
           </Button>
         </p>
       )}
       {staff && (assignmentNotices.data?.some((notice) => !notice.read_at) ?? false) && (
-        <section className="col-span-full space-y-2 rounded-xl border bg-card p-3" aria-label="New support assignments">
+        <section
+          className="col-span-full space-y-2 rounded-xl border bg-card p-3"
+          aria-label="New support assignments"
+        >
           <h2 className="font-semibold">New assignments</h2>
-          {assignmentNotices.data?.filter((notice) => !notice.read_at).map((notice) => (
-            <Button
-              key={notice.id}
-              type="button"
-              variant="outline"
-              className="mr-2 max-w-full"
-              disabled={markNotification.isPending}
-              onClick={() => {
-                if (notice.notification_kind === "assigned") select(notice.conversation_id);
-                markNotification.mutate(notice.id);
-              }}
-            >
-              {notice.notification_kind === "assigned"
-                ? `Open assigned conversation: ${notice.subject}`
-                : `Assignment ended: ${notice.subject}`}
-            </Button>
-          ))}
+          {assignmentNotices.data
+            ?.filter((notice) => !notice.read_at)
+            .map((notice) => (
+              <Button
+                key={notice.id}
+                type="button"
+                variant="outline"
+                className="mr-2 max-w-full"
+                disabled={markNotification.isPending}
+                onClick={() => {
+                  if (notice.notification_kind === "assigned") select(notice.conversation_id);
+                  markNotification.mutate(notice.id);
+                }}
+              >
+                {notice.notification_kind === "assigned"
+                  ? `Open assigned conversation: ${notice.subject}`
+                  : `Assignment ended: ${notice.subject}`}
+              </Button>
+            ))}
         </section>
       )}
       {supervisorRouting && (
-        <section className="col-span-full space-y-3 rounded-2xl border bg-card p-4" aria-label="Support operations overview">
+        <section
+          className="col-span-full space-y-3 rounded-2xl border bg-card p-4"
+          aria-label="Support operations overview"
+        >
           <div>
             <h2 className="font-semibold">Support operations</h2>
             <p className="text-xs text-muted-foreground">
-              Counts use all authorized conversations. First response uses the first staff reply after the first guest message.
-              Resolution time includes only conversations with a recorded resolution event since the managed routing contract was applied.
+              Counts use all authorized conversations. First response uses the first staff reply
+              after the first guest message. Resolution time includes only conversations with a
+              recorded resolution event since the managed routing contract was applied.
             </p>
           </div>
           <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
@@ -364,8 +410,14 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
               ["Resolved", supervisorRouting.metrics.resolved],
               ["Unread", supervisorRouting.metrics.unread],
               ["Escalated", supervisorRouting.metrics.escalated],
-              ["Avg. first response", metricDuration(supervisorRouting.metrics.average_first_response_seconds)],
-              ["Avg. resolution", metricDuration(supervisorRouting.metrics.average_resolution_seconds)],
+              [
+                "Avg. first response",
+                metricDuration(supervisorRouting.metrics.average_first_response_seconds),
+              ],
+              [
+                "Avg. resolution",
+                metricDuration(supervisorRouting.metrics.average_resolution_seconds),
+              ],
             ].map(([label, value]) => (
               <div key={String(label)} className="rounded-lg bg-secondary/60 p-2">
                 <dt className="text-xs text-muted-foreground">{label}</dt>
@@ -388,7 +440,10 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
                 ))}
               </ul>
             ) : (
-              <p role="status">No eligible support agents. Agents need an active global support or staff role, confirmed email and verified TOTP.</p>
+              <p role="status">
+                No eligible support agents. Agents need an active global support or staff role,
+                confirmed email and verified TOTP.
+              </p>
             )}
           </div>
         </section>
@@ -462,7 +517,9 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
                   >
                     <option value="">All agents</option>
                     {supervisorRouting.agents.map((agent) => (
-                      <option key={agent.user_id} value={agent.user_id}>{agent.display_name} · {agent.role}</option>
+                      <option key={agent.user_id} value={agent.user_id}>
+                        {agent.display_name} · {agent.role}
+                      </option>
                     ))}
                   </select>
                 </label>
@@ -476,7 +533,9 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
                   >
                     <option value="all">All priorities</option>
                     {supportPriority.map((value) => (
-                      <option key={value} value={value}>{value}</option>
+                      <option key={value} value={value}>
+                        {value}
+                      </option>
                     ))}
                   </select>
                 </label>
@@ -507,13 +566,19 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
                   <strong className="block truncate">{item.subject}</strong>
                   {item.status}{" "}
                   {supervisorRouting && "priority" in item && (
-                    <span className="ml-1 rounded bg-secondary px-1.5 py-0.5 text-xs">{item.priority}</span>
+                    <span className="ml-1 rounded bg-secondary px-1.5 py-0.5 text-xs">
+                      {item.priority}
+                    </span>
                   )}
                   {supervisorRouting && "escalated_at" in item && item.escalated_at && (
-                    <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-950">Escalated</span>
+                    <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-950">
+                      Escalated
+                    </span>
                   )}
                   {supervisorRouting && "assigned_name" in item && item.assigned_name && (
-                    <span className="block text-xs text-muted-foreground">Assigned: {item.assigned_name}</span>
+                    <span className="block text-xs text-muted-foreground">
+                      Assigned: {item.assigned_name}
+                    </span>
                   )}
                   {item.unread > 0 && (
                     <span className="font-bold text-primary">· {item.unread} unread</span>
@@ -592,7 +657,10 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
                 </div>
               )}
               {supervisorRouting && thread && "priority" in thread && (
-                <section className="space-y-3 rounded-xl border bg-secondary/30 p-3" aria-label="Conversation routing and priority">
+                <section
+                  className="space-y-3 rounded-xl border bg-secondary/30 p-3"
+                  aria-label="Conversation routing and priority"
+                >
                   <div>
                     <p className="font-medium">Assignment</p>
                     <p className="text-xs text-muted-foreground">
@@ -641,21 +709,34 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
                     <Button
                       size="sm"
                       disabled={
-                        route.isPending || operationReason.trim().length < 3 ||
+                        route.isPending ||
+                        operationReason.trim().length < 3 ||
                         assignmentTarget === (thread.assigned_to ?? "")
                       }
                       onClick={() => {
-                        const targetName = availableAgents.find((agent) => agent.user_id === assignmentTarget)?.display_name;
+                        const targetName = availableAgents.find(
+                          (agent) => agent.user_id === assignmentTarget,
+                        )?.display_name;
                         const action = assignmentTarget
                           ? `assign this conversation to ${targetName || "the selected support agent"}`
                           : "return this conversation to the supervisor queue";
-                        if (window.confirm(`Confirm: ${action}? This operation will be recorded in the audit history.`))
+                        if (
+                          window.confirm(
+                            `Confirm: ${action}? This operation will be recorded in the audit history.`,
+                          )
+                        )
                           route.mutate();
                       }}
                     >
-                      {route.isPending ? "Saving…" : assignmentTarget ? "Save assignment" : "Return to supervisor queue"}
+                      {route.isPending
+                        ? "Saving…"
+                        : assignmentTarget
+                          ? "Save assignment"
+                          : "Return to supervisor queue"}
                     </Button>
-                    <label className="sr-only" htmlFor="support-priority">Conversation priority</label>
+                    <label className="sr-only" htmlFor="support-priority">
+                      Conversation priority
+                    </label>
                     <select
                       id="support-priority"
                       aria-label="Conversation priority"
@@ -663,14 +744,26 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
                       value={priorityTarget}
                       onChange={(event) => setPriorityTarget(event.target.value)}
                     >
-                      {supportPriority.map((value) => <option key={value} value={value}>{value}</option>)}
+                      {supportPriority.map((value) => (
+                        <option key={value} value={value}>
+                          {value}
+                        </option>
+                      ))}
                     </select>
                     <Button
                       size="sm"
                       variant="outline"
-                      disabled={changePriority.isPending || operationReason.trim().length < 3 || priorityTarget === thread.priority}
+                      disabled={
+                        changePriority.isPending ||
+                        operationReason.trim().length < 3 ||
+                        priorityTarget === thread.priority
+                      }
                       onClick={() => {
-                        if (window.confirm(`Change this conversation's priority to ${priorityTarget}? This operation will be recorded in the audit history.`))
+                        if (
+                          window.confirm(
+                            `Change this conversation's priority to ${priorityTarget}? This operation will be recorded in the audit history.`,
+                          )
+                        )
                           changePriority.mutate(priorityTarget as (typeof supportPriority)[number]);
                       }}
                     >
@@ -682,7 +775,11 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
                         variant="outline"
                         disabled={escalation.isPending || operationReason.trim().length < 3}
                         onClick={() => {
-                          if (window.confirm("Clear this supervisor escalation? The action will be recorded in the audit history."))
+                          if (
+                            window.confirm(
+                              "Clear this supervisor escalation? The action will be recorded in the audit history.",
+                            )
+                          )
                             escalation.mutate("clear");
                         }}
                       >
@@ -701,24 +798,36 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
                     {historyEvents.isPending ? (
                       <p role="status">Loading history…</p>
                     ) : historyEvents.isError ? (
-                      <p role="alert">History unavailable. <button className="underline" onClick={() => void historyEvents.refetch()}>Retry</button></p>
+                      <p role="alert">
+                        History unavailable.{" "}
+                        <button className="underline" onClick={() => void historyEvents.refetch()}>
+                          Retry
+                        </button>
+                      </p>
                     ) : historyEvents.data?.length ? (
                       <ol className="max-h-40 space-y-1 overflow-y-auto text-xs">
                         {historyEvents.data.map((event) => (
                           <li key={event.id} className="border-t pt-1">
-                            <span className="font-medium">{event.event_type.replaceAll("_", " ")}</span>
+                            <span className="font-medium">
+                              {event.event_type.replaceAll("_", " ")}
+                            </span>
                             {event.actor_name ? ` · ${event.actor_name}` : ""}
                             {event.previous_assignee_name || event.next_assignee_name
                               ? ` · ${event.previous_assignee_name || "Supervisor queue"} → ${event.next_assignee_name || "Supervisor queue"}`
                               : ""}
                             {event.reason ? ` · ${event.reason}` : ""}
-                            <time className="block text-muted-foreground" dateTime={event.created_at}>
+                            <time
+                              className="block text-muted-foreground"
+                              dateTime={event.created_at}
+                            >
                               {new Date(event.created_at).toLocaleString()}
                             </time>
                           </li>
                         ))}
                       </ol>
-                    ) : <p className="text-xs text-muted-foreground">No recorded operations yet.</p>}
+                    ) : (
+                      <p className="text-xs text-muted-foreground">No recorded operations yet.</p>
+                    )}
                   </div>
                 </section>
               )}
@@ -726,12 +835,17 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
                 <div className="space-y-2 rounded-xl border bg-secondary/30 p-3">
                   <p className="text-xs text-muted-foreground">
                     Priority: {routingState.data.priority}
-                    {routingState.data.assigned_at ? ` · Assigned since ${new Date(routingState.data.assigned_at).toLocaleString()}` : ""}
+                    {routingState.data.assigned_at
+                      ? ` · Assigned since ${new Date(routingState.data.assigned_at).toLocaleString()}`
+                      : ""}
                   </p>
                   {routingState.data.escalated_at ? (
                     <p className="text-xs" role="status">
-                      Supervisor escalation requested {new Date(routingState.data.escalated_at).toLocaleString()}
-                      {routingState.data.escalation_reason ? `: ${routingState.data.escalation_reason}` : ""}
+                      Supervisor escalation requested{" "}
+                      {new Date(routingState.data.escalated_at).toLocaleString()}
+                      {routingState.data.escalation_reason
+                        ? `: ${routingState.data.escalation_reason}`
+                        : ""}
                     </p>
                   ) : (
                     <div className="flex flex-wrap gap-2">

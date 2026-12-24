@@ -11,9 +11,7 @@ describe("support routing contracts", () => {
   it("keeps the new routing path closed outside verified staging or production", () => {
     expect(supportRoutingEnabled({ MANAGED_SUPPORT_ROUTING_RPC_READY: "true" }, false)).toBe(false);
     expect(supportRoutingEnabled({}, true)).toBe(false);
-    expect(
-      supportRoutingEnabled({ MANAGED_SUPPORT_ROUTING_RPC_READY: "true" }, true),
-    ).toBe(true);
+    expect(supportRoutingEnabled({ MANAGED_SUPPORT_ROUTING_RPC_READY: "true" }, true)).toBe(true);
   });
 
   it("rejects invalid operational filters before they reach the managed RPC", () => {

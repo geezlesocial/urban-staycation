@@ -508,11 +508,13 @@ try {
   );
   await asUser(
     support,
-    (sql) => sql`select public.support_manage_escalation(${thread},'request','Needs supervisor review')`,
+    (sql) =>
+      sql`select public.support_manage_escalation(${thread},'request','Needs supervisor review')`,
   );
   await asUser(
     owner,
-    (sql) => sql`select public.support_set_conversation_priority(${thread},'urgent','Guest arrival is today')`,
+    (sql) =>
+      sql`select public.support_set_conversation_priority(${thread},'urgent','Guest arrival is today')`,
   );
   await assert.rejects(
     asUser(
@@ -532,21 +534,31 @@ try {
     assert.equal((await sql`select id from messages where conversation_id=${thread}`).length, 0);
   });
   const concurrentRoutes = await Promise.allSettled([
-    asUser(owner, (sql) => sql`select public.support_route_conversation(${thread},${otherSupport},null,'Concurrent route A')`),
-    asUser(owner, (sql) => sql`select public.support_route_conversation(${thread},${otherSupport},${support},'Concurrent route B')`),
+    asUser(
+      owner,
+      (sql) =>
+        sql`select public.support_route_conversation(${thread},${otherSupport},null,'Concurrent route A')`,
+    ),
+    asUser(
+      owner,
+      (sql) =>
+        sql`select public.support_route_conversation(${thread},${otherSupport},${support},'Concurrent route B')`,
+    ),
   ]);
   assert.equal(concurrentRoutes.filter((item) => item.status === "fulfilled").length, 1);
   for (const result of concurrentRoutes) {
     if (result.status === "rejected") assert.match(result.reason.message, /ASSIGNMENT_CONFLICT/);
   }
-  const [state] = await asUser(owner, (sql) =>
-    sql`select * from public.support_conversation_routing_state(${thread})`,
+  const [state] = await asUser(
+    owner,
+    (sql) => sql`select * from public.support_conversation_routing_state(${thread})`,
   );
   assert([null, support].includes(state.assigned_to));
   assert(state.escalated_at);
   assert.equal(state.priority, "urgent");
-  const operationHistory = await asUser(owner, (sql) =>
-    sql`select * from public.support_assignment_history(${thread})`,
+  const operationHistory = await asUser(
+    owner,
+    (sql) => sql`select * from public.support_assignment_history(${thread})`,
   );
   assert(operationHistory.length >= 4);
   assert(operationHistory.some((event) => event.event_type === "reassigned"));
@@ -554,19 +566,26 @@ try {
   assert(operationHistory.some((event) => event.event_type === "escalated"));
   await asUser(otherSupport, async (sql) => {
     assert(
-      (await sql`select id from public.my_support_assignment_notifications()
-        where conversation_id=${thread} and notification_kind='revoked'`).length > 0,
+      (
+        await sql`select id from public.my_support_assignment_notifications()
+        where conversation_id=${thread} and notification_kind='revoked'`
+      ).length > 0,
       "A former assignee receives a content-free revocation notification.",
     );
     assert.equal((await sql`select id from conversations where id=${thread}`).length, 0);
     assert.equal((await sql`select id from messages where conversation_id=${thread}`).length, 0);
   });
-  await asUser(owner, (sql) =>
-    sql`select public.support_manage_escalation(${thread},'clear','Supervisor reviewed the escalation')`,
+  await asUser(
+    owner,
+    (sql) =>
+      sql`select public.support_manage_escalation(${thread},'clear','Supervisor reviewed the escalation')`,
   );
   await assert.rejects(
-    asUser(owner, (sql) => sql`insert into conversation_operations_events(conversation_id,event_type)
-      values(${thread},'resolved')`),
+    asUser(
+      owner,
+      (sql) => sql`insert into conversation_operations_events(conversation_id,event_type)
+      values(${thread},'resolved')`,
+    ),
     /permission denied/,
   );
   await db`update conversations set assigned_to=${owner},priority='normal',

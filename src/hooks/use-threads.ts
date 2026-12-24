@@ -35,8 +35,16 @@ export function useThreads(userId: string, staff: boolean) {
     };
     const channel = supabase
       .channel(`inbox:${crypto.randomUUID()}`)
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, refreshInbox)
-      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "conversations" }, refresh)
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "messages" },
+        refreshInbox,
+      )
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "conversations" },
+        refresh,
+      )
       .on(
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "support_assignment_notifications" } as never,
