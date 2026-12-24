@@ -741,13 +741,31 @@ try {
         await panel.getByLabel("Filter stories by category").selectOption(categorySlug);
         const postLink = panel.getByRole("link", { name: postTitle, exact: true });
         await postLink.waitFor();
+        assert.equal(await postLink.getAttribute("href"), "/blog/" + postSlug);
         await postLink.click();
         await panel.waitForURL("**/blog/" + postSlug);
-        await panel.waitForFunction(
-          (expectedTitle) =>
-            document.querySelector("main h1")?.textContent?.trim() === expectedTitle,
-          postTitle,
-        );
+        await panel
+          .waitForFunction(
+            (expectedTitle) =>
+              document.querySelector("main h1")?.textContent?.trim() === expectedTitle,
+            postTitle,
+          )
+          .catch(async () => {
+            const headings = await panel.locator("main h1").allTextContents();
+            const mainText = await panel
+              .locator("main")
+              .first()
+              .innerText()
+              .catch(() => "");
+            throw new Error(
+              "Published story detail did not render: " +
+                JSON.stringify({
+                  path: new URL(panel.url()).pathname,
+                  headings,
+                  mainText: mainText.slice(0, 800),
+                }),
+            );
+          });
         step = "CMS public post body and gallery rendering";
         const publicArticle = panel.locator("article");
         await publicArticle.waitFor();
