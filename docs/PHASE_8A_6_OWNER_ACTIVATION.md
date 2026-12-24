@@ -1,6 +1,6 @@
 # Phase 8A.6 secure owner activation
 
-**Decision: owner activation NOT RUN; no owner privilege was granted.** The local web application currently points to a Lovable Cloud proxy, not the reported Frankfurt staging project. The regular customer account the operator reported creating cannot be tied to a verified environment or Auth UUID from this workspace.
+**Decision: owner activation NOT RUN; no owner privilege was granted.** The local web application points to a Lovable Cloud proxy, not the now operator-confirmed Frankfurt project. The Frankfurt Auth inventory is unavailable and dashboard/SQL screenshots have conflicting user counts. The intended account cannot be tied to a verified environment or Auth UUID from this workspace.
 
 ## Current evidence
 
@@ -9,7 +9,7 @@
 | Public signup does not grant privileged roles | **PASS** in application design and disposable tests; signups create customers |
 | Owner bootstrap architecture | **PASS** in exact-head disposable CI: caller-bound authorization, email/MFA/AAL2 checks, replay prevention, audit, concurrency and last-owner checks |
 | Proposal 002 checksum | **Verified in repository:** `5420df1eb83fc7d3b17325f174c6798d5a7a93664ff955d809d7f5737d17b030` |
-| Proposal 002 present in Frankfurt | **NOT VERIFIED** |
+| Proposal 002 present in Frankfurt | **NOT VERIFIED**; the dashboard-reported `role_change_audit` table alone does not prove the proposal is fully applied |
 | Intended email's verified Auth identity and exact UUID | **NOT VERIFIED** |
 | Verified TOTP factor and fresh AAL2 for intended owner | **NOT VERIFIED** |
 | Environment-specific operator authorization | **NOT CREATED** |

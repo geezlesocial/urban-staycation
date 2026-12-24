@@ -1,6 +1,6 @@
 # Phase 8A.5 hosted security acceptance
 
-**Decision: BLOCKED; hosted security acceptance is NOT RUN.** The independent Frankfurt project's exact reference, current schema and application binding are unverified. No hosted account, API, storage or Realtime request was made in this checkpoint.
+**Decision: BLOCKED; hosted security acceptance is NOT RUN.** The Frankfurt reference and region are now operator-confirmed, and screenshots report a non-empty schema. The current local application binding is still Lovable Cloud, and authenticated catalog/API access was unavailable. No hosted account, database, storage or Realtime data was queried. See [supplemental reconciliation](PHASE_8A_4_SUPPLEMENTAL_RECONCILIATION.md) for evidence classification and the unresolved user-count conflict.
 
 ## Why CI reports the three RLS findings
 

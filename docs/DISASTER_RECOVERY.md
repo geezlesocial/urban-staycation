@@ -1,6 +1,6 @@
 # Database and media disaster recovery
 
-**Current status: hosted recovery NOT VERIFIED.** The Frankfurt project is on the Free plan according to operator-provided dashboard screenshots; no backup artifact or restore rehearsal from that project exists in the evidence. No hosted backup/export was taken.
+**Current status: hosted recovery NOT VERIFIED.** Operator screenshots identify the Frankfurt project as Free and show no backup in the dashboard. No backup artifact or restore rehearsal from that project exists in the evidence. No hosted backup/export was taken. The dashboard observation does not independently enumerate all provider recovery capability or prove data isolation.
 
 ## Provider limitations and data coverage
 
@@ -12,7 +12,7 @@ Supabase CLI `db dump` is a logical-export mechanism, but its default dump is sc
 
 | Recovery check | Result |
 | --- | --- |
-| Hosted Frankfurt database backup/export | **NOT RUN**; no verified target or authorized connection |
+| Hosted Frankfurt database backup/export | **NOT RUN**; target identity is operator-confirmed, but no authenticated export connection or approved encrypted destination is available here |
 | Hosted Auth/identity recovery | **NOT RUN**; must use a supported, approved provider path and preserve UUID references |
 | Storage object backup | **NOT RUN**; object bytes need a separate export and integrity manifest |
 | Hosted restore into an isolated target | **NOT RUN** |
