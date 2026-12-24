@@ -795,6 +795,7 @@ try {
         await panel.getByText("Story not found.", { exact: true }).waitFor();
 
         step = "CMS page create and public rendering";
+        await panel.goto("/admin/content");
         const pageTitle = "Browser page " + suffix;
         const pageSlug = "browser-page-" + suffix;
         const pageEditor = panel.locator("details").filter({ hasText: "Create page" }).first();
