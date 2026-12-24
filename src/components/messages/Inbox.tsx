@@ -134,6 +134,24 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
     refetchInterval: 30000,
     retry: 1,
   });
+  const assignmentNotificationsReady = assignmentNotices.data?.ready === true;
+  useEffect(() => {
+    if (!staff || !assignmentNotificationsReady) return;
+    const channel = supabase
+      .channel(`support-assignment-notifications:${crypto.randomUUID()}`)
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "support_assignment_notifications" } as never,
+        () => {
+          void cache.invalidateQueries({ queryKey: ["support-assignment-notifications", userId] });
+          void cache.invalidateQueries({ queryKey: ["inbox", userId] });
+        },
+      )
+      .subscribe();
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [staff, assignmentNotificationsReady, cache, userId]);
   const routingPage = routing.data?.pages[0];
   const supervisorRouting = useMemo(() => {
     if (!routingPage?.supervisor || !routingPage.ready) return undefined;
@@ -362,33 +380,34 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
           </Button>
         </p>
       )}
-      {staff && (assignmentNotices.data?.some((notice) => !notice.read_at) ?? false) && (
-        <section
-          className="col-span-full space-y-2 rounded-xl border bg-card p-3"
-          aria-label="New support assignments"
-        >
-          <h2 className="font-semibold">New assignments</h2>
-          {assignmentNotices.data
-            ?.filter((notice) => !notice.read_at)
-            .map((notice) => (
-              <Button
-                key={notice.id}
-                type="button"
-                variant="outline"
-                className="mr-2 max-w-full"
-                disabled={markNotification.isPending}
-                onClick={() => {
-                  if (notice.notification_kind === "assigned") select(notice.conversation_id);
-                  markNotification.mutate(notice.id);
-                }}
-              >
-                {notice.notification_kind === "assigned"
-                  ? `Open assigned conversation: ${notice.subject}`
-                  : `Assignment ended: ${notice.subject}`}
-              </Button>
-            ))}
-        </section>
-      )}
+      {staff &&
+        (assignmentNotices.data?.notifications.some((notice) => !notice.read_at) ?? false) && (
+          <section
+            className="col-span-full space-y-2 rounded-xl border bg-card p-3"
+            aria-label="New support assignments"
+          >
+            <h2 className="font-semibold">New assignments</h2>
+            {assignmentNotices.data?.notifications
+              ?.filter((notice) => !notice.read_at)
+              .map((notice) => (
+                <Button
+                  key={notice.id}
+                  type="button"
+                  variant="outline"
+                  className="mr-2 max-w-full"
+                  disabled={markNotification.isPending}
+                  onClick={() => {
+                    if (notice.notification_kind === "assigned") select(notice.conversation_id);
+                    markNotification.mutate(notice.id);
+                  }}
+                >
+                  {notice.notification_kind === "assigned"
+                    ? `Open assigned conversation: ${notice.subject}`
+                    : `Assignment ended: ${notice.subject}`}
+                </Button>
+              ))}
+          </section>
+        )}
       {supervisorRouting && (
         <section
           className="col-span-full space-y-3 rounded-2xl border bg-card p-4"

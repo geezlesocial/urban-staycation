@@ -29,10 +29,6 @@ export function useThreads(userId: string, staff: boolean) {
       refreshInbox();
       refreshRouting();
     };
-    const refreshNotifications = () => {
-      refreshInbox();
-      void cache.invalidateQueries({ queryKey: ["support-assignment-notifications", userId] });
-    };
     const channel = supabase
       .channel(`inbox:${crypto.randomUUID()}`)
       .on(
@@ -44,11 +40,6 @@ export function useThreads(userId: string, staff: boolean) {
         "postgres_changes",
         { event: "UPDATE", schema: "public", table: "conversations" },
         refresh,
-      )
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "support_assignment_notifications" } as never,
-        refreshNotifications,
       )
       .subscribe((state) => {
         if (state === "SUBSCRIBED") refresh();

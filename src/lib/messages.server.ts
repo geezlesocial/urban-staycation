@@ -86,10 +86,14 @@ export async function conversationRoutingState(caller: Caller, id: string) {
 
 export async function assignmentNotifications(caller: Caller) {
   const role = await requireStaff(caller, "messages");
-  if (role === "owner" || role === "admin" || !supportRoutingReady()) return [];
-  return assignmentNotificationSchema
-    .array()
-    .parse(await supportRpc(caller, "my_support_assignment_notifications", { p_limit: 10 }));
+  if (role === "owner" || role === "admin" || !supportRoutingReady())
+    return { ready: false as const, notifications: [] };
+  return {
+    ready: true as const,
+    notifications: assignmentNotificationSchema
+      .array()
+      .parse(await supportRpc(caller, "my_support_assignment_notifications", { p_limit: 10 })),
+  };
 }
 
 export async function markAssignmentNotificationRead(caller: Caller, notificationId: string) {
