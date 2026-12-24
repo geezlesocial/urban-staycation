@@ -699,7 +699,7 @@ try {
           .filter({ hasText: "Create category" })
           .first();
         await categoryEditor.locator("summary").click();
-        await categoryEditor.getByLabel("Title").fill(categoryTitle);
+        await categoryEditor.getByLabel("Title", { exact: true }).fill(categoryTitle);
         await categoryEditor.getByLabel("URL slug").fill(categorySlug);
         await categoryEditor.getByLabel("Visibility").selectOption("published");
         await categoryEditor.getByRole("button", { name: "Add gallery image" }).click();
@@ -715,7 +715,7 @@ try {
         const postSlug = "browser-story-" + suffix;
         const postEditor = panel.locator("details").filter({ hasText: "Create post" }).first();
         await postEditor.locator("summary").click();
-        await postEditor.getByLabel("Title").fill(postTitle);
+        await postEditor.getByLabel("Title", { exact: true }).fill(postTitle);
         await postEditor.getByLabel("URL slug").fill(postSlug);
         await postEditor.getByLabel("Summary").fill("A synthetic published story.");
         await postEditor.getByLabel("Page or article text").fill("Browser acceptance story body.");
@@ -740,7 +740,7 @@ try {
         await panel.goto("/admin/content");
         let postRecord = panel.locator("article").filter({ hasText: postTitle }).first();
         await postRecord.locator("summary").filter({ hasText: "Edit" }).click();
-        await postRecord.getByLabel("Title").fill(editedTitle);
+        await postRecord.getByLabel("Title", { exact: true }).fill(editedTitle);
         await postRecord.getByRole("button", { name: "Save content" }).click();
         await panel.getByRole("heading", { name: editedTitle, exact: true }).waitFor();
         await panel.goto("/blog/" + postSlug);
@@ -758,7 +758,7 @@ try {
         const pageSlug = "browser-page-" + suffix;
         const pageEditor = panel.locator("details").filter({ hasText: "Create page" }).first();
         await pageEditor.locator("summary").click();
-        await pageEditor.getByLabel("Title").fill(pageTitle);
+        await pageEditor.getByLabel("Title", { exact: true }).fill(pageTitle);
         await pageEditor.getByLabel("URL slug").fill(pageSlug);
         await pageEditor.getByLabel("Page or article text").fill("Public page acceptance body.");
         await pageEditor.getByLabel("Visibility").selectOption("published");
