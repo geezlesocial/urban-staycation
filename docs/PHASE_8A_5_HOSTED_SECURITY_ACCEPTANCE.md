@@ -29,7 +29,7 @@ Therefore the three warnings are **baseline vulnerability reproductions**, not p
 | Active session and token revocation behavior | Synthetic CI checks only | **BLOCKED / NOT RUN** |
 | Audit history and role changes | Disposable database assertions | **BLOCKED / NOT RUN** |
 
-The exact-head [CI run 51641050352](https://github.com/geezlesocial/urban-staycation/actions/runs/51641050352) passed 177 tests across 28 files and the disposable PostgreSQL integration. Its browser tests used synthetic identities and never connected to hosted projects.
+Exact-head [CI run 51669469853](https://github.com/geezlesocial/urban-staycation/actions/runs/51669469853) passed on `e061e71db2c6f91c60d566abfdc1a54a3f73f3b8`: 177 tests across 28 files, disposable PostgreSQL, TypeScript, ESLint, dependency audit, secret scan, production build, Android/iOS exports, native checks and synthetic browser acceptance. It logged the three expected baseline warnings, then explicitly passed the post-proposal RLS check. Browser acceptance covered all 19 admin sections at 390px and 1440px and used synthetic identities; no hosted project was accessed.
 
 ## Release enforcement assessment
 

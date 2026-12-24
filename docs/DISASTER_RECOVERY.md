@@ -16,7 +16,7 @@ Supabase CLI `db dump` is a logical-export mechanism, but its default dump is sc
 | Hosted Auth/identity recovery | **NOT RUN**; must use a supported, approved provider path and preserve UUID references |
 | Storage object backup | **NOT RUN**; object bytes need a separate export and integrity manifest |
 | Hosted restore into an isolated target | **NOT RUN** |
-| Synthetic PostgreSQL `pg_dump` / `pg_restore` rehearsal | **PASS** in CI run 51641050352; synthetic Auth UUIDs, row fingerprints, ledger, constraints, functions, policies, publications and grants verified; source remained unchanged |
+| Synthetic PostgreSQL `pg_dump` / `pg_restore` rehearsal | **PASS** in CI run 51669469853; synthetic Auth UUIDs, row fingerprints, ledger, constraints, functions, policies, publications and grants verified; source remained unchanged |
 | Supabase Free automatic backup | **Unavailable per current provider documentation**; manual encrypted exports are required |
 | RTO/RPO | **NOT SET**; business owner must choose acceptable downtime and data loss |
 

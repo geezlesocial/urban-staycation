@@ -29,6 +29,10 @@ The root `.env` is tracked in this private repository and contains the local Sup
 - **NOT RUN:** hosted database connection, Auth/REST/Realtime/Storage health, migration history, schema inventory or RLS inspection.
 - **NOT RUN:** any hosted SQL, migration, owner grant, backup, account lookup or live API authorization probe.
 
+## CI evidence for the tooling and checkpoint commit
+
+[CI run 51669469853](https://github.com/geezlesocial/urban-staycation/actions/runs/51669469853) passed on `e061e71db2c6f91c60d566abfdc1a54a3f73f3b8`: 177 tests across 28 files, TypeScript, ESLint, dependency audit, secret scan, disposable PostgreSQL, production build, Android/iOS exports, native checks and synthetic browser acceptance. The run emitted the three expected baseline-vulnerability annotations, then passed the hardened post-proposal RLS assertion. Hosted Supabase was not accessed.
+
 ## Safe read-only inventory
 
 [`scripts/hosted-schema-inventory.sql`](../scripts/hosted-schema-inventory.sql) is a catalog-only SQL inventory. It opens a read-only transaction and reads PostgreSQL metadata, policies, grants, function security/search-path metadata, trigger-definition hashes, publication membership, storage bucket settings, and migration identifiers/timestamps. Column defaults and function/trigger definitions are hashed rather than emitted; it does not select application records or object paths. It was **not run** because the exact Frankfurt project and read-only operator access are not yet verified. Auth provider, email-confirmation and MFA settings must be inspected in the dashboard, not inferred from database metadata.
