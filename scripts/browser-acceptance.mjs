@@ -1008,6 +1008,8 @@ try {
             };
             inspect(root);
             const event = envelopes[0];
+            const eventName = event?.event ?? (Array.isArray(root) ? root[3] : undefined);
+            const eventPayload = event?.payload ?? (Array.isArray(root) ? root[4] : undefined);
             const data = changes[0];
             const safeValue = (value) =>
               typeof value === "string" && /^[a-zA-Z_]{1,40}$/.test(value) ? value : "other";
@@ -1016,7 +1018,7 @@ try {
                 ? Object.keys(root).sort().join(".") || "none"
                 : typeof root;
             const payloadKeys =
-              Object.keys(event?.payload ?? {})
+              Object.keys(eventPayload ?? {})
                 .sort()
                 .join(".") || "none";
             const dataKeys =
@@ -1024,7 +1026,7 @@ try {
                 .sort()
                 .join(".") || "none";
             receivedEventMetadata = [
-              `event=${safeValue(event?.event)}`,
+              `event=${safeValue(eventName)}`,
               `schema=${safeValue(data?.schema)}`,
               `table=${safeValue(data?.table)}`,
               `type=${safeValue(data?.type)}`,
@@ -1032,7 +1034,7 @@ try {
               `payloadKeys=${payloadKeys}`,
               `dataKeys=${dataKeys}`,
             ].join(",");
-            receivedMessageInsert = !!event && !!data;
+            receivedMessageInsert = eventName === "postgres_changes" && !!data;
           } catch {
             receivedMessageInsert = false;
             receivedEventMetadata = "unparseable_json";
