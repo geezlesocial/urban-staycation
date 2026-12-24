@@ -997,7 +997,42 @@ try {
     await button(desk, "Assign to me").click();
     await button(desk, "Assigned to you").waitFor();
     await send(desk, answer);
-    await guest.getByText(answer, { exact: true }).waitFor();
+    let customerReceivedReply = true;
+    try {
+      await guest.getByText(answer, { exact: true }).waitFor({ timeout: 15000 });
+    } catch {
+      customerReceivedReply = false;
+    }
+    if (!customerReceivedReply) {
+      const persistedRows = await database`
+        select id,conversation_id,sender_role from public.messages where body=${answer}
+      `;
+      const customerProbe = createClient(API_URL, ANON_KEY, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      const authenticated = await customerProbe.auth.signInWithPassword(customer.credentials);
+      let rlsResult = "auth_failed";
+      if (!authenticated.error) {
+        const visible = await customerProbe
+          .from("messages")
+          .select("id,sender_role")
+          .eq("body", answer);
+        rlsResult = visible.error
+          ? "query_error_" + (visible.error.code ?? "unknown")
+          : "rows_" + (visible.data?.length ?? 0);
+      }
+      const visibleInInbox = await guest.getByText(answer, { exact: true }).count();
+      diagnostic =
+        "staffReplyPersisted=" +
+        String(persistedRows.length > 0) +
+        ", customerRls=" +
+        rlsResult +
+        ", inboxMatches=" +
+        visibleInInbox +
+        ", realtimeFrame=" +
+        String(received);
+      throw new Error("Customer inbox did not render the staff reply.");
+    }
     assert(received);
     await desk
       .getByText(/You .* · Read/)
