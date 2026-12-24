@@ -728,11 +728,27 @@ try {
         await postEditor.getByLabel("Gallery image 1 alt text").fill("Story gallery image");
         await postEditor.getByRole("button", { name: "Create post" }).click();
         await panel.getByRole("heading", { name: postTitle, exact: true }).waitFor();
+        const [savedPost] = await database`
+          select value->>'body' as body, value->>'status' as status
+          from public.site_settings where key=${"cms:v1:post:" + postSlug}
+        `;
+        assert.equal(savedPost?.body, "Browser acceptance story body.");
+        assert.equal(savedPost?.status, "published");
+        log("CMS post content persisted with published status");
+
+        step = "CMS public category filter and post navigation";
         await panel.goto("/blog");
         await panel.getByLabel("Filter stories by category").selectOption(categorySlug);
-        await panel.getByRole("link", { name: postTitle, exact: true }).waitFor();
-        await panel.getByRole("link", { name: postTitle, exact: true }).click();
-        await panel.getByText("Browser acceptance story body.", { exact: true }).waitFor();
+        const postLink = panel.getByRole("link", { name: postTitle, exact: true });
+        await postLink.waitFor();
+        await postLink.click();
+        await panel.waitForURL("**/blog/" + postSlug);
+        await panel.getByRole("heading", { name: postTitle, exact: true }).waitFor();
+        step = "CMS public post body and gallery rendering";
+        await panel
+          .locator("article")
+          .getByText("Browser acceptance story body.", { exact: true })
+          .waitFor();
         await panel.getByRole("img", { name: "Story gallery image" }).waitFor();
 
         step = "CMS post edit and archive confirmation";
