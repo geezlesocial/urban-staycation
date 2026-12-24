@@ -991,15 +991,19 @@ try {
             const data = event.payload?.data;
             const safeValue = (value) =>
               typeof value === "string" && /^[a-zA-Z_]{1,40}$/.test(value) ? value : "other";
-            const payloadKeys = Object.keys(event.payload ?? {}).sort().join(".") || "none";
+            const payloadKeys =
+              Object.keys(event.payload ?? {})
+                .sort()
+                .join(".") || "none";
             const dataKeys = Object.keys(data ?? {}).sort().join(".") || "none";
-            receivedEventMetadata =
-              "event=" + safeValue(event.event) +
-              ",schema=" + safeValue(data?.schema) +
-              ",table=" + safeValue(data?.table) +
-              ",type=" + safeValue(data?.type) +
-              ",payloadKeys=" + payloadKeys +
-              ",dataKeys=" + dataKeys;
+            receivedEventMetadata = [
+              `event=${safeValue(event.event)}`,
+              `schema=${safeValue(data?.schema)}`,
+              `table=${safeValue(data?.table)}`,
+              `type=${safeValue(data?.type)}`,
+              `payloadKeys=${payloadKeys}`,
+              `dataKeys=${dataKeys}`,
+            ].join(",");
             receivedMessageInsert =
               event.event === "postgres_changes" &&
               data?.schema === "public" &&
