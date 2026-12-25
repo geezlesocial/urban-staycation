@@ -545,30 +545,66 @@ export async function loadAdmin(
     case "dashboard": {
       const count = async (
         label: string,
-        table: "properties" | "bookings" | "units" | "conversations",
-        field: string,
-        value: string | boolean,
+        query: PromiseLike<{ error: unknown; count: number | null }>,
       ) => {
-        const result =
-          table === "conversations" && (role === "staff" || role === "support")
-            ? await db
-                .from("conversations")
-                .select("id", { count: "exact", head: true })
-                .eq(field, value)
-                .eq("assigned_to", caller.userId)
-            : await db.from(table).select("id", { count: "exact", head: true }).eq(field, value);
+        const result = await query;
         if (result.error || result.count === null) throw new Error("Could not load counts");
         return { label, value: result.count };
       };
       const metrics = await Promise.all([
-        count("Open conversations", "conversations", "status", "open"),
+        count(
+          role === "staff" || role === "support"
+            ? "Assigned open conversations"
+            : "Open conversations",
+          role === "staff" || role === "support"
+            ? db
+                .from("conversations")
+                .select("id", { count: "exact", head: true })
+                .eq("status", "open")
+                .eq("assigned_to", caller.userId)
+            : db
+                .from("conversations")
+                .select("id", { count: "exact", head: true })
+                .eq("status", "open"),
+        ),
         ...(role === "support"
           ? []
           : [
-              count("Booking requests", "bookings", "status", "pending_request"),
-              count("Confirmed stays", "bookings", "status", "confirmed"),
-              count("Published stays", "properties", "status", "published"),
-              count("Active units", "units", "is_active", true),
+              count(
+                "Non-demo booking requests",
+                db
+                  .from("bookings")
+                  .select("id", { count: "exact", head: true })
+                  .eq("status", "pending_request")
+                  .eq("is_demo", false),
+              ),
+              count(
+                "Non-demo confirmed bookings",
+                db
+                  .from("bookings")
+                  .select("id", { count: "exact", head: true })
+                  .eq("status", "confirmed")
+                  .eq("is_demo", false),
+              ),
+              count(
+                "Non-demo published properties",
+                db
+                  .from("properties")
+                  .select("id", { count: "exact", head: true })
+                  .eq("status", "published")
+                  .eq("is_demo", false),
+              ),
+              count(
+                "Demo properties",
+                db
+                  .from("properties")
+                  .select("id", { count: "exact", head: true })
+                  .eq("is_demo", true),
+              ),
+              count(
+                "Active units (all inventory)",
+                db.from("units").select("id", { count: "exact", head: true }).eq("is_active", true),
+              ),
             ]),
       ]);
       return { section, metrics } as const;

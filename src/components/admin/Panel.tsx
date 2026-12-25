@@ -357,9 +357,10 @@ function Content({ data, save, decide, role }: { data: DeskData; role: StaffRole
               </div>
             ))}
           </div>
-          <p className="text-sm">
-            Current database totals include demo inventory. Confirmed stays are not necessarily
-            paid.
+          <p className="text-sm text-muted-foreground">
+            Booking and property counts exclude records marked as demo. Active unit totals include
+            all inventory. A confirmed booking is a reservation status, not proof of payment; use
+            Reports for payment ledger totals.
           </p>
           <Link
             className="font-bold text-primary underline"

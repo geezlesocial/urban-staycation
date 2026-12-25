@@ -677,6 +677,19 @@ try {
       .locator("h1")
       .filter({ hasText: /dashboard/i })
       .waitFor();
+    step = "dashboard operational metric definitions";
+    for (const metric of [
+      "Open conversations",
+      "Non-demo booking requests",
+      "Non-demo confirmed bookings",
+      "Non-demo published properties",
+      "Demo properties",
+      "Active units (all inventory)",
+    ])
+      await manager.page.getByText(metric, { exact: true }).waitFor();
+    await manager.page
+      .getByText(/Booking and property counts exclude records marked as demo/)
+      .waitFor();
     log(width + " authenticated four accounts and checked visitor and customer guards");
     const panel = manager.page;
     if (width === 390) {
@@ -996,6 +1009,9 @@ try {
     }
     if (width === 390) {
       step = "permission-filtered support navigation";
+      await support.page.goto("/admin/dashboard");
+      await support.page.getByText("Assigned open conversations", { exact: true }).waitFor();
+      assert.equal(await support.page.getByText("Demo properties", { exact: true }).count(), 0);
       await support.page.goto("/admin/messages");
       const supportNav = support.page.locator('nav[aria-label="Staff desk"]').first();
       await supportNav.waitFor({ state: "attached" });
