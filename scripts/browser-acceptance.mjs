@@ -175,6 +175,8 @@ try {
         VITE_SUPABASE_PUBLISHABLE_KEY: ANON_KEY,
         SUPABASE_PROJECT_ID: "local",
         VITE_SUPABASE_PROJECT_ID: "local",
+        URBAN_EXPECTED_DATABASE_PROJECT_ID: "local",
+        URBAN_EXPECTED_DATABASE_HOST: "127.0.0.1",
         MANAGED_CONVERSATION_RPC_READY: hardenedContract ? "true" : "false",
         PAYMONGO_SANDBOX_ENABLED: "false",
         CURRENCY_CONVERSION_ENABLED: "true",
