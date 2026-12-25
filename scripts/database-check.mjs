@@ -1905,7 +1905,9 @@ try {
     console.log(
       "PASS disposable pg_dump/pg_restore, Auth UUIDs, row fingerprints, ledger, constraints, functions, policies, publications, grants, source rollback",
     );
-    console.log("PASS read-only hosted schema inventory query syntax on disposable PostgreSQL only");
+    console.log(
+      "PASS read-only hosted schema inventory query syntax on disposable PostgreSQL only",
+    );
   } finally {
     await restored.end();
   }
