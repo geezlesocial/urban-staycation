@@ -4,6 +4,7 @@ import { checked, requireStaff, type Caller } from "./access.server";
 import { everyPage } from "./pages.server";
 import {
   type DeskFilter,
+  adminSearchTerm,
   eligibleActions,
   permission,
   type Edit,
@@ -492,6 +493,41 @@ export async function compareSandbox(caller: Caller, id: string) {
   }
 }
 
+export async function searchAdminRecords(caller: Caller, input: string) {
+  await requireStaff(caller, "customers");
+  const term = adminSearchTerm.parse(input);
+  const pattern = `%${term}%`;
+  const db = caller.supabase;
+  const bookingFields = "id,reference,guest_name,status,arrival,departure,is_demo,properties(name)";
+  const [bookingsByReference, bookingsByGuest, propertiesByName, propertiesBySlug] =
+    await Promise.all([
+      db
+        .from("bookings")
+        .select(bookingFields)
+        .ilike("reference", pattern)
+        .order("created_at", { ascending: false })
+        .limit(6),
+      db
+        .from("bookings")
+        .select(bookingFields)
+        .ilike("guest_name", pattern)
+        .order("created_at", { ascending: false })
+        .limit(6),
+      db.from("properties").select("id,name,slug,status,is_demo").ilike("name", pattern).limit(6),
+      db.from("properties").select("id,name,slug,status,is_demo").ilike("slug", pattern).limit(6),
+    ]);
+  const bookings = new Map(
+    [...checked(bookingsByReference), ...checked(bookingsByGuest)].map((row) => [row.id, row]),
+  );
+  const properties = new Map(
+    [...checked(propertiesByName), ...checked(propertiesBySlug)].map((row) => [row.id, row]),
+  );
+  return {
+    bookings: [...bookings.values()].slice(0, 6),
+    properties: [...properties.values()].slice(0, 6),
+  };
+}
+
 export async function loadAdmin(
   caller: Caller,
   section: Section,
@@ -540,13 +576,15 @@ export async function loadAdmin(
     case "properties":
     case "pricing":
     case "units": {
+      let propertiesQuery = db
+        .from("properties")
+        .select("*,units(*),property_images(*),rate_rules(*),addons(*)")
+        .order("name")
+        .order("id");
+      if (section === "properties" && term)
+        propertiesQuery = propertiesQuery.or(`name.ilike.*${term}*,slug.ilike.*${term}*`);
       const [properties, destinations] = await Promise.all([
-        db
-          .from("properties")
-          .select("*,units(*),property_images(*),rate_rules(*),addons(*)")
-          .order("name")
-          .order("id")
-          .range(offset, end),
+        propertiesQuery.range(offset, end),
         db.from("destinations").select("id,name,is_demo").order("name"),
       ]);
       const rows = checked(properties).map((property) => ({

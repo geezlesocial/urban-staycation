@@ -95,6 +95,13 @@ export function visibleNavigation(role: StaffRole, search = "") {
     .filter((group) => group.sections.length > 0);
 }
 
+export const adminSearchTerm = z
+  .string()
+  .trim()
+  .min(2)
+  .max(60)
+  .regex(/^[\p{L}\p{N} .@'-]*$/u, "Use letters, numbers, spaces or simple punctuation.");
+
 export const deskFilter = z
   .object({
     term: z

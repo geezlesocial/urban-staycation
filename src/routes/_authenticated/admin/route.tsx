@@ -31,6 +31,7 @@ import {
   visibleNavigation,
 } from "@/lib/admin";
 import { getStaff } from "@/lib/admin.functions";
+import { GlobalSearch } from "@/components/admin/GlobalSearch";
 
 export const Route = createFileRoute("/_authenticated/admin")({
   beforeLoad: async () => {
@@ -288,6 +289,8 @@ function Desk() {
                 </Link>
               )}
             </nav>
+
+            {(role === "owner" || role === "admin") && <GlobalSearch role={role} />}
 
             <details className="relative">
               <summary className="flex min-h-10 max-w-[min(18rem,80vw)] cursor-pointer list-none items-center gap-2 rounded-full border px-3 py-2 text-sm font-semibold hover:bg-muted [&::-webkit-details-marker]:hidden">

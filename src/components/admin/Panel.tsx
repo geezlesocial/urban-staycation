@@ -755,15 +755,21 @@ export function Panel({
   section,
   userId,
   role,
+  initialTerm,
 }: {
   section: Section;
   userId: string;
   role: StaffRole;
+  initialTerm?: string;
 }) {
   const [offset, setOffset] = useState(0);
-  const [filters, setFilters] = useState<DeskFilter>();
+  const [term, setTerm] = useState(initialTerm ?? "");
+  const [filters, setFilters] = useState<DeskFilter | undefined>(() =>
+    initialTerm ? { term: initialTerm, ascending: false } : undefined,
+  );
   const bookings = section === "bookings" || section === "notifications";
   const payments = section === "payments" || section === "refunds";
+  const properties = section === "properties";
   const statuses = bookings
     ? [
         "hold",
@@ -811,12 +817,17 @@ export function Panel({
           Refresh
         </Button>
       </header>
-      {(bookings || payments || section === "audit-logs" || section === "content") && (
+      {(bookings ||
+        payments ||
+        properties ||
+        section === "audit-logs" ||
+        section === "content") && (
         <form
           className="grid min-w-0 gap-3 rounded-xl border p-3 sm:grid-cols-2 xl:grid-cols-3"
           onReset={() => {
             setOffset(0);
             setFilters(undefined);
+            setTerm("");
           }}
           onSubmit={(event) => {
             event.preventDefault();
@@ -836,19 +847,23 @@ export function Panel({
             setOffset(0);
           }}
         >
-          <Field
-            label={
-              bookings
-                ? "Reference or guest name"
-                : payments
-                  ? "Payment provider"
+          <label className="grid min-w-0 content-start gap-1.5 text-sm font-semibold">
+            {bookings
+              ? "Reference or guest name"
+              : payments
+                ? "Payment provider"
+                : properties
+                  ? "Property name or slug"
                   : section === "content"
                     ? "Content title"
-                    : "New status"
-            }
-            name="term"
-            optional
-          />
+                    : "New status"}
+            <Input
+              name="term"
+              value={term}
+              maxLength={60}
+              onChange={(event) => setTerm(event.target.value)}
+            />
+          </label>
           <Field
             label={bookings ? "Arrivals from" : "From (UTC)"}
             name="from"

@@ -679,6 +679,23 @@ try {
       .waitFor();
     log(width + " authenticated four accounts and checked visitor and customer guards");
     const panel = manager.page;
+    if (width === 390) {
+      step = "admin global search and property deep link";
+      const recordSearch = panel.getByRole("searchbox", { name: "Search admin records" });
+      await recordSearch.fill("QA stay");
+      const propertyResult = panel.getByRole("link", {
+        name: "Open property QA stay in admin",
+      });
+      await propertyResult.waitFor();
+      await propertyResult.click();
+      await panel.waitForURL(
+        (url) => url.pathname === "/admin/properties" && url.searchParams.get("q") === "qa-stay",
+      );
+      const propertyFilter = panel.getByLabel("Property name or slug");
+      await propertyFilter.waitFor();
+      assert.equal(await propertyFilter.inputValue(), "qa-stay");
+      await panel.getByText("QA stay", { exact: true }).first().waitFor();
+    }
     step = "desk index redirect at " + width;
     await panel.goto("/admin");
     await panel.waitForURL("**/admin/dashboard");
@@ -986,6 +1003,10 @@ try {
         .locator("a")
         .evaluateAll((links) => links.map((link) => link.pathname));
       assert.deepEqual(supportPaths, ["/admin/dashboard", "/admin/messages"]);
+      assert.equal(
+        await support.page.getByRole("searchbox", { name: "Search admin records" }).count(),
+        0,
+      );
     }
     if (width === 390) {
       const responsiveWidths = [320, 360, 390, 412, 768, 1024, 1366, 1440, 1920];

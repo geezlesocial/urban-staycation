@@ -2,8 +2,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { staffRole } from "./access.server";
-import { deskFilter, editSchema, sections } from "./admin";
-import { loadAdmin, edit, compareSandbox } from "./admin.server";
+import { adminSearchTerm, deskFilter, editSchema, sections } from "./admin";
+import { loadAdmin, edit, compareSandbox, searchAdminRecords } from "./admin.server";
 import { uploadPhoto } from "./media.server";
 import { reportFilter } from "./reports";
 import { report } from "./reports.server";
@@ -35,6 +35,10 @@ export const getAdmin = createServerFn({ method: "POST" })
     }),
   )
   .handler(({ data, context }) => loadAdmin(context, data.section, data.offset, data.filter));
+export const searchAdminRecordsFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(z.object({ term: adminSearchTerm }))
+  .handler(({ data, context }) => searchAdminRecords(context, data.term));
 export const changeAdmin = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(editSchema)

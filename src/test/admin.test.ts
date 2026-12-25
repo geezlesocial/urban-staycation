@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { intersects, occupiedNights } from "@/lib/availability";
 import {
+  adminSearchTerm,
   canOpen,
   deskFilter,
   editSchema,
@@ -74,6 +75,12 @@ describe("Staff authorisation", () => {
       visibleNavigation("owner", "website content").flatMap((group) => group.sections),
     ).toEqual(["content"]);
     expect(visibleNavigation("owner", "vendor")).toEqual([]);
+  });
+
+  it("accepts bounded, plain admin search terms and rejects filter syntax", () => {
+    expect(adminSearchTerm.parse(" Harbor suite ")).toBe("Harbor suite");
+    for (const term of ["a", "booking,status.eq.paid", "%", "*", "x".repeat(61)])
+      expect(adminSearchTerm.safeParse(term).success).toBe(false);
   });
 
   it("validates rate ranges and limits extras to supported billing modes", () => {
