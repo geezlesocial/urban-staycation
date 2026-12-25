@@ -115,15 +115,14 @@ export async function confirmPhotoUpload(caller: Caller, input: unknown) {
     throw new Error("The uploaded image failed size or file-signature verification.");
   }
   const url = `/api/public/photos/${request.propertyId}/${request.name}`;
-  const existing = checked(
-    await db
-      .from("property_images")
-      .select("id")
-      .eq("property_id", request.propertyId)
-      .eq("url", url)
-      .maybeSingle(),
-  );
-  if (existing) return existing.id;
+  const existing = await db
+    .from("property_images")
+    .select("id")
+    .eq("property_id", request.propertyId)
+    .eq("url", url)
+    .maybeSingle();
+  if (existing.error) checked(existing);
+  if (existing.data) return existing.data.id;
   const result = await db
     .from("property_images")
     .insert({
