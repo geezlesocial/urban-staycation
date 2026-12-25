@@ -345,7 +345,11 @@ export const editSchema = z.discriminatedUnion("kind", [
     ends: z.iso.date(),
   }),
   z.object({ kind: z.literal("withdraw"), id }),
-  z.object({ kind: z.literal("settings"), minutes: z.int().min(5).max(60) }),
+  z.object({
+    kind: z.literal("settings"),
+    minutes: z.int().min(5).max(60),
+    expectedUpdatedAt: z.iso.datetime({ offset: true }),
+  }),
   z
     .object({
       kind: z.literal("content_item"),

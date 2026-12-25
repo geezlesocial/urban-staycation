@@ -1025,6 +1025,42 @@ try {
       );
     }
     if (width === 390) {
+      step = "version-checked booking setting update and stale-write rejection";
+      await panel.goto("/admin/settings");
+      await panel.getByRole("heading", { name: "Booking and reservation settings" }).waitFor();
+      await panel.getByRole("heading", { name: "Public website announcements" }).waitFor();
+      const settingsForm = panel.locator("form:has(input[name='expectedUpdatedAt'])");
+      const [originalSetting] = await database`
+        select (value #>> '{}')::integer as minutes, updated_at::text as updated_at
+        from public.site_settings where key='hold_minutes'
+      `;
+      const staleVersion = originalSetting.updated_at;
+      const changedMinutes = originalSetting.minutes === 60 ? 59 : originalSetting.minutes + 1;
+      await settingsForm.locator('[name="minutes"]').fill(String(changedMinutes));
+      await settingsForm.getByRole("button", { name: "Save", exact: true }).click();
+      await panel.getByText("Changes saved", { exact: true }).waitFor();
+      await panel.waitForFunction(
+        (prior) =>
+          (document.querySelector('input[name="expectedUpdatedAt"]')?.value ?? "") !== prior,
+        staleVersion,
+      );
+      const freshVersion = await settingsForm.locator('[name="expectedUpdatedAt"]').inputValue();
+      assert.notEqual(freshVersion, staleVersion);
+      await settingsForm.locator('[name="minutes"]').fill(String(originalSetting.minutes));
+      await settingsForm.locator('[name="expectedUpdatedAt"]').evaluate((input, prior) => {
+        input.value = prior;
+      }, staleVersion);
+      await settingsForm.getByRole("button", { name: "Save", exact: true }).click();
+      await panel
+        .getByText("This setting changed since you opened it. Refresh and try again.", {
+          exact: true,
+        })
+        .waitFor();
+      const [afterStaleWrite] = await database`
+        select (value #>> '{}')::integer as minutes
+        from public.site_settings where key='hold_minutes'
+      `;
+      assert.equal(afterStaleWrite.minutes, changedMinutes);
       const responsiveWidths = [320, 360, 390, 412, 768, 1024, 1366, 1440, 1920];
       const responsiveRoutes = ["/admin/dashboard", "/admin/bookings", "/admin/settings"];
       for (const responsiveWidth of responsiveWidths) {

@@ -298,6 +298,16 @@ describe("Staff authorisation", () => {
         fields: { url: "javascript:test()", alt: "Apartment", sort_order: 0 },
       }).success,
     ).toBe(false);
-    expect(editSchema.safeParse({ kind: "settings", minutes: 61 }).success).toBe(false);
+    const setting = {
+      kind: "settings",
+      minutes: 20,
+      expectedUpdatedAt: "2026-12-25T09:00:00Z",
+    };
+    expect(editSchema.safeParse(setting).success).toBe(true);
+    expect(editSchema.safeParse({ ...setting, minutes: 61 }).success).toBe(false);
+    expect(editSchema.safeParse({ ...setting, expectedUpdatedAt: "not-a-version" }).success).toBe(
+      false,
+    );
+    expect(editSchema.safeParse({ kind: "settings", minutes: 20 }).success).toBe(false);
   });
 });

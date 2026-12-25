@@ -682,11 +682,24 @@ function Content({ data, save, decide, role }: { data: DeskData; role: StaffRole
     case "settings":
       return (
         <>
-          <CurrencyRates />
-          <div className={card}>
+          <section aria-labelledby="booking-settings" className={card}>
+            <h2 id="booking-settings" className="text-xl font-semibold">
+              Booking and reservation settings
+            </h2>
+            <p className="text-muted-foreground">
+              The hold duration controls how long checkout can reserve dates before payment.
+              Concurrent edits are rejected so a stale tab cannot overwrite a newer value.
+            </p>
             <Form
-              submit={(fields) => save({ kind: "settings", minutes: number(fields, "minutes") })}
+              submit={(fields) =>
+                save({
+                  kind: "settings",
+                  minutes: number(fields, "minutes"),
+                  expectedUpdatedAt: text(fields, "expectedUpdatedAt"),
+                })
+              }
             >
+              <input type="hidden" name="expectedUpdatedAt" value={data.updatedAt} />
               <Field
                 type="number"
                 name="minutes"
@@ -694,9 +707,17 @@ function Content({ data, save, decide, role }: { data: DeskData; role: StaffRole
                 label="Hold duration (5–60 minutes)"
               />
             </Form>
-          </div>
-          <div className={card}>
-            <h2 className="text-xl">Site announcements</h2>
+          </section>
+          <section aria-label="Currency display settings" className="space-y-3">
+            <CurrencyRates />
+          </section>
+          <section aria-labelledby="site-announcements" className={card}>
+            <h2 id="site-announcements" className="text-xl font-semibold">
+              Public website announcements
+            </h2>
+            <p className="text-muted-foreground">
+              Publish a time-limited message or withdraw an active announcement.
+            </p>
             <Form
               action="Publish announcement"
               submit={(fields) =>
@@ -718,7 +739,7 @@ function Content({ data, save, decide, role }: { data: DeskData; role: StaffRole
                 </Button>
               </div>
             ))}
-          </div>
+          </section>
         </>
       );
     case "security":

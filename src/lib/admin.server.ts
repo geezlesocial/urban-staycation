@@ -447,16 +447,19 @@ export async function edit(caller: Caller, command: Edit) {
           .single(),
       );
       break;
-    case "settings":
-      checked(
-        await supabaseAdmin
-          .from("site_settings")
-          .update({ value: command.minutes, updated_at: new Date().toISOString() })
-          .eq("key", "hold_minutes")
-          .select("key")
-          .single(),
-      );
+    case "settings": {
+      const result = await supabaseAdmin
+        .from("site_settings")
+        .update({ value: command.minutes, updated_at: new Date().toISOString() })
+        .eq("key", "hold_minutes")
+        .eq("updated_at", command.expectedUpdatedAt)
+        .select("key")
+        .maybeSingle();
+      if (result.error) throw new Error("Settings could not be saved.");
+      if (!result.data)
+        throw new Error("This setting changed since you opened it. Refresh and try again.");
       break;
+    }
     case "content_item":
       await saveContent(caller, command);
       break;
@@ -816,12 +819,18 @@ export async function loadAdmin(
             .range(offset, end),
         ),
       } as const;
-    case "settings":
+    case "settings": {
+      const setting = checked(
+        await db
+          .from("site_settings")
+          .select("value,updated_at")
+          .eq("key", "hold_minutes")
+          .single(),
+      );
       return {
         section,
-        minutes: checked(
-          await db.from("site_settings").select("value").eq("key", "hold_minutes").single(),
-        ).value,
+        minutes: setting.value,
+        updatedAt: setting.updated_at,
         announcements: checked(
           await db
             .from("announcements")
@@ -830,6 +839,7 @@ export async function loadAdmin(
             .order("starts_at", { ascending: false }),
         ),
       } as const;
+    }
     case "content":
       return loadContentAdmin(caller, offset, filter);
     case "security": {
