@@ -2,6 +2,8 @@
 
 Phase 8A.9 adds a current branch-level inventory across routes, frontend/backend/database coverage, authorization, realtime, mobile, tests, activation gates, remaining work and acceptance criteria in [the feature reconciliation matrix](PHASE_8A_9_FEATURE_RECONCILIATION.md).
 
+The Phase 8A.9 admin shell is implemented and passed exact-head GitHub Actions run [51741918101](https://github.com/geezlesocial/urban-staycation/actions/runs/51741918101) on `cc68f37915dd99bbfd18e1e693ecd2194f4a990c`. CI evidence is synthetic/disposable. An operator-created Frankfurt Supabase project is now reachable from the local Vite client through a read-only zero-row PostgREST probe; its `main` branch is labeled `PRODUCTION`, so hosted mutations, owner activation, marketplace enablement and production remain **NO-GO** pending target classification and managed security acceptance. See the matrix for scope and limits.
+
 This is a capability matrix, not a release certificate. Phase 6C starts from `03d76d63c3a7c06ba1fa333bb4ca8fec8d2b9b6f` on draft PR #1. Hosted acceptance is still outstanding. The concrete local and CI checks and exceptions are in [release readiness](RELEASE_READINESS.md).
 
 Phase 7A adds a production-policy regression fix and a disabled-by-default manual Cloudflare staging delivery workflow. No owner-controlled Supabase or hosting environment has been provisioned, and no hosted workflow has run. See the [Phase 7A status](PHASE_7A_STATUS.md) and [business owner setup](BUSINESS_OWNER_SETUP.md). This does not change the status of database-dependent business modules below.
