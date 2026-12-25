@@ -154,8 +154,8 @@ function RootComponent() {
           >
             Skip to content
           </a>
-          <SiteHeader />
-          <main id="main" className="min-h-[60vh]">
+          {!desk && <SiteHeader />}
+          <main id="main" className={desk ? "min-h-dvh" : "min-h-[60vh]"}>
             {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
             <Outlet />
           </main>

@@ -720,14 +720,15 @@ try {
     await panel.goto("/admin");
     await panel.waitForURL("**/admin/dashboard");
     await panel.getByRole("navigation", { name: "Breadcrumb" }).waitFor();
+    assert.equal(await panel.getByRole("link", { name: "Stays", exact: true }).count(), 0);
     if (width < 768) {
       step = "open mobile staff navigation at " + width;
-      await panel.locator("aside > details > summary").click();
+      await panel.getByRole("button", { name: "Open admin navigation" }).click();
     }
     const nav = panel.locator('nav[aria-label="Staff desk"]:visible').first();
     await nav.waitFor({ state: "visible" });
     step = "search visible staff navigation at " + width;
-    const sectionSearch = panel.locator('aside input[type="search"]:visible');
+    const sectionSearch = panel.getByRole("searchbox", { name: "Find an admin section" });
     await sectionSearch.fill("website content");
     await nav.getByRole("link", { name: "Website content" }).waitFor();
     assert.equal(await nav.locator("a").count(), 1);
