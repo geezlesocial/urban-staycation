@@ -19,7 +19,7 @@ The repository root `.env` has a different Lovable endpoint from the Frankfurt p
 | Supabase Auth and PostgREST | Public endpoint/key in browser; user session and managed RLS provide user access | Public PostgREST zero-row reachability was reported. Signup, login, role, direct denial, email, and recovery flows against the independent project are not certified by that probe. |
 | Realtime and Storage | Same project plus managed publication/channel and bucket policies | Not verified. Private uploads and support routing must remain gated. |
 | Payment/webhook services | Provider-specific server variables and callbacks; never `VITE_*` or `EXPO_PUBLIC_*` secrets | Sandbox adapters have synthetic tests. No provider account capability, callback, merchant binding, or live transaction was verified. Live processing stays disabled. |
-| Android/iOS | Expo `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, and `EXPO_PUBLIC_SUPABASE_PROJECT_ID` are build-time public config | App config now runs the shared, value-redacting binding/secret check before Expo config generation. No native binary was bound to or authenticated against Frankfurt. CI exports are synthetic configuration checks only. Never place service-role, signing, webhook, SMTP, or provider secret values in Expo public variables. |
+| Android/iOS | Expo `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, and `EXPO_PUBLIC_SUPABASE_PROJECT_ID` are build-time public config | The mobile package's start, Android/iOS, config-check, and export scripts run the shared value-redacting Bun preflight before invoking Expo. Direct Expo CLI invocation bypasses this repository wrapper. No native binary was bound to or authenticated against Frankfurt. CI exports are synthetic configuration checks only. Never place service-role, signing, webhook, SMTP, or provider secret values in Expo public variables. |
 | CI | `validate.yml` uses loopback disposable Supabase; protected deploy workflow is manually gated and reads a GitHub `staging` environment | Validation is isolated. The staging workflow has not run against Frankfurt and no staging deployment is claimed. |
 
 The validator checks both endpoints, normalized origin equality, HTTPS outside loopback development/test, expected host/project identity, server/expected/browser project IDs, publishable-key equality and role, service-key role, privileged public variable names, and known live-payment key patterns in every mode. Values are never included in diagnostics. Server-only keys are not placed in Vite's public environment. Automated policy tests cover matching, mismatch, partial/missing settings, invalid endpoint, wrong key role, known live provider credentials, and public browser/mobile secret names.
@@ -67,8 +67,8 @@ The intended account remains the previously recorded business owner. No credenti
 | Root TypeScript | **PASS** |
 | Production build | **PASS** using a temporary synthetic project binding; no live service was contacted |
 | Build against inherited local environment | **BLOCKED BY GUARD**, because the inherited and dotenv project identities disagree and a Stripe key matches the live-key pattern; no credential value was emitted |
-| Native mobile unit tests | **PASS**, 8/8 |
-| Native local typecheck/config command | **BLOCKED**, the FAT32 workspace lacks the Expo workspace packages/CLI; no reinstall was attempted |
+| Native mobile unit tests and synthetic environment preflight | **PASS**, 8/8 tests; local preflight passed |
+| Native local typecheck/Expo config/export CLI | **BLOCKED**, the FAT32 workspace lacks the Expo workspace packages/CLI; no reinstall was attempted |
 | Local PostgreSQL integration | **NOT RUN**, PostgreSQL server tools are absent from this host |
 | Hosted Auth/AAL2, Realtime, Storage, owner actions, and backup restore | **NOT VERIFIED**; no hosted operation was performed |
 | Exact-head GitHub Actions | **PENDING** for the commit containing these changes |

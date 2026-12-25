@@ -3,13 +3,13 @@
   "private": true,
   "main": "expo-router/entry",
   "scripts": {
-    "start": "expo start",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
-    "config:check": "expo config --type public",
+    "start": "bun scripts/validate-environment.ts && expo start",
+    "android": "bun scripts/validate-environment.ts && expo start --android",
+    "ios": "bun scripts/validate-environment.ts && expo start --ios",
+    "config:check": "bun scripts/validate-environment.ts && expo config --type public",
     "typecheck": "tsc --noEmit",
-    "export:android": "expo export --platform android --output-dir .expo-export/android",
-    "export:ios": "expo export --platform ios --output-dir .expo-export/ios",
+    "export:android": "bun scripts/validate-environment.ts && expo export --platform android --output-dir .expo-export/android",
+    "export:ios": "bun scripts/validate-environment.ts && expo export --platform ios --output-dir .expo-export/ios",
     "test": "bun test"
   },
   "dependencies": {

@@ -1,16 +1,4 @@
 import type { ExpoConfig } from "expo/config";
-import { nativeSupabaseEnvironmentErrors } from "../../src/lib/supabase-environment";
-
-const mobileErrors = nativeSupabaseEnvironmentErrors(
-  process.env,
-  process.env.URBAN_ENV ?? "development",
-);
-
-if (mobileErrors.length) {
-  throw new Error(
-    `Invalid mobile Supabase environment; review variable names only: ${mobileErrors.join(", ")}`,
-  );
-}
 
 const config: ExpoConfig = {
   name: "My Urban Staycation",

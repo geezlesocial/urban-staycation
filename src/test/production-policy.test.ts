@@ -58,6 +58,11 @@ describe("Privileged deployment boundaries", () => {
         "development",
       ),
     ).toContain("EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY");
+    expect(nativeSupabaseEnvironmentErrors({}, "development")).toEqual([
+      "EXPO_PUBLIC_SUPABASE_URL",
+      "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+      "EXPO_PUBLIC_SUPABASE_PROJECT_ID",
+    ]);
   });
 
   it("accepts a matching local binding and rejects incomplete or mismatched bindings", () => {

@@ -141,6 +141,12 @@ export function supabaseEnvironmentErrors(env: SupabaseEnvironment, mode: string
 }
 
 export function nativeSupabaseEnvironmentErrors(env: SupabaseEnvironment, mode: string): string[] {
+  const requiredNames = [
+    "EXPO_PUBLIC_SUPABASE_URL",
+    "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+    "EXPO_PUBLIC_SUPABASE_PROJECT_ID",
+  ] as const;
+  const missingNames = requiredNames.filter((name) => !env[name]?.trim());
   const publicEnvironment = Object.fromEntries(
     Object.entries(env).filter(([name]) => name.startsWith("EXPO_PUBLIC_")),
   );
@@ -169,5 +175,5 @@ export function nativeSupabaseEnvironmentErrors(env: SupabaseEnvironment, mode: 
     SUPABASE_PROJECT_ID: "EXPO_PUBLIC_SUPABASE_PROJECT_ID",
     VITE_SUPABASE_PROJECT_ID: "EXPO_PUBLIC_SUPABASE_PROJECT_ID",
   };
-  return [...new Set(errors.map((name) => mobileNames[name] ?? name))];
+  return [...new Set([...missingNames, ...errors.map((name) => mobileNames[name] ?? name)])];
 }
