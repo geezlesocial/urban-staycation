@@ -30,13 +30,21 @@ export function useThreads(userId: string, staff: boolean) {
       refreshInbox();
       refreshRouting();
     };
+    const refreshWhenAvailable = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    const refreshWhenOnline = () => refresh();
     const channel = supabase
       .channel(`inbox:${crypto.randomUUID()}`)
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, refresh)
       .subscribe((state) => {
         if (state === "SUBSCRIBED") refresh();
       });
+    document.addEventListener("visibilitychange", refreshWhenAvailable);
+    window.addEventListener("online", refreshWhenOnline);
     return () => {
+      document.removeEventListener("visibilitychange", refreshWhenAvailable);
+      window.removeEventListener("online", refreshWhenOnline);
       void supabase.removeChannel(channel);
     };
   }, [userId, cache]);

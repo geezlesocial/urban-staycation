@@ -1204,6 +1204,7 @@ try {
     await button(desk, "Assign to me").click();
     await button(desk, "Assigned to you").waitFor();
     await send(desk, answer);
+    await guest.bringToFront();
     let customerReceivedReply = true;
     try {
       await guest.getByText(answer, { exact: true }).waitFor({ timeout: 15000 });
