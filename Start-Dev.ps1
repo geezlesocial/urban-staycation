@@ -153,6 +153,47 @@ function Get-SupabaseCredentialRole {
     }
 }
 
+function Import-LocalEnvironment {
+    $environmentFile = Join-Path $PSScriptRoot '.env.local'
+    if (!(Test-Path -LiteralPath $environmentFile -PathType Leaf)) {
+        Write-Host 'No .env.local file found. Existing process environment can still be used; copy .env.local.example once to persist local settings.'
+        return
+    }
+
+    $loaded = 0
+    foreach ($line in [System.IO.File]::ReadAllLines($environmentFile)) {
+        $entry = $line.Trim()
+        if (!$entry -or $entry.StartsWith('#')) { continue }
+        if ($entry.StartsWith('export ')) { $entry = $entry.Substring(7).TrimStart() }
+        if ($entry -notmatch '^(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?<value>.*)$') {
+            throw '.env.local contains an invalid environment assignment. Correct the file; values are not printed.'
+        }
+
+        $name = $Matches.name
+        $value = $Matches.value.Trim()
+        if ($value.Length -ge 2 -and
+            (($value.StartsWith('"') -and $value.EndsWith('"')) -or
+                ($value.StartsWith("'") -and $value.EndsWith("'")))) {
+            $value = $value.Substring(1, $value.Length - 2)
+        }
+
+        [Environment]::SetEnvironmentVariable($name, $value, [EnvironmentVariableTarget]::Process)
+        $loaded++
+    }
+
+    Write-Host "Loaded $loaded local environment entries from .env.local (values hidden)."
+}
+
+function Set-SafePaymentDefaults {
+    if ([string]::IsNullOrWhiteSpace($env:STRIPE_SANDBOX_ENABLED)) {
+        $env:STRIPE_SANDBOX_ENABLED = 'false'
+    }
+    if ($env:STRIPE_SANDBOX_ENABLED -ine 'true') {
+        $env:STRIPE_SECRET_KEY = ''
+        $env:STRIPE_WEBHOOK_SECRET = ''
+    }
+}
+
 function Assert-SupabaseEnvironment {
     $required = @(
         'SUPABASE_URL',
@@ -160,22 +201,26 @@ function Assert-SupabaseEnvironment {
         'SUPABASE_PUBLISHABLE_KEY',
         'VITE_SUPABASE_PUBLISHABLE_KEY',
         'SUPABASE_PROJECT_ID',
-        'URBAN_EXPECTED_DATABASE_PROJECT_ID'
+        'VITE_SUPABASE_PROJECT_ID',
+        'URBAN_EXPECTED_DATABASE_PROJECT_ID',
+        'URBAN_EXPECTED_DATABASE_HOST'
     )
     $missing = @($required | Where-Object {
         [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($_))
     })
     if ($missing.Count -gt 0) {
-        throw ('Supabase environment is incomplete. Set these variables in this PowerShell window: ' +
+        throw ('Supabase environment is incomplete. Add these variable names to .env.local: ' +
             ($missing -join ', ') + '. Values are not printed.')
     }
 
     $serverUrl = $env:SUPABASE_URL.Trim().TrimEnd('/')
     $browserUrl = $env:VITE_SUPABASE_URL.Trim().TrimEnd('/')
     $configuredRef = $env:SUPABASE_PROJECT_ID.Trim().ToLowerInvariant()
+    $browserRef = $env:VITE_SUPABASE_PROJECT_ID.Trim().ToLowerInvariant()
     $expectedRef = $env:URBAN_EXPECTED_DATABASE_PROJECT_ID.Trim().ToLowerInvariant()
-    if ($configuredRef -ne $expectedRef) {
-        throw 'SUPABASE_PROJECT_ID does not match URBAN_EXPECTED_DATABASE_PROJECT_ID. No connection was attempted.'
+    $expectedHost = $env:URBAN_EXPECTED_DATABASE_HOST.Trim().ToLowerInvariant()
+    if ($configuredRef -ne $expectedRef -or $browserRef -ne $expectedRef) {
+        throw 'Server/browser Supabase project IDs do not match URBAN_EXPECTED_DATABASE_PROJECT_ID. No connection was attempted.'
     }
 
     $serverUri = $null
@@ -197,7 +242,8 @@ function Assert-SupabaseEnvironment {
 
     $hostPattern = '^(?<project>[a-z0-9]+)\.supabase\.co$'
     if ($serverUri.Host -notmatch $hostPattern -or $browserUri.Host -notmatch $hostPattern -or
-        $Matches.project -ne $expectedRef) {
+        $Matches.project -ne $expectedRef -or $serverUri.Host.ToLowerInvariant() -ne $expectedHost -or
+        $browserUri.Host.ToLowerInvariant() -ne $expectedHost) {
         throw 'The Supabase URL host does not match URBAN_EXPECTED_DATABASE_PROJECT_ID. No connection was attempted.'
     }
 
@@ -243,6 +289,8 @@ try {
     $env:BUN_INSTALL_CACHE_DIR = Join-Path $cacheRoot 'bun'
     $env:npm_config_cache = Join-Path $cacheRoot 'npm'
     $env:TEMP = $env:TMP = $env:TMPDIR = Join-Path $cacheRoot 'temp'
+    Import-LocalEnvironment
+    Set-SafePaymentDefaults
     if ([string]::IsNullOrWhiteSpace($env:CURRENCY_CONVERSION_ENABLED)) {
         $env:CURRENCY_CONVERSION_ENABLED = 'true'
     }
