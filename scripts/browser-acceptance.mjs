@@ -550,7 +550,7 @@ try {
         step = "MFA guard and enrollment " + role;
         await page.goto("/admin/dashboard");
         step = "MFA guard redirect " + role;
-        await page.waitForURL("**/account/profile");
+        await page.waitForURL(/\/account\/profile(?:\?|$)/);
         step = "MFA profile control " + role;
         await page.getByText("Sign-in security", { exact: true }).click();
         const setup = page.getByRole("button", { name: "Set up authenticator" });
@@ -671,7 +671,7 @@ try {
     await visitor.page.goto("/admin/dashboard");
     await visitor.page.waitForURL(/\/auth\?redirect/);
     await other.page.goto("/admin/dashboard");
-    await other.page.waitForURL("**/account/profile");
+    await other.page.waitForURL(/\/account\/profile(?:\?|$)/);
     await other.page.getByRole("heading", { name: "Administrator access", exact: true }).waitFor();
     await other.page
       .getByRole("status")
@@ -796,6 +796,8 @@ try {
         await postEditor.getByLabel("URL slug").fill(postSlug);
         await postEditor.getByLabel("Summary").fill("A synthetic published story.");
         await postEditor.getByLabel("Page or article text").fill("Browser acceptance story body.");
+        await postEditor.getByRole("button", { name: "Add heading block" }).click();
+        await postEditor.getByLabel("Block 1 heading text").fill("A structured story section");
         await postEditor.getByLabel("Blog category").selectOption(categorySlug);
         await postEditor.getByLabel("Visibility").selectOption("published");
         await postEditor.getByRole("button", { name: "Add gallery image" }).click();
@@ -806,11 +808,12 @@ try {
         await postEditor.getByRole("button", { name: "Create post" }).click();
         await panel.getByRole("heading", { name: postTitle, exact: true }).waitFor();
         const [savedPost] = await database`
-          select value->>'body' as body, value->>'status' as status
+          select value->>'body' as body, value->>'status' as status, value->'blocks' as blocks
           from public.site_settings where key=${"cms:v1:post:" + postSlug}
         `;
         assert.equal(savedPost?.body, "Browser acceptance story body.");
         assert.equal(savedPost?.status, "published");
+        assert.equal(savedPost?.blocks?.[0]?.text, "A structured story section");
         log("CMS post content persisted with published status");
 
         step = "CMS public category filter and post navigation";
@@ -851,6 +854,9 @@ try {
           renderedBody?.includes("Browser acceptance story body."),
           `Published article body is missing from DOM: ${JSON.stringify(renderedBody)}`,
         );
+        await panel
+          .getByRole("heading", { name: "A structured story section", exact: true })
+          .waitFor();
         await panel.getByRole("img", { name: "Story gallery image" }).waitFor();
 
         step = "CMS post edit and archive confirmation";
@@ -1316,7 +1322,7 @@ try {
     step = "staff grant revocation";
     await database`delete from user_roles where user_id=${support.userId} and role='support'`;
     await support.page.goto("/admin/messages");
-    await support.page.waitForURL("**/account/profile");
+    await support.page.waitForURL(/\/account\/profile(?:\?|$)/);
     log(width + " MFA enrollment, rejection before verification and staff grant revocation passed");
     step = "compare saved stays " + width;
     const second = randomUUID();

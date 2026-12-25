@@ -160,6 +160,16 @@ describe("Staff authorisation", () => {
         imageUrl: "https://media.example/cover.webp",
         imageAlt: "City apartment at dusk",
         gallery: [{ url: "https://media.example/room.webp", alt: "Living room" }],
+        blocks: [
+          { type: "heading", text: "Guest guide" },
+          {
+            type: "image",
+            url: "https://media.example/welcome.webp",
+            alt: "Welcome area",
+            caption: "",
+          },
+          { type: "link", label: "Browse stays", href: "/search" },
+        ],
         categorySlug: "",
         seoTitle: "Guest guide",
         seoDescription: "How to prepare for a stay.",
@@ -168,6 +178,15 @@ describe("Staff authorisation", () => {
       },
     };
     expect(editSchema.safeParse(page).success).toBe(true);
+    expect(
+      editSchema.safeParse({
+        ...page,
+        fields: {
+          ...page.fields,
+          blocks: [{ type: "link", label: "unsafe", href: "javascript:alert(1)" }],
+        },
+      }).success,
+    ).toBe(false);
     expect(
       editSchema.safeParse({
         ...page,
@@ -206,6 +225,7 @@ describe("Staff authorisation", () => {
         ...page,
         fields: {
           ...page.fields,
+          blocks: [],
           gallery: [{ url: "http://media.example/photo.jpg", alt: "Room" }],
         },
       }).success,

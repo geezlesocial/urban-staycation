@@ -38,11 +38,7 @@ export function SiteFooter() {
           <Link to="/account/wishlist" className="opacity-85 hover:opacity-100">
             Wishlist
           </Link>
-          <Link
-            to="/account/profile"
-            search={{ showAdminAccess: false }}
-            className="opacity-85 hover:opacity-100"
-          >
+          <Link to="/account/profile" className="opacity-85 hover:opacity-100">
             Profile
           </Link>
         </nav>

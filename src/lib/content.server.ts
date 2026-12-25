@@ -3,7 +3,7 @@ import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import type { Json } from "@/integrations/supabase/types";
 import { checked, requireStaff, type Caller } from "./access.server";
 import { limitActions, securityEvent } from "./policy.server";
-import type { DeskFilter, Edit } from "./admin";
+import { contentBlocksSchema, type DeskFilter, type Edit } from "./admin";
 import { isPublicContent } from "./content.policy";
 
 export const contentKinds = ["page", "post", "category"] as const;
@@ -26,6 +26,7 @@ const fieldsSchema = z.object({
   imageUrl: z.union([z.literal(""), z.url({ protocol: /^https$/ }).max(2048)]),
   imageAlt: z.string().trim().max(120).default(""),
   gallery: z.array(galleryItem).max(30),
+  blocks: contentBlocksSchema.default([]),
   categorySlug: z.union([
     z.literal(""),
     z

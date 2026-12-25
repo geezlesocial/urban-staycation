@@ -142,6 +142,34 @@ const slug = z
   .string()
   .max(120)
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+const contentHref = z
+  .string()
+  .trim()
+  .min(1)
+  .max(2048)
+  .refine((value) => {
+    if (value.startsWith("/") && !value.startsWith("//") && !value.includes("\\")) return true;
+    try {
+      const parsed = new URL(value);
+      return parsed.protocol === "https:" && !parsed.username && !parsed.password;
+    } catch {
+      return false;
+    }
+  }, "Use a same-site path or HTTPS link");
+export const contentBlockSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("heading"), text: z.string().trim().min(1).max(160) }),
+  z.object({ type: z.literal("paragraph"), text: z.string().trim().min(1).max(10000) }),
+  z.object({ type: z.literal("callout"), text: z.string().trim().min(1).max(2000) }),
+  z.object({
+    type: z.literal("image"),
+    url: z.url({ protocol: /^https$/ }).max(2048),
+    alt: z.string().trim().min(1).max(120),
+    caption: z.string().trim().max(240),
+  }),
+  z.object({ type: z.literal("link"), label: title, href: contentHref }),
+]);
+export type ContentBlock = z.infer<typeof contentBlockSchema>;
+export const contentBlocksSchema = z.array(contentBlockSchema).max(50);
 const nights = z.int().min(1).max(365);
 const money = z.int().min(0).max(100000000);
 const rate = z.int().min(0).max(10000);
@@ -372,6 +400,7 @@ export const editSchema = z.discriminatedUnion("kind", [
             }),
           )
           .max(30),
+        blocks: contentBlocksSchema,
         categorySlug: z.union([z.literal(""), slug]),
         seoTitle: z.string().trim().max(120),
         seoDescription: z.string().trim().max(320),

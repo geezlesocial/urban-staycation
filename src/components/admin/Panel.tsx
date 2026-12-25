@@ -753,7 +753,7 @@ function Content({ data, save, decide, role }: { data: DeskData; role: StaffRole
           <p>
             MFA policy: {data.requireMfa ? "Required for all staff" : "Required for enrolled staff"}
           </p>
-          <Link className="underline" to="/account/profile" search={{ showAdminAccess: false }}>
+          <Link className="underline" to="/account/profile">
             Manage sign-in security
           </Link>
           <p>Privileged server credential: {data.service ? "configured" : "missing"}</p>

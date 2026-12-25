@@ -1,6 +1,7 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { getPublishedContent } from "@/lib/content.functions";
 import { PropertyMedia } from "@/components/stays/PropertyMedia";
+import { ContentBlocks } from "@/components/content/ContentBlocks";
 
 export const Route = createFileRoute("/blog/$slug")({
   loader: async ({ params }) => {
@@ -40,6 +41,7 @@ function BlogPost() {
       <article className="prose prose-slate mt-8 max-w-none whitespace-pre-wrap text-foreground">
         {post.body}
       </article>
+      <ContentBlocks blocks={post.blocks} />
       {post.gallery.length > 0 && (
         <section aria-label="Story gallery" className="mt-10 grid gap-4 sm:grid-cols-2">
           {post.gallery.map((media, index) => (

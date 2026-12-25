@@ -13,9 +13,10 @@ import { OwnerBootstrapPanel } from "@/components/OwnerBootstrapPanel";
 import { getStaffAccessStatus } from "@/lib/admin.functions";
 
 export const Route = createFileRoute("/_authenticated/account/profile")({
-  validateSearch: (search: Record<string, unknown>) => ({
-    showAdminAccess: search["showAdminAccess"] === "true",
-  }),
+  validateSearch: (search: Record<string, unknown>) =>
+    search["showAdminAccess"] === true || search["showAdminAccess"] === "true"
+      ? { showAdminAccess: true }
+      : {},
   head: () => ({
     meta: [
       { title: "Your profile — My Urban Staycation" },
@@ -28,7 +29,7 @@ export const Route = createFileRoute("/_authenticated/account/profile")({
 
 function Profile() {
   const { userId } = Route.useRouteContext();
-  const { showAdminAccess } = Route.useSearch();
+  const showAdminAccess = Route.useSearch().showAdminAccess === true;
   const { user, signOut } = useAuth();
   const qc = useQueryClient();
   const q = useQuery({
