@@ -37,6 +37,10 @@ Supported commands:
 - Start the server: .\Start-Dev.ps1
 - Configure the shell without starting or stopping a server: .\Start-Dev.ps1 -EnvironmentOnly
 - Use a different port: .\Start-Dev.ps1 -Port 8081
+- Configure a hidden-input DPAPI-protected CMS key: .\Start-Dev.ps1 -ConfigureCmsCredential
+- Load that key only for a confirmed non-production staging target (`URBAN_ENV=staging`): .\Start-Dev.ps1 -Port 8081 -UseCmsCredentialForStaging
+- Remove the local and legacy encrypted CMS credential files: .\Start-Dev.ps1 -RemoveCmsCredential
+- Run the synthetic Windows DPAPI/credential tests: .\scripts\test-cms-credential.ps1
 - Select IPv4 loopback explicitly: .\Start-Dev.ps1 -BindAddress 127.0.0.1
 - Allow a slower cold start: .\Start-Dev.ps1 -StartupTimeoutSeconds 240
 

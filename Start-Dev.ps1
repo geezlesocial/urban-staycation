@@ -8,12 +8,16 @@ param(
     [int]$StartupTimeoutSeconds = 180,
     [switch]$Install,
     [switch]$EnvironmentOnly,
-    [switch]$ConfigureCmsCredential
+    [switch]$ConfigureCmsCredential,
+    [switch]$UseCmsCredentialForStaging,
+    [switch]$RemoveCmsCredential
 )
 
 $ErrorActionPreference = 'Stop'
 $serverProcess = $null
 $exitCode = 0
+$credentialModule = Join-Path $PSScriptRoot 'scripts\CmsCredential.psm1'
+Import-Module -Name $credentialModule -Force -ErrorAction Stop
 
 function Resolve-LoopbackAddress {
     param([string]$Address)
@@ -122,36 +126,7 @@ function Get-BunExecutable {
 
 function Get-SupabaseCredentialRole {
     param([string]$Credential)
-
-    if ([string]::IsNullOrWhiteSpace($Credential)) {
-        return $null
-    }
-
-    if ($Credential.StartsWith('sb_secret_', [System.StringComparison]::Ordinal)) {
-        return 'service_role'
-    }
-
-    if ($Credential.StartsWith('sb_publishable_', [System.StringComparison]::Ordinal)) {
-        return 'anon'
-    }
-
-    $segments = $Credential.Split('.')
-    if ($segments.Count -ne 3) {
-        return $null
-    }
-
-    try {
-        $payload = $segments[1].Replace('-', '+').Replace('_', '/')
-        switch ($payload.Length % 4) {
-            2 { $payload += '==' }
-            3 { $payload += '=' }
-        }
-        $claims = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($payload)) |
-            ConvertFrom-Json -ErrorAction Stop
-        return [string]$claims.role
-    } catch {
-        return $null
-    }
+    return (Get-CmsCredentialClassification -Credential $Credential).Role
 }
 
 function Import-LocalEnvironment {
@@ -172,6 +147,9 @@ function Import-LocalEnvironment {
 
         $name = $Matches.name
         $value = $Matches.value.Trim()
+        if ($name -match '^(SUPABASE_SERVICE_ROLE_KEY|SUPABASE_SECRET_KEY|SUPABASE_SECRET_KEYS|VITE_.*(SERVICE_ROLE|SECRET))$') {
+            throw ("Do not store privileged Supabase credentials in .env.local (variable name: $name). Use -ConfigureCmsCredential; values are not printed.")
+        }
         if ($value.Length -ge 2 -and
             (($value.StartsWith('"') -and $value.EndsWith('"')) -or
                 ($value.StartsWith("'") -and $value.EndsWith("'")))) {
@@ -190,70 +168,71 @@ function Set-EncryptedCmsCredential {
         throw 'Encrypted CMS credential setup requires Windows user-scoped DPAPI.'
     }
 
-    $secureCredential = Read-Host -Prompt 'Paste the approved server-only Supabase secret/service-role key' -AsSecureString
-    if (!$secureCredential -or $secureCredential.Length -eq 0) {
-        throw 'No CMS credential was entered. No credential file was written.'
-    }
-
+    $secureCredential = Read-Host -Prompt 'Paste the server-only Supabase secret/service-role key (input is hidden)' -AsSecureString
+    if (!$secureCredential -or $secureCredential.Length -eq 0) { throw 'empty-credential: no credential file was written.' }
     try {
-        $protected = ConvertFrom-SecureString -SecureString $secureCredential -ErrorAction Stop
-        $credentialFile = Join-Path $PSScriptRoot '.cms-service-key.dpapi'
-        $envelope = @{
-            version = 1
-            projectId = $env:URBAN_EXPECTED_DATABASE_PROJECT_ID.Trim().ToLowerInvariant()
-            host = $env:URBAN_EXPECTED_DATABASE_HOST.Trim().ToLowerInvariant()
-            protectedCredential = $protected
-        } | ConvertTo-Json -Compress
-        $encoding = New-Object System.Text.UTF8Encoding($false)
-        [System.IO.File]::WriteAllText($credentialFile, $envelope, $encoding)
-        Write-Host 'Stored the CMS credential encrypted for this Windows user. The key value was not printed.' -ForegroundColor Green
-        Write-Host 'It will be loaded only into the local server process; it is not a VITE_* variable.'
+        $paths = Get-CmsCredentialStorePaths -ProjectRoot $PSScriptRoot
+        try {
+            Protect-CmsCredentialFile `
+                -SecureCredential $secureCredential `
+                -CredentialFile $paths.Primary `
+                -ExpectedProjectId $env:URBAN_EXPECTED_DATABASE_PROJECT_ID `
+                -ExpectedHost $env:URBAN_EXPECTED_DATABASE_HOST
+        } catch {
+            $category = $_.Exception.Message
+            if ($category -notmatch '^(empty-credential|credential-whitespace|invalid-credential-type|incorrect-credential-role|malformed-secret-key-format|malformed-credential-format|malformed-legacy-jwt|publishable-key-not-allowed|personal-access-token-not-allowed|anonymous-jwt-not-allowed|expired-legacy-jwt|credential-project-binding-unavailable|credential-storage-acl-unavailable|credential-storage-acl-inherited|credential-storage-acl-not-restricted|credential-storage-acl-failed|dpapi-unavailable|dpapi-protection-failed|dpapi-roundtrip-mismatch|dpapi-roundtrip-invalid-role)$') {
+                $category = 'credential-setup-failed'
+            }
+            throw "CMS credential setup failed ($category). No secret value was printed."
+        }
+        Write-Host 'Stored a valid-format CMS credential under LOCALAPPDATA with a current-user/SYSTEM-only ACL and DPAPI protection.' -ForegroundColor Green
+        Write-Host 'Format and DPAPI round-trip checks passed. Remote Supabase authentication was not tested; startup will not load this key unless -UseCmsCredentialForStaging is supplied with URBAN_ENV=staging.'
     } finally {
         $secureCredential.Dispose()
     }
 }
 
 function Import-EncryptedCmsCredential {
-    # Ignore inherited values so a key for a different project cannot silently win.
-    $env:SUPABASE_SERVICE_ROLE_KEY = ''
-    $credentialFile = Join-Path $PSScriptRoot '.cms-service-key.dpapi'
-    if (!(Test-Path -LiteralPath $credentialFile -PathType Leaf)) {
-        Write-Host 'CMS server credential is not configured (content reads will stay unavailable).'
-        return
+    $paths = Get-CmsCredentialStorePaths -ProjectRoot $PSScriptRoot
+    if (Test-Path -LiteralPath $paths.Primary -PathType Leaf) {
+        $credentialFile = $paths.Primary
+        try {
+            Test-CmsCredentialDirectoryAcl -Path $paths.Directory | Out-Null
+        } catch {
+            throw "CMS credential load failed ($($_.Exception.Message)). Secret values are not printed."
+        }
+    } elseif (Test-Path -LiteralPath $paths.Legacy -PathType Leaf) {
+        $credentialFile = $paths.Legacy
+    } else {
+        throw 'missing-credential-file'
     }
-    if ($env:OS -ne 'Windows_NT') {
-        throw 'The encrypted CMS credential can only be opened by its original Windows user.'
-    }
-
-    $secureCredential = $null
-    $credentialPointer = [IntPtr]::Zero
     try {
-        $envelope = [System.IO.File]::ReadAllText($credentialFile) | ConvertFrom-Json -ErrorAction Stop
-        $expectedProject = $env:URBAN_EXPECTED_DATABASE_PROJECT_ID.Trim().ToLowerInvariant()
-        $expectedHost = $env:URBAN_EXPECTED_DATABASE_HOST.Trim().ToLowerInvariant()
-        if ($envelope.version -ne 1 -or
-            $envelope.projectId -ne $expectedProject -or
-            $envelope.host -ne $expectedHost) {
-            throw 'The encrypted credential is bound to a different Supabase project.'
-        }
-        $protected = [string]$envelope.protectedCredential
-        if (!$protected) { throw 'The encrypted credential file is empty.' }
-        $secureCredential = ConvertTo-SecureString -String $protected -ErrorAction Stop
-        $credentialPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureCredential)
-        $credential = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($credentialPointer)
-        if ((Get-SupabaseCredentialRole -Credential $credential) -ne 'service_role') {
-            throw 'The encrypted CMS credential is not a recognized server-only Supabase key.'
-        }
-        $env:SUPABASE_SERVICE_ROLE_KEY = $credential
-        $credential = $null
-        Write-Host 'Loaded encrypted CMS server credential into this process (value hidden).'
+        $loaded = Read-CmsCredentialFile `
+            -CredentialFile $credentialFile `
+            -ExpectedProjectId $env:URBAN_EXPECTED_DATABASE_PROJECT_ID `
+            -ExpectedHost $env:URBAN_EXPECTED_DATABASE_HOST
     } catch {
-        throw 'Could not load the user-encrypted CMS credential. Reconfigure it with -ConfigureCmsCredential; values are not printed.'
-    } finally {
-        if ($credentialPointer -ne [IntPtr]::Zero) {
-            [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($credentialPointer)
+        $category = $_.Exception.Message
+        if ($category -notmatch '^(missing-credential-file|unreadable-credential-file|invalid-credential-envelope|unsupported-credential-envelope-version|credential-project-mismatch|credential-host-mismatch|dpapi-decryption-failed|invalid-credential-type|incorrect-credential-role|malformed-secret-key-format|malformed-credential-format|malformed-legacy-jwt|publishable-key-not-allowed|personal-access-token-not-allowed|anonymous-jwt-not-allowed|credential-whitespace|expired-legacy-jwt|credential-storage-acl-unavailable|credential-storage-acl-missing|credential-storage-acl-inherited|credential-storage-acl-not-restricted|credential-storage-acl-failed|dpapi-unavailable)$') {
+            $category = 'credential-load-failed'
         }
-        if ($secureCredential) { $secureCredential.Dispose() }
+        throw "CMS credential load failed ($category). Secret values are not printed."
+    }
+    $env:SUPABASE_SERVICE_ROLE_KEY = $loaded.Credential
+    Write-Host "Loaded encrypted CMS server credential into this server process (format: $($loaded.Category); value hidden)."
+}
+
+function Remove-EncryptedCmsCredential {
+    $paths = Get-CmsCredentialStorePaths -ProjectRoot $PSScriptRoot
+    $env:SUPABASE_SERVICE_ROLE_KEY = ''
+    $env:SUPABASE_SECRET_KEY = ''
+    $removed = Remove-CmsCredentialFiles -CredentialFiles @($paths.Primary, $paths.Legacy)
+    Write-Host "Removed $removed stored encrypted CMS credential file(s) and cleared this process's privileged key variables."
+}
+
+function Assert-StagingEnvironmentConfirmed {
+    if ($env:URBAN_ENV -cne 'staging') {
+        throw 'staging-environment-not-confirmed: set URBAN_ENV=staging in the private local environment only after verifying this project is not used for production.'
     }
 }
 
@@ -268,6 +247,13 @@ function Set-SafePaymentDefaults {
 }
 
 function Assert-SupabaseEnvironment {
+    if ([string]::IsNullOrWhiteSpace($env:URBAN_EXPECTED_DATABASE_HOST) -and
+        ![string]::IsNullOrWhiteSpace($env:URBAN_EXPECTED_DATABASE_PROJECT_ID) -and
+        $env:URBAN_EXPECTED_DATABASE_PROJECT_ID.Trim().ToLowerInvariant() -match '^[a-z0-9]+$') {
+        $env:URBAN_EXPECTED_DATABASE_HOST = $env:URBAN_EXPECTED_DATABASE_PROJECT_ID.Trim().ToLowerInvariant() + '.supabase.co'
+        Write-Host 'URBAN_EXPECTED_DATABASE_HOST was empty; derived the expected hostname from the configured project ID.'
+    }
+
     $required = @(
         'SUPABASE_URL',
         'VITE_SUPABASE_URL',
@@ -275,8 +261,7 @@ function Assert-SupabaseEnvironment {
         'VITE_SUPABASE_PUBLISHABLE_KEY',
         'SUPABASE_PROJECT_ID',
         'VITE_SUPABASE_PROJECT_ID',
-        'URBAN_EXPECTED_DATABASE_PROJECT_ID',
-        'URBAN_EXPECTED_DATABASE_HOST'
+        'URBAN_EXPECTED_DATABASE_PROJECT_ID'
     )
     $missing = @($required | Where-Object {
         [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($_))
@@ -351,6 +336,11 @@ $resolvedBindAddress = $null
 $url = $null
 
 try {
+    if (($ConfigureCmsCredential -and $RemoveCmsCredential) -or
+        ($UseCmsCredentialForStaging -and ($ConfigureCmsCredential -or $RemoveCmsCredential))) {
+        throw 'Choose only one CMS credential action: configure, use-for-staging, or remove.'
+    }
+
     if (!(Test-Path -LiteralPath $PSScriptRoot -PathType Container)) {
         throw "Project directory is unavailable: $PSScriptRoot"
     }
@@ -367,6 +357,9 @@ try {
     $env:BUN_INSTALL_CACHE_DIR = Join-Path $cacheRoot 'bun'
     $env:npm_config_cache = Join-Path $cacheRoot 'npm'
     $env:TEMP = $env:TMP = $env:TMPDIR = Join-Path $cacheRoot 'temp'
+    # Never inherit or read a privileged key from a plaintext dotenv file.
+    $env:SUPABASE_SERVICE_ROLE_KEY = ''
+    $env:SUPABASE_SECRET_KEY = ''
     Import-LocalEnvironment
     Set-SafePaymentDefaults
     if ([string]::IsNullOrWhiteSpace($env:CURRENCY_CONVERSION_ENABLED)) {
@@ -395,12 +388,23 @@ try {
     Assert-SupabaseEnvironment
 
     if ($ConfigureCmsCredential) {
+        Assert-StagingEnvironmentConfirmed
         Set-EncryptedCmsCredential
         return
     }
 
-    Import-EncryptedCmsCredential
-    Assert-SupabaseEnvironment
+    if ($RemoveCmsCredential) {
+        Remove-EncryptedCmsCredential
+        return
+    }
+
+    if ($UseCmsCredentialForStaging) {
+        Assert-StagingEnvironmentConfirmed
+        Import-EncryptedCmsCredential
+        Assert-SupabaseEnvironment
+    } else {
+        Write-Host 'Privileged CMS credential remains unloaded. Use -UseCmsCredentialForStaging only with URBAN_ENV=staging after confirming the target is non-production.'
+    }
 
     if ($EnvironmentOnly) {
         Write-Host 'Development environment configured. The existing server was not started or stopped.'

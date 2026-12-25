@@ -13,6 +13,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  windows-credential-validation:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Windows DPAPI credential validation
+        shell: powershell
+        run: .\scripts\test-cms-credential.ps1
+
   validate:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
