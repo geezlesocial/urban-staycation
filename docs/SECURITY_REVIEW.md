@@ -1,5 +1,11 @@
 # Security review and managed change specification
 
+## Phase 8A.5–8A.7 current status
+
+The current checkpoint and evidence boundary are recorded in [Phase 8A.5–8A.7](PHASE_8A_5_7_CHECKPOINT.md). Secure runtime configuration now requires an explicit expected project ID and compares it with the configured ID and the project reference embedded in standard Supabase hosts. The read-only hosted inventory query reports effective grants for the browser API roles, not only direct grants. Neither change has been run against a hosted project.
+
+The historical report of excessive client privileges remains **unverified** because its catalog export was not supplied. No blanket revoke is safe until exact relation owners, direct and inherited grants, `PUBLIC` privileges, schema rights, default ACLs, function execution, and application dependencies are reconciled. Do not infer hosted security from disposable CI proposal tests.
+
 ## Phase 8A.2 support routing update
 
 **Status: application and disposable CI verification passed; hosted acceptance NOT VERIFIED.** The supervisor inbox now has server RPC adapters, filtered routing/workload views, escalation and priority controls, assignment history, notification handling, and authorization-aware cache invalidation. New managed objects and the transactionally audited named-assignment RPC are in proposal 003. Exact-head [CI run 51638614727](https://github.com/geezlesocial/urban-staycation/actions/runs/51638614727) passed 177 tests, including disposable PostgreSQL routing/authorization tests and synthetic browser scenarios. The proposal locks the caller's verified identity/MFA/global-role rows and the target's eligibility rows before conversation writes. The new RPC path is gated by secure staging/production policy plus server-only `MANAGED_SUPPORT_ROUTING_RPC_READY=true`; keep that switch unset until proposal 003 is reviewed and verified on the exact approved project. A last-global-support-role removal proposes an atomic unassignment with an audit event. Hosted schema compatibility, direct REST/RPC denials, active Realtime revocation timing, storage authorization and recovery remain unverified. See [Phase 8A.2 routing](PHASE_8A_2_SUPPORT_ROUTING.md) and [Phase 8A.3 staging readiness](PHASE_8A_3_STAGING_READINESS.md).

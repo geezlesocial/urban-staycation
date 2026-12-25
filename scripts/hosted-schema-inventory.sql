@@ -138,6 +138,93 @@ WHERE table_schema <> 'information_schema'
   AND table_schema NOT LIKE 'pg_%'
 ORDER BY grantee, table_schema, table_name, privilege_type;
 
+-- Effective table privileges (including PUBLIC and inherited role grants) for
+-- browser API roles. This makes dangerous capabilities visible even when they
+-- do not appear as a direct grant to anon/authenticated in role_table_grants.
+SELECT r.rolname AS api_role,
+       n.nspname AS schema_name,
+       c.relname AS relation_name,
+       c.relkind AS relation_kind,
+       array_remove(ARRAY[
+         CASE WHEN has_table_privilege(r.rolname, c.oid, 'SELECT') THEN 'SELECT' END,
+         CASE WHEN has_table_privilege(r.rolname, c.oid, 'INSERT') THEN 'INSERT' END,
+         CASE WHEN has_table_privilege(r.rolname, c.oid, 'UPDATE') THEN 'UPDATE' END,
+         CASE WHEN has_table_privilege(r.rolname, c.oid, 'DELETE') THEN 'DELETE' END,
+         CASE WHEN has_table_privilege(r.rolname, c.oid, 'TRUNCATE') THEN 'TRUNCATE' END,
+         CASE WHEN has_table_privilege(r.rolname, c.oid, 'REFERENCES') THEN 'REFERENCES' END,
+         CASE WHEN has_table_privilege(r.rolname, c.oid, 'TRIGGER') THEN 'TRIGGER' END
+       ], NULL) AS effective_privileges
+FROM pg_roles AS r
+CROSS JOIN pg_class AS c
+JOIN pg_namespace AS n ON n.oid = c.relnamespace
+WHERE r.rolname IN ('anon', 'authenticated')
+  AND n.nspname NOT IN ('information_schema')
+  AND n.nspname NOT LIKE 'pg_%'
+  AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+ORDER BY r.rolname, n.nspname, c.relname;
+
+-- MAINTAIN is a PostgreSQL 17 privilege. Check it only when the server version
+-- supports it so this inventory remains executable on older hosted versions.
+DO $maintain_privilege$
+DECLARE
+  relation_record record;
+  role_name text;
+BEGIN
+  IF current_setting('server_version_num')::integer >= 170000 THEN
+    FOR relation_record IN
+      SELECT n.nspname, c.relname, c.oid
+      FROM pg_class AS c
+      JOIN pg_namespace AS n ON n.oid = c.relnamespace
+      WHERE n.nspname NOT LIKE 'pg_%'
+        AND n.nspname <> 'information_schema'
+        AND c.relkind IN ('r', 'p', 'm')
+      ORDER BY n.nspname, c.relname
+    LOOP
+      FOREACH role_name IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name)
+           AND has_table_privilege(role_name, relation_record.oid, 'MAINTAIN') THEN
+          RAISE NOTICE 'effective MAINTAIN privilege: role=% schema=% relation=%',
+            role_name, relation_record.nspname, relation_record.relname;
+        END IF;
+      END LOOP;
+    END LOOP;
+  ELSE
+    RAISE NOTICE 'MAINTAIN privilege is not supported by this PostgreSQL version';
+  END IF;
+END
+$maintain_privilege$;
+
+-- CREATE on exposed schemas is independent of table grants and should normally
+-- be absent for browser roles. USAGE is reported as context, not a finding.
+SELECT r.rolname AS api_role,
+       n.nspname AS schema_name,
+       has_schema_privilege(r.rolname, n.oid, 'USAGE') AS effective_usage,
+       has_schema_privilege(r.rolname, n.oid, 'CREATE') AS effective_create
+FROM pg_roles AS r
+CROSS JOIN pg_namespace AS n
+WHERE r.rolname IN ('anon', 'authenticated')
+  AND n.nspname NOT LIKE 'pg_%'
+  AND n.nspname <> 'information_schema'
+ORDER BY r.rolname, n.nspname;
+
+-- Effective function EXECUTE access is also inherited/PUBLIC-aware. Review
+-- privileged SECURITY DEFINER functions separately before changing any ACL.
+SELECT r.rolname AS api_role,
+       n.nspname AS schema_name,
+       p.proname AS function_name,
+       pg_get_function_identity_arguments(p.oid) AS identity_arguments,
+       p.prosecdef AS security_definer,
+       p.proconfig AS function_settings_search_path
+FROM pg_roles AS r
+CROSS JOIN pg_proc AS p
+JOIN pg_namespace AS n ON n.oid = p.pronamespace
+WHERE r.rolname IN ('anon', 'authenticated')
+  AND n.nspname NOT LIKE 'pg_%'
+  AND n.nspname <> 'information_schema'
+  AND p.prokind IN ('f', 'p', 'w')
+  AND has_function_privilege(r.rolname, p.oid, 'EXECUTE')
+ORDER BY r.rolname, n.nspname, p.proname, identity_arguments;
+
 SELECT grantee,
        specific_schema AS schema_name,
        routine_name,

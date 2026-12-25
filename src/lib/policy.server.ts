@@ -33,6 +33,26 @@ export function runtimePolicy(env: Settings, published: boolean) {
       if (mode !== "test" && env["URBAN_EXPECTED_DATABASE_HOST"] !== server.hostname)
         errors.push("URBAN_EXPECTED_DATABASE_HOST");
       if (browser !== endpoint) errors.push("VITE_SUPABASE_URL");
+      if (secure) {
+        const expectedProjectId = env["URBAN_EXPECTED_DATABASE_PROJECT_ID"];
+        const configuredProjectId = env["SUPABASE_PROJECT_ID"];
+        if (!expectedProjectId) errors.push("URBAN_EXPECTED_DATABASE_PROJECT_ID");
+        if (!configuredProjectId) errors.push("SUPABASE_PROJECT_ID");
+        if (expectedProjectId && configuredProjectId !== expectedProjectId)
+          errors.push("URBAN_EXPECTED_DATABASE_PROJECT_ID");
+
+        // Standard Supabase API hosts embed the project reference. Compare it
+        // with both configured IDs so a consistent but wrong host cannot pass
+        // merely because the expected-host setting was copied incorrectly.
+        const supabaseHostSuffix = ".supabase.co";
+        if (server.hostname.endsWith(supabaseHostSuffix)) {
+          const endpointProjectId = server.hostname.slice(0, -supabaseHostSuffix.length);
+          if (expectedProjectId && endpointProjectId !== expectedProjectId)
+            errors.push("URBAN_EXPECTED_DATABASE_PROJECT_ID");
+          if (configuredProjectId && endpointProjectId !== configuredProjectId)
+            errors.push("SUPABASE_PROJECT_ID");
+        }
+      }
     }
     for (const key of ["SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SERVICE_ROLE_KEY"])
       if (!env[key]) errors.push(key);
@@ -55,9 +75,6 @@ export function runtimePolicy(env: Settings, published: boolean) {
     errors.push("PAYMENT_LIVE_PROCESSING_ENABLED");
   if (secure && env["PAYPAL_ENVIRONMENT"] && env["PAYPAL_ENVIRONMENT"] !== "sandbox")
     errors.push("PAYPAL_ENVIRONMENT");
-  const expectedProjectId = env["URBAN_EXPECTED_DATABASE_PROJECT_ID"];
-  if (expectedProjectId && env["SUPABASE_PROJECT_ID"] !== expectedProjectId)
-    errors.push("URBAN_EXPECTED_DATABASE_PROJECT_ID");
   return {
     mode,
     errors,

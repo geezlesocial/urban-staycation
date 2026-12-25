@@ -38,6 +38,26 @@ describe("Privileged deployment boundaries", () => {
   it("requires an explicitly verified environment and refuses sandbox or mixed projects", () => {
     expect(runtimePolicy(hosted, true)).toMatchObject({ allowed: true, requireMfa: true });
     expect(runtimePolicy({}, true).allowed).toBe(false);
+    expect(
+      runtimePolicy(
+        {
+          ...hosted,
+          SUPABASE_URL: "https://other-project.supabase.co",
+          VITE_SUPABASE_URL: "https://other-project.supabase.co",
+          URBAN_EXPECTED_DATABASE_HOST: "other-project.supabase.co",
+        },
+        true,
+      ).allowed,
+    ).toBe(false);
+    expect(
+      runtimePolicy(
+        {
+          ...hosted,
+          URBAN_EXPECTED_DATABASE_PROJECT_ID: "",
+        },
+        true,
+      ).allowed,
+    ).toBe(false);
     for (const change of [
       { URBAN_ENV: "development" },
       { URBAN_ENV: "test" },

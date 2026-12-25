@@ -1892,6 +1892,9 @@ try {
   try {
     assert((await manifest(restored)) === original, "Restore differs from source manifest");
     assert.deepEqual(await checkPrivileges(restored), []);
+    await restored.unsafe(
+      readFileSync(new URL("../scripts/hosted-schema-inventory.sql", import.meta.url), "utf8"),
+    );
     assert.equal(
       (await restored`select id from auth.users join profiles using (id) where id=${guest}`).length,
       1,
@@ -1902,6 +1905,7 @@ try {
     console.log(
       "PASS disposable pg_dump/pg_restore, Auth UUIDs, row fingerprints, ledger, constraints, functions, policies, publications, grants, source rollback",
     );
+    console.log("PASS read-only hosted schema inventory query syntax on disposable PostgreSQL only");
   } finally {
     await restored.end();
   }
