@@ -677,13 +677,17 @@ try {
       .waitFor();
     log(width + " authenticated four accounts and checked visitor and customer guards");
     const panel = manager.page;
-    step = "desk index redirect";
+    step = "desk index redirect at " + width;
     await panel.goto("/admin");
     await panel.waitForURL("**/admin/dashboard");
-    const nav = panel.locator('nav[aria-label="Staff desk"]').first();
+    const nav = panel.locator('nav[aria-label="Staff desk"]:visible').first();
     await nav.waitFor({ state: "attached" });
     await panel.getByRole("navigation", { name: "Breadcrumb" }).waitFor();
-    if (width < 768) await panel.locator("aside > details > summary").click();
+    if (width < 768) {
+      step = "open mobile staff navigation at " + width;
+      await panel.locator("aside > details > summary").click();
+    }
+    step = "search visible staff navigation at " + width;
     const sectionSearch = panel.locator('aside input[type="search"]:visible');
     await sectionSearch.fill("website content");
     await nav.getByRole("link", { name: "Website content" }).waitFor();
