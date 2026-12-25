@@ -36,7 +36,12 @@ import { GlobalSearch } from "@/components/admin/GlobalSearch";
 export const Route = createFileRoute("/_authenticated/admin")({
   beforeLoad: async () => {
     const role = await getStaff();
-    if (!role) throw redirect({ to: "/account/profile", replace: true });
+    if (!role)
+      throw redirect({
+        to: "/account/profile",
+        search: { showAdminAccess: true },
+        replace: true,
+      });
     return { role };
   },
   head: () => ({

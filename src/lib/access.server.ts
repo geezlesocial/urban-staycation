@@ -8,17 +8,31 @@ export type Caller = {
   userId: string;
   claims?: { aal?: string };
 };
-export async function staffRole({ supabase, userId, claims }: Caller) {
+export type StaffAccessStatus =
+  | "authorized"
+  | "environment_not_ready"
+  | "identity_not_verified"
+  | "email_confirmation_required"
+  | "authenticator_required"
+  | "mfa_step_up_required"
+  | "role_not_assigned"
+  | "role_check_unavailable";
+
+export async function staffAccessStatus({ supabase, userId, claims }: Caller) {
   const policy = currentPolicy();
-  if (!policy.allowed) return null;
+  if (!policy.allowed) return { status: "environment_not_ready" as const };
   const {
     data: { user },
     error,
   } = await supabase.auth.getUser();
-  if (error || user?.id !== userId || !user.email_confirmed_at || user.is_anonymous) return null;
+  if (error || user?.id !== userId || user.is_anonymous)
+    return { status: "identity_not_verified" as const };
+  if (!user.email_confirmed_at) return { status: "email_confirmation_required" as const };
   const enrolled = user.factors?.some((factor) => factor.status === "verified");
-  if (policy.secure && !enrolled) return null;
-  if ((enrolled || policy.requireMfa) && claims?.aal !== "aal2") return null;
+  if ((policy.secure || policy.requireMfa) && !enrolled)
+    return { status: "authenticator_required" as const };
+  if ((enrolled || policy.requireMfa) && claims?.aal !== "aal2")
+    return { status: "mfa_step_up_required" as const };
   const [access, grants] = await Promise.all([
     supabase.rpc("is_staff", { _user_id: userId }),
     supabase
@@ -27,11 +41,20 @@ export async function staffRole({ supabase, userId, claims }: Caller) {
       .eq("user_id", userId)
       .is("property_id", null),
   ]);
-  if (access.error || !access.data || grants.error) return null;
+  if (access.error || grants.error) return { status: "role_check_unavailable" as const };
+  if (!access.data) return { status: "role_not_assigned" as const };
   const role = globalRole(grants.data);
-  if (!role) return null;
+  if (!role) return { status: "role_not_assigned" as const };
   const verified = await supabase.rpc("has_role", { _user_id: userId, _role: role });
-  return !verified.error && verified.data === true ? role : null;
+  if (verified.error) return { status: "role_check_unavailable" as const };
+  return verified.data === true
+    ? { status: "authorized" as const, role }
+    : { status: "role_not_assigned" as const };
+}
+
+export async function staffRole(caller: Caller) {
+  const access = await staffAccessStatus(caller);
+  return access.status === "authorized" ? access.role : null;
 }
 export async function requireStaff(caller: Caller, section: Section) {
   const role = await staffRole(caller);

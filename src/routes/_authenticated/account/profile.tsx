@@ -10,8 +10,12 @@ import { useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
 import { SignInSecurity } from "@/components/SignInSecurity";
 import { OwnerBootstrapPanel } from "@/components/OwnerBootstrapPanel";
+import { getStaffAccessStatus } from "@/lib/admin.functions";
 
 export const Route = createFileRoute("/_authenticated/account/profile")({
+  validateSearch: (search: Record<string, unknown>) => ({
+    showAdminAccess: search["showAdminAccess"] === "true",
+  }),
   head: () => ({
     meta: [
       { title: "Your profile — My Urban Staycation" },
@@ -24,6 +28,7 @@ export const Route = createFileRoute("/_authenticated/account/profile")({
 
 function Profile() {
   const { userId } = Route.useRouteContext();
+  const { showAdminAccess } = Route.useSearch();
   const { user, signOut } = useAuth();
   const qc = useQueryClient();
   const q = useQuery({
@@ -42,6 +47,13 @@ function Profile() {
   const [phone, setPhone] = useState("");
   const [marketing, setMarketing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const adminAccess = useQuery({
+    queryKey: ["admin-access-status", userId],
+    queryFn: () => getStaffAccessStatus(),
+    enabled: showAdminAccess,
+    retry: false,
+    staleTime: 0,
+  });
   useEffect(() => {
     if (q.data) {
       setName(q.data.display_name ?? "");
@@ -54,6 +66,52 @@ function Profile() {
       <p className="eyebrow">Your account</p>
       <h1 className="mt-2 text-4xl font-semibold">Profile</h1>
       <p className="mt-2 text-sm text-muted-foreground">Signed in as {user?.email}</p>
+      {showAdminAccess && (
+        <section
+          aria-labelledby="admin-access-heading"
+          className="mt-6 space-y-3 rounded-2xl border border-border bg-card p-5 shadow-soft"
+        >
+          <h2 id="admin-access-heading" className="text-lg font-semibold">
+            Administrator access
+          </h2>
+          {adminAccess.isPending ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              Checking this account’s administrator access…
+            </p>
+          ) : adminAccess.isError ? (
+            <p role="alert" className="text-sm text-destructive">
+              The administrator access check could not be completed. Refresh or contact the verified
+              platform operator. No access was changed.
+            </p>
+          ) : (
+            <p role="status" className="text-sm text-muted-foreground">
+              {adminAccess.data === "role_not_assigned"
+                ? "This account does not have a global administrator role. Standard customer registration does not grant admin access. Ask the verified platform owner to confirm the account and use the audited owner onboarding or role-management process."
+                : adminAccess.data === "email_confirmation_required"
+                  ? "Confirm this account’s email address, then sign in again before administrator access can be checked."
+                  : adminAccess.data === "authenticator_required"
+                    ? "Administrator access requires a verified authenticator. Set up TOTP in Sign-in security, then sign in again."
+                    : adminAccess.data === "mfa_step_up_required"
+                      ? "Your current session has not completed the required MFA step-up. Sign out and sign in again, then complete the authenticator prompt."
+                      : adminAccess.data === "environment_not_ready"
+                        ? "Administrator access is unavailable because this application environment has not passed its security configuration checks. Contact the platform operator."
+                        : adminAccess.data === "role_check_unavailable"
+                          ? "The database could not verify administrator authorization. Contact the platform operator to verify the managed authorization setup."
+                          : adminAccess.data === "identity_not_verified"
+                            ? "The current sign-in identity could not be verified. Sign out and sign in again."
+                            : "Administrator access is verified for this account. Open the staff desk again."}
+            </p>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            disabled={adminAccess.isFetching}
+            onClick={() => void adminAccess.refetch()}
+          >
+            Check access again
+          </Button>
+        </section>
+      )}
       {user?.email_confirmed_at && <SignInSecurity key={userId} userId={userId} />}
       {user?.email_confirmed_at && <OwnerBootstrapPanel />}
       {q.isError && (

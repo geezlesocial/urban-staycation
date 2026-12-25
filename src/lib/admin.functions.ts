@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { staffRole } from "./access.server";
+import { staffAccessStatus, staffRole } from "./access.server";
 import { adminSearchTerm, deskFilter, editSchema, sections } from "./admin";
 import { loadAdmin, edit, compareSandbox, searchAdminRecords } from "./admin.server";
 import { uploadPhoto } from "./media.server";
@@ -21,6 +21,9 @@ export const addPhoto = createServerFn({ method: "POST" })
 export const getStaff = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(({ context }) => staffRole(context));
+export const getStaffAccessStatus = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => (await staffAccessStatus(context)).status);
 export const reconcilePayment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(z.object({ id: z.uuid() }))

@@ -672,6 +672,11 @@ try {
     await visitor.page.waitForURL(/\/auth\?redirect/);
     await other.page.goto("/admin/dashboard");
     await other.page.waitForURL("**/account/profile");
+    await other.page.getByRole("heading", { name: "Administrator access", exact: true }).waitFor();
+    await other.page
+      .getByRole("status")
+      .filter({ hasText: "Standard customer registration does not grant admin access" })
+      .waitFor();
     await manager.page.goto("/admin/dashboard");
     await manager.page
       .locator("h1")

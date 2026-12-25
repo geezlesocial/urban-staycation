@@ -11,13 +11,13 @@ import {
   sections,
   visibleNavigation,
 } from "@/lib/admin";
-import { staffRole, requireStaff, type Caller } from "@/lib/access.server";
+import { staffAccessStatus, staffRole, requireStaff, type Caller } from "@/lib/access.server";
 import { routeTree } from "@/routeTree.gen";
 import { createRouter } from "@tanstack/react-router";
 import { QueryClient } from "@tanstack/react-query";
 
 const id = "2cde4d9b-d324-4e39-a354-c2a03ff433c5";
-function caller(role: string, verified = true) {
+function caller(role: string, verified = true, mfaEnrolled = false) {
   const rows = role ? [{ role, property_id: null }] : [];
   const query = {
     select: vi.fn().mockReturnThis(),
@@ -29,7 +29,13 @@ function caller(role: string, verified = true) {
     supabase: {
       auth: {
         getUser: async () => ({
-          data: { user: { id, email_confirmed_at: verified ? "2026-01-01" : null } },
+          data: {
+            user: {
+              id,
+              email_confirmed_at: verified ? "2026-01-01" : null,
+              factors: mfaEnrolled ? [{ status: "verified" }] : [],
+            },
+          },
         }),
       },
       from: () => query,
@@ -217,8 +223,16 @@ describe("Staff authorisation", () => {
   it("rejects single-factor staff when MFA enforcement is enabled", async () => {
     vi.stubEnv("STAFF_REQUIRE_MFA", "true");
     try {
+      expect(await staffAccessStatus(caller("admin"))).toMatchObject({
+        status: "authenticator_required",
+      });
+      expect(
+        await staffAccessStatus({ ...caller("admin", true, true), claims: { aal: "aal1" } }),
+      ).toMatchObject({ status: "mfa_step_up_required" });
       expect(await staffRole(caller("admin"))).toBeNull();
-      expect(await staffRole({ ...caller("admin"), claims: { aal: "aal2" } })).toBe("admin");
+      expect(await staffRole({ ...caller("admin", true, true), claims: { aal: "aal2" } })).toBe(
+        "admin",
+      );
     } finally {
       vi.unstubAllEnvs();
     }
@@ -238,7 +252,11 @@ describe("Staff authorisation", () => {
       ]),
     ).toBeUndefined();
     expect(await staffRole(caller(""))).toBeNull();
+    expect(await staffAccessStatus(caller(""))).toEqual({ status: "role_not_assigned" });
     expect(await staffRole(caller("owner", false))).toBeNull();
+    expect(await staffAccessStatus(caller("owner", false))).toEqual({
+      status: "email_confirmation_required",
+    });
     await expect(requireStaff(caller("support"), "bookings")).rejects.toThrow("Forbidden");
     await expect(requireStaff(caller("staff"), "properties")).rejects.toThrow("Forbidden");
     expect(await requireStaff(caller("admin"), "properties")).toBe("admin");
