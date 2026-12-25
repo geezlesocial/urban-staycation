@@ -169,8 +169,20 @@ try {
 
     Push-Location -LiteralPath $PSScriptRoot
     try {
-        if (!(Test-Path -LiteralPath 'node_modules\vite\bin\vite.js' -PathType Leaf) -and !$Install) {
-            throw 'Project dependencies are missing. Run .\Start-Dev.ps1 -Install to install from bun.lock.'
+        $requiredDependencyManifests = @(
+            'node_modules\vite\bin\vite.js',
+            'node_modules\@tanstack\react-start\package.json',
+            'node_modules\@tanstack\start-client-core\package.json',
+            'node_modules\@tanstack\start-server-core\package.json',
+            'node_modules\tailwindcss\package.json',
+            'node_modules\@tailwindcss\vite\package.json'
+        )
+        $missingDependencies = @($requiredDependencyManifests | Where-Object {
+            !(Test-Path -LiteralPath $_ -PathType Leaf)
+        })
+        if ($missingDependencies.Count -gt 0 -and !$Install) {
+            $missingList = $missingDependencies -join ', '
+            throw "Project dependencies are incomplete ($missingList). Run .\Start-Dev.ps1 -Install to restore from bun.lock."
         }
 
         if ($Install) {
@@ -181,14 +193,34 @@ try {
                 throw "Port $Port is already in use. The existing process was left untouched; choose another -Port."
             }
 
-            Write-Host 'Installing the frozen Bun lockfile with the FAT32-compatible copyfile backend...'
-            & $bun install --frozen-lockfile --backend=copyfile
+            if ($drive.DriveFormat -eq 'FAT32') {
+                Write-Host 'FAT32 detected: installing the web root with Bun hoisted linking and copyfile. The Expo workspace stays for CI/NTFS installs because FAT32 cannot represent its workspace link.'
+                $installArguments = @(
+                    'install',
+                    '--frozen-lockfile',
+                    '--backend=copyfile',
+                    '--linker=hoisted',
+                    '--filter',
+                    './',
+                    '--cache-dir',
+                    $env:BUN_INSTALL_CACHE_DIR
+                )
+            } else {
+                Write-Host 'Installing the complete frozen Bun workspace...'
+                $installArguments = @('install', '--frozen-lockfile')
+            }
+
+            & $bun @installArguments
             if ($LASTEXITCODE -ne 0) {
                 throw "Dependency installation failed with exit code $LASTEXITCODE."
             }
 
-            if (!(Test-Path -LiteralPath 'node_modules\vite\bin\vite.js' -PathType Leaf)) {
-                throw 'The frozen install completed but Vite is still missing from node_modules.'
+            $missingDependencies = @($requiredDependencyManifests | Where-Object {
+                !(Test-Path -LiteralPath $_ -PathType Leaf)
+            })
+            if ($missingDependencies.Count -gt 0) {
+                throw ('The frozen install completed but required web dependencies are still missing: ' +
+                    ($missingDependencies -join ', '))
             }
         }
 
@@ -213,7 +245,7 @@ try {
                 throw "Vite exited during startup with code $($serverProcess.ExitCode). Check the Vite output above."
             }
 
-            if (Test-ExpectedApplication -Url $url -HealthOnly) {
+            if (Test-ExpectedApplication -Url $url) {
                 $ready = $true
                 break
             }
