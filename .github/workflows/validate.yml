@@ -22,6 +22,9 @@ jobs:
       VITE_SUPABASE_URL: http://127.0.0.1:54321
       SUPABASE_PUBLISHABLE_KEY: sb_publishable_localtest
       VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_localtest
+      EXPO_PUBLIC_SUPABASE_URL: https://ci-mobile.supabase.co
+      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_localtest
+      EXPO_PUBLIC_SUPABASE_PROJECT_ID: ci-mobile
       PAYMONGO_SANDBOX_ENABLED: "false"
       CURRENCY_CONVERSION_ENABLED: "true"
     steps:
