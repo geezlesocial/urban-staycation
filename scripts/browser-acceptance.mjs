@@ -180,16 +180,29 @@ try {
   const auth = createClient(API_URL, SERVICE_ROLE_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
-  const propertyBucket = await auth.storage.createBucket("property-images", {
-    public: false,
-    fileSizeLimit: "5MB",
-    allowedMimeTypes: ["image/jpeg", "image/png", "image/webp"],
-  });
-  assert.equal(
-    propertyBucket.error,
-    null,
-    "Could not create private disposable property image bucket.",
-  );
+  const listedBuckets = await auth.storage.listBuckets();
+  assert.equal(listedBuckets.error, null, "Could not inspect disposable storage buckets.");
+  const propertyBucket = listedBuckets.data.find((bucket) => bucket.name === "property-images");
+  if (propertyBucket) {
+    assert.equal(propertyBucket.public, false, "Property image bucket must remain private.");
+    assert.equal(propertyBucket.file_size_limit, 5 * 1024 * 1024);
+    assert.deepEqual(propertyBucket.allowed_mime_types?.toSorted(), [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+    ]);
+  } else {
+    const createdBucket = await auth.storage.createBucket("property-images", {
+      public: false,
+      fileSizeLimit: 5 * 1024 * 1024,
+      allowedMimeTypes: ["image/jpeg", "image/png", "image/webp"],
+    });
+    assert.equal(
+      createdBucket.error,
+      null,
+      "Could not create private disposable property image bucket.",
+    );
+  }
   server = spawn(
     process.execPath,
     [
