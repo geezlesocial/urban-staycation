@@ -23,6 +23,48 @@ export const sections = [
   "audit-logs",
 ] as const;
 export type Section = (typeof sections)[number];
+
+export const sectionLabels: Record<Section, string> = {
+  dashboard: "Dashboard",
+  properties: "Properties",
+  units: "Units",
+  bookings: "Bookings",
+  calendar: "Availability calendar",
+  customers: "Customers",
+  payments: "Payments",
+  refunds: "Refunds",
+  pricing: "Pricing",
+  promotions: "Promotions",
+  messages: "Messages",
+  reviews: "Reviews",
+  notifications: "Notifications",
+  staff: "Staff",
+  reports: "Reports",
+  settings: "Settings",
+  content: "Website content",
+  security: "Security",
+  "audit-logs": "Audit logs",
+};
+
+export const navigationGroups: ReadonlyArray<{
+  label: string;
+  sections: readonly Section[];
+}> = [
+  { label: "Overview", sections: ["dashboard"] },
+  {
+    label: "Accommodation management",
+    sections: ["properties", "units", "calendar", "pricing"],
+  },
+  { label: "Reservation management", sections: ["bookings", "notifications"] },
+  { label: "Financial management", sections: ["payments", "refunds"] },
+  { label: "Customers and communications", sections: ["customers", "messages", "reviews"] },
+  { label: "Marketing and growth", sections: ["promotions"] },
+  { label: "Website and content", sections: ["content"] },
+  { label: "Staff and security", sections: ["staff", "security", "audit-logs"] },
+  { label: "Reports and analytics", sections: ["reports"] },
+  { label: "Platform settings", sections: ["settings"] },
+];
+
 const roles = ["owner", "admin", "staff", "support"] as const;
 export type StaffRole = (typeof roles)[number];
 export function globalRole(rows: Pick<Tables<"user_roles">, "role" | "property_id">[]) {
@@ -32,6 +74,25 @@ export function canOpen(role: StaffRole, section: Section) {
   if (role === "owner" || role === "admin") return true;
   if (section === "dashboard" || section === "messages") return true;
   return role === "staff" && ["bookings", "calendar", "notifications"].includes(section);
+}
+
+export function visibleNavigation(role: StaffRole, search = "") {
+  const query = search.trim().toLocaleLowerCase();
+  return navigationGroups
+    .map((group) => {
+      const groupMatches = group.label.toLocaleLowerCase().includes(query);
+      return {
+        ...group,
+        sections: group.sections.filter(
+          (section) =>
+            canOpen(role, section) &&
+            (!query ||
+              groupMatches ||
+              `${sectionLabels[section]} ${section}`.toLocaleLowerCase().includes(query)),
+        ),
+      };
+    })
+    .filter((group) => group.sections.length > 0);
 }
 
 export const deskFilter = z

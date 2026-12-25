@@ -682,6 +682,18 @@ try {
     await panel.waitForURL("**/admin/dashboard");
     const nav = panel.locator('nav[aria-label="Staff desk"]').first();
     await nav.waitFor({ state: "attached" });
+    await panel.getByRole("navigation", { name: "Breadcrumb" }).waitFor();
+    if (width < 768) await panel.locator("aside > details > summary").click();
+    const sectionSearch = panel.locator('aside input[type="search"]:visible');
+    await sectionSearch.fill("website content");
+    await nav.getByRole("link", { name: "Website content" }).waitFor();
+    assert.equal(await nav.locator("a").count(), 1);
+    await sectionSearch.fill("");
+    if (width >= 768) {
+      await panel.getByRole("button", { name: "Collapse admin sidebar" }).click();
+      assert.equal(await nav.locator("a").count(), 19);
+      await panel.getByRole("button", { name: "Expand admin sidebar" }).click();
+    }
     const paths = await nav.locator("a").evaluateAll((links) => links.map((link) => link.pathname));
     assert.equal(new Set(paths).size, 19);
     for (const path of paths) {
@@ -958,6 +970,16 @@ try {
         assert(promotion.property_id === property && promotion.is_active === false);
       }
       assert(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    if (width === 390) {
+      step = "permission-filtered support navigation";
+      await support.page.goto("/admin/messages");
+      const supportNav = support.page.locator('nav[aria-label="Staff desk"]').first();
+      await supportNav.waitFor({ state: "attached" });
+      const supportPaths = await supportNav
+        .locator("a")
+        .evaluateAll((links) => links.map((link) => link.pathname));
+      assert.deepEqual(supportPaths, ["/admin/dashboard", "/admin/messages"]);
     }
     if (width === 390) {
       const responsiveWidths = [320, 360, 390, 412, 768, 1024, 1366, 1440, 1920];

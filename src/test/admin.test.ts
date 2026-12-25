@@ -6,7 +6,9 @@ import {
   editSchema,
   eligibleActions,
   globalRole,
+  navigationGroups,
   sections,
+  visibleNavigation,
 } from "@/lib/admin";
 import { staffRole, requireStaff, type Caller } from "@/lib/access.server";
 import { routeTree } from "@/routeTree.gen";
@@ -35,6 +37,28 @@ function caller(role: string, verified = true) {
   } as unknown as Caller;
 }
 describe("Staff authorisation", () => {
+  it("groups every supported route once and filters navigation by role and search", () => {
+    const grouped = navigationGroups.flatMap((group) => group.sections);
+    expect(grouped).toHaveLength(sections.length);
+    expect(new Set(grouped).size).toBe(sections.length);
+    expect(new Set(grouped)).toEqual(new Set(sections));
+    expect(visibleNavigation("support").flatMap((group) => group.sections)).toEqual([
+      "dashboard",
+      "messages",
+    ]);
+    expect(visibleNavigation("staff").flatMap((group) => group.sections)).toEqual([
+      "dashboard",
+      "calendar",
+      "bookings",
+      "notifications",
+      "messages",
+    ]);
+    expect(
+      visibleNavigation("owner", "website content").flatMap((group) => group.sections),
+    ).toEqual(["content"]);
+    expect(visibleNavigation("owner", "vendor")).toEqual([]);
+  });
+
   it("validates rate ranges and limits extras to supported billing modes", () => {
     const rate = {
       kind: "rate_rule",
