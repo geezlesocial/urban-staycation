@@ -812,7 +812,7 @@ try {
       if (path === "/admin/properties" && width === 390) {
         step = "direct device property gallery upload and private object persistence";
         const qaProperty = panel.locator("details").filter({ hasText: "QA stay" }).first();
-        await qaProperty.locator("summary").click();
+        await qaProperty.locator("summary").first().click();
         const gallery = qaProperty.locator("details").filter({ hasText: "Gallery" }).first();
         await gallery.locator("summary").click();
         const firstImage = onePixelPng(24, 127, 120);
@@ -876,7 +876,7 @@ try {
         await gallery.getByRole("button", { name: "Remove selected file" }).click();
         await panel.reload({ waitUntil: "domcontentloaded" });
         const reloadedProperty = panel.locator("details").filter({ hasText: "QA stay" }).first();
-        await reloadedProperty.locator("summary").click();
+        await reloadedProperty.locator("summary").first().click();
         const reloadedGallery = reloadedProperty
           .locator("details")
           .filter({ hasText: "Gallery" })
