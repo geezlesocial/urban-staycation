@@ -815,6 +815,13 @@ try {
         await qaProperty.locator("summary").first().click();
         const gallery = qaProperty.locator("details").filter({ hasText: "Gallery" }).first();
         await gallery.locator("summary").click();
+        assert.equal(
+          await gallery
+            .getByLabel("Capture property image with device camera")
+            .getAttribute("capture"),
+          "environment",
+          "The property media form must expose the mobile rear-camera picker hint.",
+        );
         const firstImage = onePixelPng(24, 127, 120);
         const secondImage = onePixelPng(200, 166, 106);
         await gallery.getByLabel("Choose property images from device").setInputFiles([
@@ -838,7 +845,21 @@ try {
             .getByText(/Upload failed\. Check storage availability and your access, then retry\./)
             .waitFor({ timeout: 45000 })
             .then(() => "failed"),
-        ]);
+        ]).catch(async (error) => {
+          const queueStatus = await gallery.getByLabel("Selected image uploads").innerText();
+          const persisted = await database`
+            select alt from public.property_images
+            where property_id=${property}
+              and alt in ('Synthetic property cover','Synthetic room gallery image')
+            order by alt
+          `;
+          diagnostic =
+            "queue=" + JSON.stringify(queueStatus) + ", persisted=" + JSON.stringify(persisted);
+          throw new Error(
+            "The upload batch did not reach a saved or failed state: " +
+              (error instanceof Error ? error.name : "unknown error"),
+          );
+        });
         if (uploadOutcome !== "saved") {
           const queueStatus = await gallery.getByLabel("Selected image uploads").innerText();
           const persisted = await database`

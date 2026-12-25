@@ -436,6 +436,24 @@ function Gallery({
               }}
             />
           </label>
+          <label className="grid cursor-pointer gap-2 rounded-lg border border-dashed p-4 text-sm">
+            <span>Take a property photo with this device</span>
+            <input
+              aria-label="Capture property image with device camera"
+              className="w-full"
+              type="file"
+              accept={PROPERTY_IMAGE_ACCEPT}
+              capture="environment"
+              disabled={activeId !== null}
+              onChange={(event) => {
+                chooseFiles(event.currentTarget.files);
+                event.currentTarget.value = "";
+              }}
+            />
+            <span className="text-xs text-muted-foreground">
+              Camera capture appears when supported by your device and browser.
+            </span>
+          </label>
           {queue.length > 0 && (
             <div className="grid gap-3" aria-label="Selected image uploads">
               {queue.map((item) => {
