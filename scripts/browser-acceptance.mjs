@@ -973,7 +973,7 @@ try {
           .locator("details")
           .filter({ hasText: "Create category" })
           .first();
-        await categoryEditor.locator("summary").click();
+        await categoryEditor.locator(":scope > summary").click();
         await categoryEditor.getByLabel("Title", { exact: true }).fill(categoryTitle);
         await categoryEditor.getByLabel("URL slug").fill(categorySlug);
         await categoryEditor.getByLabel("Visibility").selectOption("published");
