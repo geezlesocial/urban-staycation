@@ -1,4 +1,5 @@
 import { isPrivilegedSupabaseKey } from "./supabase-key";
+import { supabaseEnvironmentErrors } from "./supabase-environment";
 
 type Settings = Record<string, string | undefined>;
 const loopback = (hostname: string) => ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
@@ -16,7 +17,7 @@ export function runtimePolicy(env: Settings, published: boolean) {
   const endpoint = env["SUPABASE_URL"];
   const browser = env["VITE_SUPABASE_URL"];
   const secure = mode === "production" || mode === "staging";
-  const errors: string[] = [];
+  const errors: string[] = supabaseEnvironmentErrors(env, mode);
   if (!["test", "development", "production", "staging"].includes(mode) || (published && !secure))
     errors.push("URBAN_ENV");
   if (secure || mode === "test") {
@@ -77,7 +78,7 @@ export function runtimePolicy(env: Settings, published: boolean) {
     errors.push("PAYPAL_ENVIRONMENT");
   return {
     mode,
-    errors,
+    errors: [...new Set(errors)],
     allowed: !errors.length,
     requireMfa: secure || published || env["STAFF_REQUIRE_MFA"] === "true",
     secure,

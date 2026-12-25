@@ -33,3 +33,31 @@ The successful CI restore is a disposable synthetic rehearsal, not a backup or r
 7. Record measured restore duration, data-loss window, unavailable components, operator and cleanup evidence. A backup is not accepted until the isolated restore passes.
 
 No paid recovery add-on or infrastructure was enabled. The business must decide whether manual exports meet its continuity needs or whether a paid plan is later justified; no plan change is performed by this work.
+
+## Phase 8A.10 recovery coverage and acceptance gates
+
+| Component | Required recovery material | Current state |
+| --- | --- | --- |
+| Application schema and data | Schema, rows, constraints, indexes, sequences and data checksums; split schema/data/role exports as required by the CLI | No hosted export or approved destination |
+| Managed changes | Migration identifiers and timestamps, source migration files, checksums and an approved forward/rollback sequence | Repository artifacts are versioned; hosted installed state is unknown |
+| Functions and authorization | Function definitions and ACLs, RLS policies, grants, default privileges, triggers, publication membership and post-restore denial tests | Synthetic restore covered these; hosted inventory and restore remain unverified |
+| Auth | Supported user/identity recovery, stable UUID mapping, provider setup, confirmation policy, MFA recovery and session invalidation | Not exported or rehearsed from hosted Auth; do not assume database dump includes all settings/factors |
+| Storage | Bucket configuration/policies plus object bytes, paths and per-object SHA-256 manifest in encrypted custody | Not inventoried or backed up; SQL export does not contain the object bytes |
+| Runtime and providers | Redacted setting-name manifest, endpoint/project identity, callback URLs, SMTP/OAuth/MFA settings, provider account capability evidence and secret-manager references | No secrets exported; provider and runtime recovery is not verified |
+| Release artifacts | Commit SHA, CI run, build artifact checksum, deployment configuration and rollback procedure | Repository/CI artifacts exist; no hosted Frankfurt deployment is certified |
+
+Every future backup manifest should record the source project reference, UTC capture time, operator/change ticket, export tool/version and options, included/excluded components, schema signature, non-sensitive counts, file/object checksums, encryption key reference (never its value), custody location, retention expiry, restore target, validation result and cleanup record. Put neither real customer data nor credentials in Git, chat, ordinary CI logs or public artifacts.
+
+For planning discussion only, a small early-stage target could start at **RPO no worse than 24 hours and RTO no worse than 24 hours**, with daily encrypted database and object exports plus an isolated restore drill. These values are not approved service objectives and are not achievable until operators provision custody, schedule exports, prove a restore and measure the process. A business requiring tighter recovery must choose a suitable plan/architecture and test it; the current Free project has no verified automated backup or point-in-time recovery here. Do not represent the proposed targets as operational guarantees.
+
+### Controlled restore sequence
+
+1. Confirm the encrypted backup manifest and checksums before decrypting. Record the approved isolated target reference and verify it is not the Frankfurt source.
+2. Disable public traffic, outbound email/SMS, payment callbacks, scheduled jobs and all live payment paths on the target.
+3. Restore compatible extensions, application roles/default ACLs and schema in the documented order. Inspect target grants before data loading; `pg_restore` can interact with target defaults.
+4. Restore approved application data, then use provider-supported identity recovery. Preserve Auth UUIDs referenced by application rows; verify email/provider/MFA behavior using synthetic identities only.
+5. Restore Storage buckets and policies, then object bytes from their separate encrypted archive. Compare object checksums and reference counts without making private objects public.
+6. Run schema/ledger/catalog comparisons and direct anonymous/customer/staff/admin denial tests. Verify booking inventory, payment/refund totals, event idempotency, owner count and audit records.
+7. Record measured restore duration and latest recoverable timestamp. Keep the target isolated until an authorized owner accepts the rehearsal and cleanup is verified.
+
+The existing `scripts/database-check.mjs` exercises a synthetic local PostgreSQL dump and restore. It does not use the hosted project's backup, identities, files, policies, credentials, or data, and cannot establish hosted recovery objectives.

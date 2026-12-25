@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { intersects, occupiedNights } from "@/lib/availability";
 import {
   canOpen,
@@ -37,6 +37,23 @@ function caller(role: string, verified = true) {
   } as unknown as Caller;
 }
 describe("Staff authorisation", () => {
+  beforeEach(() => {
+    for (const [key, value] of Object.entries({
+      URBAN_ENV: "development",
+      SUPABASE_URL: "https://dev-project.supabase.co",
+      VITE_SUPABASE_URL: "https://dev-project.supabase.co",
+      SUPABASE_PROJECT_ID: "dev-project",
+      VITE_SUPABASE_PROJECT_ID: "dev-project",
+      URBAN_EXPECTED_DATABASE_PROJECT_ID: "dev-project",
+      URBAN_EXPECTED_DATABASE_HOST: "dev-project.supabase.co",
+      SUPABASE_PUBLISHABLE_KEY: "sb_publishable_admin-fixture",
+      VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_admin-fixture",
+      STRIPE_SECRET_KEY: "",
+    }))
+      vi.stubEnv(key, value);
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
   it("groups every supported route once and filters navigation by role and search", () => {
     const grouped = navigationGroups.flatMap((group) => group.sections);
     expect(grouped).toHaveLength(sections.length);

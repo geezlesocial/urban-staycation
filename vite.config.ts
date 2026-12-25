@@ -8,7 +8,8 @@
 // hosting already compresses at the edge.
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
-import type { ConfigEnv } from "vite";
+import { loadEnv, type ConfigEnv } from "vite";
+import { supabaseEnvironmentErrors } from "./src/lib/supabase-environment";
 
 const projectConfig = defineConfig({
   ...(process.platform === "win32" ? { nitro: { output: { dir: ".output-windows" } } } : {}),
@@ -50,6 +51,18 @@ const projectConfig = defineConfig({
 });
 
 export default async function config(env: ConfigEnv) {
+  // Vite injects VITE_* values from dotenv files at build time, while TanStack
+  // server functions read process.env. Validate the merged effective values so
+  // a correct-looking browser config cannot hide a mismatched server backend.
+  const effectiveEnvironment = { ...loadEnv(env.mode, process.cwd(), ""), ...process.env };
+  const environmentMode = effectiveEnvironment["URBAN_ENV"] ?? env.mode;
+  const environmentErrors = supabaseEnvironmentErrors(effectiveEnvironment, environmentMode);
+  if (environmentErrors.length) {
+    throw new Error(
+      `Invalid Supabase/payment environment; review variable names only: ${environmentErrors.join(", ")}`,
+    );
+  }
+
   const resolved = await projectConfig(env);
   resolved.plugins = (resolved.plugins ?? []).filter(
     (plugin) => !(plugin && "name" in plugin && plugin.name === "vite-tsconfig-paths"),

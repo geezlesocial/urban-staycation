@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runtimePolicy, createLimiter } from "@/lib/policy.server";
+import { nativeSupabaseEnvironmentErrors } from "@/lib/supabase-environment";
 import { staffRole, type Caller } from "@/lib/access.server";
 
 const hosted = {
@@ -7,16 +8,106 @@ const hosted = {
   SUPABASE_URL: "https://isolated.example.invalid",
   VITE_SUPABASE_URL: "https://isolated.example.invalid",
   SUPABASE_PROJECT_ID: "staging-project",
+  VITE_SUPABASE_PROJECT_ID: "staging-project",
   URBAN_EXPECTED_DATABASE_PROJECT_ID: "staging-project",
   URBAN_EXPECTED_DATABASE_HOST: "isolated.example.invalid",
   STAFF_POLICY_VERIFIED: "true",
-  SUPABASE_SERVICE_ROLE_KEY: crypto.randomUUID(),
+  STRIPE_SECRET_KEY: "",
+  SUPABASE_SERVICE_ROLE_KEY: "sb_secret_synthetic-policy-fixture",
   SUPABASE_PUBLISHABLE_KEY: crypto.randomUUID(),
   VITE_SUPABASE_PUBLISHABLE_KEY: "",
 };
 hosted.VITE_SUPABASE_PUBLISHABLE_KEY = hosted.SUPABASE_PUBLISHABLE_KEY;
+const developmentBinding = {
+  URBAN_ENV: "development",
+  SUPABASE_URL: "https://dev-project.supabase.co",
+  VITE_SUPABASE_URL: "https://dev-project.supabase.co",
+  SUPABASE_PROJECT_ID: "dev-project",
+  URBAN_EXPECTED_DATABASE_PROJECT_ID: "dev-project",
+  URBAN_EXPECTED_DATABASE_HOST: "dev-project.supabase.co",
+  SUPABASE_PUBLISHABLE_KEY: "sb_publishable_dev_fixture",
+  VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_dev_fixture",
+  PAYMENT_LIVE_PROCESSING_ENABLED: "false",
+};
 afterEach(() => vi.unstubAllEnvs());
 describe("Privileged deployment boundaries", () => {
+  it("validates native Expo endpoint identity and rejects bundled privileged credentials", () => {
+    const native = {
+      EXPO_PUBLIC_SUPABASE_URL: "https://mobile-project.supabase.co",
+      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_mobile_fixture",
+      EXPO_PUBLIC_SUPABASE_PROJECT_ID: "mobile-project",
+      URBAN_EXPECTED_DATABASE_PROJECT_ID: "mobile-project",
+      URBAN_EXPECTED_DATABASE_HOST: "mobile-project.supabase.co",
+    };
+    expect(nativeSupabaseEnvironmentErrors(native, "development")).toEqual([]);
+    expect(
+      nativeSupabaseEnvironmentErrors(
+        { ...native, EXPO_PUBLIC_SUPABASE_URL: "https://other-project.supabase.co" },
+        "development",
+      ),
+    ).toContain("URBAN_EXPECTED_DATABASE_PROJECT_ID");
+    expect(
+      nativeSupabaseEnvironmentErrors(
+        { ...native, EXPO_PUBLIC_SUPABASE_SERVICE_ROLE_KEY: "sb_secret_synthetic_fixture" },
+        "development",
+      ),
+    ).toContain("EXPO_PUBLIC_SUPABASE_SERVICE_ROLE_KEY");
+    expect(
+      nativeSupabaseEnvironmentErrors(
+        { EXPO_PUBLIC_SUPABASE_URL: native.EXPO_PUBLIC_SUPABASE_URL },
+        "development",
+      ),
+    ).toContain("EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY");
+  });
+
+  it("accepts a matching local binding and rejects incomplete or mismatched bindings", () => {
+    expect(runtimePolicy(developmentBinding, false).allowed).toBe(true);
+    for (const change of [
+      { VITE_SUPABASE_URL: "https://other-project.supabase.co" },
+      { SUPABASE_PROJECT_ID: "other-project" },
+      { SUPABASE_PROJECT_ID: "" },
+      { VITE_SUPABASE_PROJECT_ID: "other-project" },
+      { URBAN_EXPECTED_DATABASE_PROJECT_ID: "" },
+      { URBAN_EXPECTED_DATABASE_HOST: "" },
+      { SUPABASE_URL: "not a URL" },
+      { SUPABASE_URL: "http://dev-project.supabase.co" },
+      { VITE_SUPABASE_PUBLISHABLE_KEY: "" },
+      { SUPABASE_PUBLISHABLE_KEY: "sb_publishable_other_fixture" },
+      { VITE_SUPABASE_URL: "https://dev-project.supabase.co/path" },
+      { SUPABASE_SERVICE_ROLE_KEY: "sb_publishable_wrong_role_fixture" },
+      { SUPABASE_PUBLISHABLE_KEY: "sb_secret_wrong_role_fixture" },
+    ]) {
+      const result = runtimePolicy({ ...developmentBinding, ...change }, false);
+      expect(result.allowed).toBe(false);
+      expect(result.errors.some((error) => error.includes("fixture"))).toBe(false);
+    }
+    expect(
+      runtimePolicy(
+        { URBAN_ENV: "development", SUPABASE_URL: developmentBinding.SUPABASE_URL },
+        false,
+      ).allowed,
+    ).toBe(false);
+  });
+
+  it("blocks known live payment keys and privileged values in browser or mobile variables", () => {
+    for (const change of [
+      { PAYMONGO_SECRET_KEY: "sk_live_synthetic_fixture" },
+      { STRIPE_SECRET_KEY: "sk_live_synthetic_fixture" },
+      { XENDIT_SECRET_KEY: "xnd_production_synthetic_fixture" },
+      { FLUTTERWAVE_SECRET_KEY: "FLWSECK-synthetic_fixture" },
+      { PAYPAL_ENVIRONMENT: "production" },
+      { VITE_SUPABASE_SERVICE_ROLE_KEY: "sb_secret_synthetic_fixture" },
+      { EXPO_PUBLIC_SUPABASE_SERVICE_ROLE_KEY: "sb_secret_synthetic_fixture" },
+      { EXPO_PUBLIC_PAYPAL_CLIENT_SECRET: "synthetic_fixture" },
+      { VITE_STRIPE_SIGNING_KEY: "synthetic_fixture" },
+    ]) {
+      expect(runtimePolicy({ ...developmentBinding, ...change }, false).allowed).toBe(false);
+    }
+    expect(
+      runtimePolicy({ ...hosted, STRIPE_SECRET_KEY: "sk_live_synthetic_fixture" }, true).allowed,
+    ).toBe(false);
+  });
+
   it("rejects a legacy service-role JWT in the browser-visible publishable-key setting", () => {
     const payload = btoa(JSON.stringify({ role: "service_role" }))
       .replace(/=/g, "")
