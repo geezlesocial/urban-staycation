@@ -203,6 +203,27 @@ try {
       "Could not create private disposable property image bucket.",
     );
   }
+  const cmsMediaBucket = listedBuckets.data.find((bucket) => bucket.name === "cms-media");
+  if (cmsMediaBucket) {
+    assert.equal(cmsMediaBucket.public, false, "CMS media bucket must remain private.");
+    assert.equal(cmsMediaBucket.file_size_limit, 5 * 1024 * 1024);
+    assert.deepEqual(cmsMediaBucket.allowed_mime_types?.toSorted(), [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+    ]);
+  } else {
+    const createdBucket = await auth.storage.createBucket("cms-media", {
+      public: false,
+      fileSizeLimit: 5 * 1024 * 1024,
+      allowedMimeTypes: ["image/jpeg", "image/png", "image/webp"],
+    });
+    assert.equal(
+      createdBucket.error,
+      null,
+      "Could not create private disposable CMS media bucket.",
+    );
+  }
   server = spawn(
     process.execPath,
     [
@@ -224,6 +245,7 @@ try {
         VITE_SUPABASE_URL: API_URL,
         SUPABASE_SERVICE_ROLE_KEY: SERVICE_ROLE_KEY,
         PROPERTY_UPLOADS_ENABLED: "true",
+        CMS_MEDIA_UPLOADS_ENABLED: "true",
         SUPABASE_PUBLISHABLE_KEY: ANON_KEY,
         VITE_SUPABASE_PUBLISHABLE_KEY: ANON_KEY,
         SUPABASE_PROJECT_ID: "local",
@@ -956,12 +978,72 @@ try {
         await categoryEditor.getByLabel("URL slug").fill(categorySlug);
         await categoryEditor.getByLabel("Visibility").selectOption("published");
         await categoryEditor.getByRole("button", { name: "Add gallery image" }).click();
-        await categoryEditor
-          .getByLabel("Gallery image 1 URL")
-          .fill("https://images.example.invalid/category.jpg");
         await categoryEditor.getByLabel("Gallery image 1 alt text").fill("City guide cover");
+        const cmsImage = onePixelPng(48, 98, 175);
+        await categoryEditor.getByLabel("Choose image file for Gallery image 1").setInputFiles({
+          name: "browser-cms-guide-cover.png",
+          mimeType: "image/png",
+          buffer: cmsImage,
+        });
+        await categoryEditor.getByRole("button", { name: "Upload selected image" }).click();
+        const cmsImageUrlInput = categoryEditor.getByLabel("Gallery image 1 URL");
+        await panel.waitForFunction(
+          (input) =>
+            input instanceof HTMLInputElement && input.value.startsWith("/api/public/cms-media/"),
+          await cmsImageUrlInput.elementHandle(),
+        );
+        const cmsImageUrl = await cmsImageUrlInput.inputValue();
+        const cmsMediaRecord = await database`
+          select value from public.site_settings
+          where key like 'media:v1:%' and value->>'alt'='City guide cover'
+          order by updated_at desc limit 1
+        `;
+        assert.equal(cmsMediaRecord.length, 1, "CMS upload metadata was not stored.");
+        const cmsMedia = cmsMediaRecord[0].value;
+        assert.match(cmsMedia.objectPath, /^[a-f0-9-]{36}\/[a-f0-9-]{36}\.png$/);
+        const privateCmsObject = await auth.storage.from("cms-media").download(cmsMedia.objectPath);
+        assert.equal(privateCmsObject.error, null, "Private CMS image bytes were not stored.");
+        assert.deepEqual(
+          Buffer.from(await privateCmsObject.data.arrayBuffer()),
+          cmsImage,
+          "Stored CMS media bytes differ from the selected local file.",
+        );
+        assert.equal(
+          (await fetch(baseURL + cmsImageUrl)).status,
+          404,
+          "Unpublished CMS media must not be publicly served.",
+        );
+        await categoryEditor.getByLabel("Choose image file for Gallery image 1").setInputFiles({
+          name: "browser-cms-disguised-executable.png",
+          mimeType: "image/png",
+          buffer: Buffer.from("MZ"),
+        });
+        await categoryEditor.getByRole("button", { name: "Upload selected image" }).click();
+        await categoryEditor.getByText("The uploaded file is not a supported image.").waitFor();
+        const rejectedCmsImage = await database`
+          select count(*)::int as count from public.site_settings
+          where key like 'media:v1:%' and value->>'name'='browser-cms-disguised-executable.png'
+        `;
+        assert.equal(
+          rejectedCmsImage[0].count,
+          0,
+          "A disguised executable was registered as CMS media.",
+        );
         await categoryEditor.getByRole("button", { name: "Create category" }).click();
         await panel.getByRole("heading", { name: categoryTitle, exact: true }).waitFor();
+        const servedCmsImage = await fetch(baseURL + cmsImageUrl);
+        assert.equal(
+          servedCmsImage.status,
+          200,
+          "Published CMS media endpoint did not serve its image.",
+        );
+        assert.equal(servedCmsImage.headers.get("content-type"), "image/png");
+        assert.deepEqual(
+          Buffer.from(await servedCmsImage.arrayBuffer()),
+          cmsImage,
+          "Public CMS media bytes differ from the private stored object.",
+        );
+        log("CMS device image upload, private storage, metadata and published-media access passed");
 
         step = "CMS post create, publication and category filtering";
         const postTitle = "Browser story " + suffix;

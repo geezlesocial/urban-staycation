@@ -10,16 +10,37 @@ export function signedPhotoUploadUrl(
 ) {
   if (!propertyIdPattern.test(propertyId) || !photoNamePattern.test(target.name) || !target.token)
     throw new Error("The image upload authorization is invalid. Request a new upload.");
-  const url = new URL(
-    `/storage/v1/object/upload/sign/property-images/${propertyId}/${target.name}`,
+  return signedStorageUploadUrl(
     baseUrl,
+    "property-images",
+    `${propertyId}/${target.name}`,
+    target.token,
   );
+}
+
+const contentMediaPathPattern =
+  /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.(jpg|png|webp)$/i;
+
+export function signedContentMediaUploadUrl(baseUrl: string, objectPath: string, token: string) {
+  if (!contentMediaPathPattern.test(objectPath) || !token)
+    throw new Error("The media upload authorization is invalid. Request a new upload.");
+  return signedStorageUploadUrl(baseUrl, "cms-media", objectPath, token);
+}
+
+function signedStorageUploadUrl(
+  baseUrl: string,
+  bucket: "property-images" | "cms-media",
+  objectPath: string,
+  token: string,
+) {
+  const safePath = objectPath.split("/").map(encodeURIComponent).join("/");
+  const url = new URL(`/storage/v1/object/upload/sign/${bucket}/${safePath}`, baseUrl);
   const localHttp =
     url.protocol === "http:" &&
     (url.hostname === "127.0.0.1" || url.hostname === "localhost" || url.hostname === "[::1]");
   if (url.protocol !== "https:" && !localHttp)
     throw new Error("Image storage must use a secure connection.");
-  url.searchParams.set("token", target.token);
+  url.searchParams.set("token", token);
   return url.toString();
 }
 

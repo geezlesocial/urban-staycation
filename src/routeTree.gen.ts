@@ -29,6 +29,7 @@ import { Route as AuthenticatedAccountProfileRouteImport } from './routes/_authe
 import { Route as AuthenticatedAccountWishlistRouteImport } from './routes/_authenticated/account/wishlist'
 import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin/index'
 import { Route as AuthenticatedAdminSectionRouteImport } from './routes/_authenticated/admin/$section'
+import { Route as ApiPublicCmsMediaIdRouteImport } from './routes/api/public/cms-media/$id'
 import { Route as ApiPublicWebhooksPaymongoRouteImport } from './routes/api/public/webhooks/paymongo'
 import { Route as ApiPublicPhotosPropertyIdNameRouteImport } from './routes/api/public/photos/$propertyId/$name'
 
@@ -136,6 +137,11 @@ const AuthenticatedAdminSectionRoute =
     path: '/$section',
     getParentRoute: () => AuthenticatedAdminRouteRoute,
   } as any)
+const ApiPublicCmsMediaIdRoute = ApiPublicCmsMediaIdRouteImport.update({
+  id: '/api/public/cms-media/$id',
+  path: '/api/public/cms-media/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicWebhooksPaymongoRoute =
   ApiPublicWebhooksPaymongoRouteImport.update({
     id: '/api/public/webhooks/paymongo',
@@ -169,6 +175,7 @@ export interface FileRoutesByFullPath {
   '/account/wishlist': typeof AuthenticatedAccountWishlistRoute
   '/admin/$section': typeof AuthenticatedAdminSectionRoute
   '/admin/': typeof AuthenticatedAdminIndexRoute
+  '/api/public/cms-media/$id': typeof ApiPublicCmsMediaIdRoute
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
   '/api/public/photos/$propertyId/$name': typeof ApiPublicPhotosPropertyIdNameRoute
 }
@@ -191,6 +198,7 @@ export interface FileRoutesByTo {
   '/account/wishlist': typeof AuthenticatedAccountWishlistRoute
   '/admin/$section': typeof AuthenticatedAdminSectionRoute
   '/admin': typeof AuthenticatedAdminIndexRoute
+  '/api/public/cms-media/$id': typeof ApiPublicCmsMediaIdRoute
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
   '/api/public/photos/$propertyId/$name': typeof ApiPublicPhotosPropertyIdNameRoute
 }
@@ -216,6 +224,7 @@ export interface FileRoutesById {
   '/_authenticated/account/wishlist': typeof AuthenticatedAccountWishlistRoute
   '/_authenticated/admin/$section': typeof AuthenticatedAdminSectionRoute
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
+  '/api/public/cms-media/$id': typeof ApiPublicCmsMediaIdRoute
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
   '/api/public/photos/$propertyId/$name': typeof ApiPublicPhotosPropertyIdNameRoute
 }
@@ -241,6 +250,7 @@ export interface FileRouteTypes {
     | '/account/wishlist'
     | '/admin/$section'
     | '/admin/'
+    | '/api/public/cms-media/$id'
     | '/api/public/webhooks/paymongo'
     | '/api/public/photos/$propertyId/$name'
   fileRoutesByTo: FileRoutesByTo
@@ -263,6 +273,7 @@ export interface FileRouteTypes {
     | '/account/wishlist'
     | '/admin/$section'
     | '/admin'
+    | '/api/public/cms-media/$id'
     | '/api/public/webhooks/paymongo'
     | '/api/public/photos/$propertyId/$name'
   id:
@@ -287,6 +298,7 @@ export interface FileRouteTypes {
     | '/_authenticated/account/wishlist'
     | '/_authenticated/admin/$section'
     | '/_authenticated/admin/'
+    | '/api/public/cms-media/$id'
     | '/api/public/webhooks/paymongo'
     | '/api/public/photos/$propertyId/$name'
   fileRoutesById: FileRoutesById
@@ -304,6 +316,7 @@ export interface RootRouteChildren {
   BookingReferenceRoute: typeof BookingReferenceRoute
   PagesSlugRoute: typeof PagesSlugRoute
   StaysSlugRoute: typeof StaysSlugRoute
+  ApiPublicCmsMediaIdRoute: typeof ApiPublicCmsMediaIdRoute
   ApiPublicWebhooksPaymongoRoute: typeof ApiPublicWebhooksPaymongoRoute
   ApiPublicPhotosPropertyIdNameRoute: typeof ApiPublicPhotosPropertyIdNameRoute
 }
@@ -450,6 +463,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminSectionRouteImport
       parentRoute: typeof AuthenticatedAdminRouteRoute
     }
+    '/api/public/cms-media/$id': {
+      id: '/api/public/cms-media/$id'
+      path: '/api/public/cms-media/$id'
+      fullPath: '/api/public/cms-media/$id'
+      preLoaderRoute: typeof ApiPublicCmsMediaIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/webhooks/paymongo': {
       id: '/api/public/webhooks/paymongo'
       path: '/api/public/webhooks/paymongo'
@@ -525,6 +545,7 @@ const rootRouteChildren: RootRouteChildren = {
   BookingReferenceRoute: BookingReferenceRoute,
   PagesSlugRoute: PagesSlugRoute,
   StaysSlugRoute: StaysSlugRoute,
+  ApiPublicCmsMediaIdRoute: ApiPublicCmsMediaIdRoute,
   ApiPublicWebhooksPaymongoRoute: ApiPublicWebhooksPaymongoRoute,
   ApiPublicPhotosPropertyIdNameRoute: ApiPublicPhotosPropertyIdNameRoute,
 }

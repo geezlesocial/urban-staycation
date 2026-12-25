@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { contentMediaUrl } from "./content-media-policy";
 import type { Tables } from "@/integrations/supabase/types";
 
 export const sections = [
@@ -162,7 +163,7 @@ export const contentBlockSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("callout"), text: z.string().trim().min(1).max(2000) }),
   z.object({
     type: z.literal("image"),
-    url: z.url({ protocol: /^https$/ }).max(2048),
+    url: contentMediaUrl,
     alt: z.string().trim().min(1).max(120),
     caption: z.string().trim().max(240),
   }),
@@ -390,12 +391,12 @@ export const editSchema = z.discriminatedUnion("kind", [
         slug,
         excerpt: z.string().trim().max(1000),
         body: z.string().trim().max(100000),
-        imageUrl: z.union([z.literal(""), z.url({ protocol: /^https$/ }).max(2048)]),
+        imageUrl: z.union([z.literal(""), contentMediaUrl]),
         imageAlt: z.string().trim().max(120),
         gallery: z
           .array(
             z.object({
-              url: z.url({ protocol: /^https$/ }).max(2048),
+              url: contentMediaUrl,
               alt: title,
             }),
           )

@@ -5,6 +5,7 @@ import { checked, requireStaff, type Caller } from "./access.server";
 import { limitActions, securityEvent } from "./policy.server";
 import { contentBlocksSchema, type DeskFilter, type Edit } from "./admin";
 import { isPublicContent } from "./content.policy";
+import { contentMediaPublicUrl, contentMediaUrl } from "./content-media-policy";
 
 export const contentKinds = ["page", "post", "category"] as const;
 export type ContentKind = (typeof contentKinds)[number];
@@ -12,7 +13,7 @@ export type ContentStatus = "draft" | "published" | "scheduled" | "archived";
 type ContentSnapshot = Omit<ContentFields, "status"> & { status: ContentStatus };
 
 const galleryItem = z.object({
-  url: z.url({ protocol: /^https$/ }).max(2048),
+  url: contentMediaUrl,
   alt: z.string().trim().min(1).max(120),
 });
 const fieldsSchema = z.object({
@@ -23,7 +24,7 @@ const fieldsSchema = z.object({
     .max(120),
   excerpt: z.string().trim().max(1000),
   body: z.string().trim().max(100000),
-  imageUrl: z.union([z.literal(""), z.url({ protocol: /^https$/ }).max(2048)]),
+  imageUrl: z.union([z.literal(""), contentMediaUrl]),
   imageAlt: z.string().trim().max(120).default(""),
   gallery: z.array(galleryItem).max(30),
   blocks: contentBlocksSchema.default([]),
@@ -350,4 +351,16 @@ export async function publishedContent(
     console.error("[CMS] Published content request failed.", safeBackendDetails(error));
     publicReadError();
   }
+}
+
+export async function publishedContentUsesMedia(id: string) {
+  const url = contentMediaPublicUrl(id);
+  const collections = await Promise.all(contentKinds.map((kind) => publishedContent(kind)));
+  const records = collections.flat();
+  return records.some(
+    (record) =>
+      record.imageUrl === url ||
+      record.gallery.some((item) => item.url === url) ||
+      record.blocks.some((block) => block.type === "image" && block.url === url),
+  );
 }

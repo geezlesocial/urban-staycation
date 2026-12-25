@@ -7,6 +7,8 @@ import type { ContentRecord } from "@/lib/content.server";
 import { contentBlocksSchema, type ContentBlock, type Edit } from "@/lib/admin";
 import { card, Field, Form, type DeskData, type Save } from "./forms";
 import { text } from "./values";
+import { ContentImagePicker, ContentMediaProvider } from "./ContentMediaPicker";
+import { isContentMediaUrl } from "@/lib/content-media-policy";
 
 type ContentData = Extract<DeskData, { section: "content" }>;
 type Kind = "page" | "post" | "category";
@@ -31,14 +33,7 @@ function parseGallery(value: string) {
       .filter((item) => item.url || item.alt);
     if (
       items.length > 30 ||
-      items.some((item) => {
-        if (!item.url || !item.alt) return true;
-        try {
-          return new URL(item.url).protocol !== "https:";
-        } catch {
-          return true;
-        }
-      })
+      items.some((item) => !item.url || !item.alt || !isContentMediaUrl(item.url))
     )
       throw new Error();
     return items;
@@ -59,32 +54,20 @@ function GalleryEditor({ initial }: { initial: { url: string; alt: string }[] })
     <fieldset className="grid min-w-0 gap-3 rounded-xl border p-3 sm:col-span-2">
       <legend className="px-1 text-sm font-semibold">Gallery images</legend>
       <p className="text-xs text-muted-foreground">
-        Add HTTPS image links and descriptive alt text. Up to 30 images; private uploads are not
-        available until storage access is configured.
+        Upload from your device, select a private library image, or use an HTTPS image link. Up to
+        30 images.
       </p>
       {items.map((item, index) => (
         <div key={index} className="grid min-w-0 gap-2 rounded-lg bg-muted/40 p-3 sm:grid-cols-2">
-          <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
-            Image URL {index + 1}
-            <Input
-              aria-label={`Gallery image ${index + 1} URL`}
-              type="url"
-              inputMode="url"
-              placeholder="https://example.com/image.jpg"
+          <div className="sm:col-span-2">
+            <ContentImagePicker
+              label={`Gallery image ${index + 1}`}
               value={item.url}
-              onChange={(event) => updateItem(index, "url", event.target.value)}
+              alt={item.alt}
+              onChange={(value) => updateItem(index, "url", value)}
+              onAltChange={(value) => updateItem(index, "alt", value)}
             />
-          </label>
-          <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
-            Alt text {index + 1}
-            <Input
-              aria-label={`Gallery image ${index + 1} alt text`}
-              value={item.alt}
-              maxLength={120}
-              placeholder="Describe the image"
-              onChange={(event) => updateItem(index, "alt", event.target.value)}
-            />
-          </label>
+          </div>
           <div className="sm:col-span-2">
             <Button
               type="button"
@@ -153,25 +136,13 @@ function BlockEditor({ initial }: { initial: ContentBlock[] }) {
           </legend>
           {block.type === "image" ? (
             <>
-              <label className="grid gap-1 text-sm font-semibold">
-                Image URL
-                <Input
-                  type="url"
-                  inputMode="url"
-                  aria-label={`Block ${index + 1} image URL`}
-                  value={block.url}
-                  onChange={(event) => update(index, { ...block, url: event.target.value })}
-                />
-              </label>
-              <label className="grid gap-1 text-sm font-semibold">
-                Image alt text
-                <Input
-                  aria-label={`Block ${index + 1} image alt text`}
-                  value={block.alt}
-                  maxLength={120}
-                  onChange={(event) => update(index, { ...block, alt: event.target.value })}
-                />
-              </label>
+              <ContentImagePicker
+                label={`Block ${index + 1} image`}
+                value={block.url}
+                alt={block.alt}
+                onChange={(url) => update(index, { ...block, url })}
+                onAltChange={(alt) => update(index, { ...block, alt })}
+              />
               <label className="grid gap-1 text-sm font-semibold">
                 Image caption
                 <Input
@@ -289,6 +260,8 @@ function ContentForm({
   categories: ContentRecord[];
   save: Save;
 }) {
+  const [imageUrl, setImageUrl] = useState(record?.imageUrl ?? "");
+  const [imageAlt, setImageAlt] = useState(record?.imageAlt ?? "");
   const edit = (fields: FormData) => {
     const gallery = parseGallery(text(fields, "gallery"));
     if (!gallery) return;
@@ -347,19 +320,15 @@ function ContentForm({
             value={record?.excerpt}
             optional
           />
-          <Field
+          <ContentImagePicker
+            label="Featured image"
             name="imageUrl"
-            label="Featured image URL (HTTPS)"
-            type="url"
-            value={record?.imageUrl}
-            optional
+            value={imageUrl}
+            alt={imageAlt}
+            onChange={setImageUrl}
+            onAltChange={setImageAlt}
           />
-          <Field
-            name="imageAlt"
-            label="Featured image alt text"
-            value={record?.imageAlt}
-            optional
-          />
+          <input type="hidden" name="imageAlt" value={imageAlt} />
           <GalleryEditor initial={record?.gallery ?? []} />
           <BlockEditor initial={record?.blocks ?? []} />
         </>
@@ -374,19 +343,15 @@ function ContentForm({
             value={record?.body}
             optional
           />
-          <Field
+          <ContentImagePicker
+            label="Featured image"
             name="imageUrl"
-            label="Featured image URL (HTTPS)"
-            type="url"
-            value={record?.imageUrl}
-            optional
+            value={imageUrl}
+            alt={imageAlt}
+            onChange={setImageUrl}
+            onAltChange={setImageAlt}
           />
-          <Field
-            name="imageAlt"
-            label="Featured image alt text"
-            value={record?.imageAlt}
-            optional
-          />
+          <input type="hidden" name="imageAlt" value={imageAlt} />
           {kind === "post" && (
             <Field name="categorySlug" label="Blog category" value={record?.categorySlug} optional>
               <option value="">No category</option>
@@ -472,64 +437,68 @@ export function ContentManager({ data, save }: { data: ContentData; save: Save }
 
   const categories = data.rows.filter((row) => row.kind === "category");
   return (
-    <>
-      <p className="text-sm text-muted-foreground">
-        Pages and blog records save with version checks and keep the last 30 prior revisions.
-        Published content appears on the public Pages and Blog routes. Slugs are stable after
-        creation.
-      </p>
-      {(["page", "category", "post"] as const).map((kind) => (
-        <details key={kind} className={card}>
-          <summary className="cursor-pointer font-semibold capitalize">Create {kind}</summary>
-          <ContentForm kind={kind} categories={categories} save={save} />
-        </details>
-      ))}
-      {data.rows.map((record) => (
-        <article key={`${record.kind}:${record.slug}`} className={card}>
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-semibold">{record.title}</h2>
-              <p className="capitalize">
-                {record.kind} · {record.status} · /{record.kind === "post" ? "blog/" : "pages/"}
-                {record.slug}
-              </p>
-              <p className="text-muted-foreground">
-                Updated {new Date(record.updatedAt).toLocaleString()} · {record.history.length}{" "}
-                saved revisions
-              </p>
-            </div>
-            {record.status !== "archived" && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  if (
-                    window.confirm(`Archive “${record.title}”? It will no longer appear publicly.`)
-                  )
-                    save({
-                      kind: "content_archive",
-                      contentKind: record.kind,
-                      slug: record.slug,
-                      expectedVersion: record.updatedAt,
-                    });
-                }}
-              >
-                Archive
-              </Button>
-            )}
-          </div>
-          <details>
-            <summary className="cursor-pointer font-semibold">Edit</summary>
-            <ContentForm
-              key={record.updatedAt}
-              kind={record.kind}
-              record={record}
-              categories={categories}
-              save={save}
-            />
+    <ContentMediaProvider>
+      <>
+        <p className="text-sm text-muted-foreground">
+          Pages and blog records save with version checks and keep the last 30 prior revisions.
+          Published content appears on the public Pages and Blog routes. Slugs are stable after
+          creation.
+        </p>
+        {(["page", "category", "post"] as const).map((kind) => (
+          <details key={kind} className={card}>
+            <summary className="cursor-pointer font-semibold capitalize">Create {kind}</summary>
+            <ContentForm kind={kind} categories={categories} save={save} />
           </details>
-        </article>
-      ))}
-    </>
+        ))}
+        {data.rows.map((record) => (
+          <article key={`${record.kind}:${record.slug}`} className={card}>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-semibold">{record.title}</h2>
+                <p className="capitalize">
+                  {record.kind} · {record.status} · /{record.kind === "post" ? "blog/" : "pages/"}
+                  {record.slug}
+                </p>
+                <p className="text-muted-foreground">
+                  Updated {new Date(record.updatedAt).toLocaleString()} · {record.history.length}{" "}
+                  saved revisions
+                </p>
+              </div>
+              {record.status !== "archived" && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        `Archive “${record.title}”? It will no longer appear publicly.`,
+                      )
+                    )
+                      save({
+                        kind: "content_archive",
+                        contentKind: record.kind,
+                        slug: record.slug,
+                        expectedVersion: record.updatedAt,
+                      });
+                  }}
+                >
+                  Archive
+                </Button>
+              )}
+            </div>
+            <details>
+              <summary className="cursor-pointer font-semibold">Edit</summary>
+              <ContentForm
+                key={record.updatedAt}
+                kind={record.kind}
+                record={record}
+                categories={categories}
+                save={save}
+              />
+            </details>
+          </article>
+        ))}
+      </>
+    </ContentMediaProvider>
   );
 }

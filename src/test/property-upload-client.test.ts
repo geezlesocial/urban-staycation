@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { signedPhotoUploadUrl, uploadPhotoWithProgress } from "@/lib/property-upload-client";
+import {
+  signedContentMediaUploadUrl,
+  signedPhotoUploadUrl,
+  uploadPhotoWithProgress,
+} from "@/lib/property-upload-client";
 
 class FakeRequest extends EventTarget {
   static instances: FakeRequest[] = [];
@@ -92,6 +96,20 @@ describe("signed property photo uploads", () => {
     request.dispatchEvent(new Event("load"));
     await expect(pending).resolves.toBeUndefined();
     expect(progress).toEqual([50, 99, 100]);
+  });
+
+  it("builds a CMS signed URL only for an owner-scoped image object path", () => {
+    const path = "11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222.png";
+    const url = new URL(signedContentMediaUploadUrl("https://example.supabase.co", path, "token"));
+    expect(url.pathname).toBe("/storage/v1/object/upload/sign/cms-media/" + path);
+    expect(url.searchParams.get("token")).toBe("token");
+    expect(() =>
+      signedContentMediaUploadUrl(
+        "https://example.supabase.co",
+        "../property-images/22222222-2222-4222-8222-222222222222.png",
+        "token",
+      ),
+    ).toThrow(/authorization is invalid/i);
   });
 
   it("aborts an active transfer when the administrator cancels", async () => {
