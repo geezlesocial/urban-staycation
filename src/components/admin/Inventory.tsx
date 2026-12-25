@@ -2,7 +2,7 @@ import type { Tables } from "@/integrations/supabase/types";
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { addPhoto } from "@/lib/admin.functions";
+import { confirmPhoto, requestPhotoUpload } from "@/lib/admin.functions";
 import { Button } from "@/components/ui/button";
 import { formatMoney } from "@/lib/format";
 import { card, Field, Form, type DeskData, type Save } from "./forms";
@@ -15,6 +15,7 @@ import {
   PROPERTY_IMAGE_MAX_BATCH,
   propertyImageMetadataError,
 } from "@/lib/property-upload-policy";
+import { signedPhotoUploadUrl, uploadPhotoWithProgress } from "@/lib/property-upload-client";
 
 type Catalog = Extract<DeskData, { section: "properties" | "units" | "pricing" }>;
 type Property = Catalog["rows"][number];
@@ -273,11 +274,13 @@ function Gallery({
     file: File;
     alt: string;
     status: "ready" | "uploading" | "failed" | "saved";
+    progress: number | null;
     error?: string | undefined;
   };
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const activeUpload = useRef(false);
+  const activeController = useRef<AbortController | null>(null);
   const previewUrls = useRef(new Map<string, string>());
   useEffect(
     () => () => {
@@ -300,6 +303,7 @@ function Gallery({
           file,
           alt: "",
           status: "ready" as const,
+          progress: null,
           ...(propertyImageMetadataError(file) ? { error: propertyImageMetadataError(file)! } : {}),
         };
       });
@@ -324,27 +328,60 @@ function Gallery({
     setQueue((current) => current.filter((item) => item.id !== id));
   }
 
+  function cancelActiveUpload() {
+    activeController.current?.abort();
+  }
+
   async function uploadItem(item: QueueItem, position: number) {
     if (activeUpload.current) return false;
     activeUpload.current = true;
+    const controller = new AbortController();
+    activeController.current = controller;
     setActiveId(item.id);
-    updateItem(item.id, { status: "uploading", error: undefined });
-    const data = new FormData();
-    data.set("propertyId", property.id);
-    data.set("position", String(position));
-    data.set("alt", item.alt.trim());
-    data.set("photo", item.file);
+    updateItem(item.id, { status: "uploading", progress: null, error: undefined });
     try {
-      await addPhoto({ data });
-      updateItem(item.id, { status: "saved", error: undefined });
+      const target = await requestPhotoUpload({
+        data: {
+          propertyId: property.id,
+          name: item.file.name,
+          size: item.file.size,
+          type: item.file.type,
+        },
+      });
+      const url = signedPhotoUploadUrl(import.meta.env["VITE_SUPABASE_URL"], property.id, target);
+      await uploadPhotoWithProgress(
+        url,
+        import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"],
+        item.file,
+        (progress) => {
+          updateItem(item.id, { progress });
+        },
+        controller.signal,
+      );
+      await confirmPhoto({
+        data: {
+          propertyId: property.id,
+          name: target.name,
+          size: item.file.size,
+          type: item.file.type as "image/jpeg" | "image/png" | "image/webp",
+          alt: item.alt.trim(),
+          position,
+        },
+      });
+      updateItem(item.id, { status: "saved", progress: 100, error: undefined });
       return true;
-    } catch {
+    } catch (error) {
       updateItem(item.id, {
         status: "failed",
-        error: "Upload failed. Check storage availability and your access, then retry.",
+        progress: null,
+        error:
+          error instanceof Error
+            ? error.message
+            : "Upload failed. Check storage availability and your access, then retry.",
       });
       return false;
     } finally {
+      activeController.current = null;
       activeUpload.current = false;
       setActiveId(null);
     }
@@ -366,6 +403,19 @@ function Gallery({
       toast.success(`${saved} ${saved === 1 ? "image" : "images"} saved to the property gallery.`);
     }
   }
+  const totalBatchBytes = queue.reduce((total, item) => total + item.file.size, 0);
+  const transferredBatchBytes = queue.reduce(
+    (total, item) =>
+      total +
+      (item.status === "saved"
+        ? item.file.size
+        : item.status === "uploading" && item.progress !== null
+          ? (item.file.size * item.progress) / 100
+          : 0),
+    0,
+  );
+  const batchProgress =
+    totalBatchBytes > 0 ? Math.round((transferredBatchBytes / totalBatchBytes) * 100) : 0;
   return (
     <details>
       <summary className="cursor-pointer py-3 font-semibold">
@@ -475,11 +525,23 @@ function Gallery({
                       <p className="text-xs text-muted-foreground">
                         {(item.file.size / 1024 / 1024).toFixed(2)} MB ·{" "}
                         {item.status === "uploading"
-                          ? "Uploading and validating…"
+                          ? item.progress === 100
+                            ? "Verifying stored image…"
+                            : item.progress === null
+                              ? "Preparing secure upload…"
+                              : `Uploading… ${item.progress}%`
                           : item.status === "saved"
                             ? "Saved to property gallery"
                             : (item.error ?? "Ready to upload")}
                       </p>
+                      {item.status === "uploading" && item.progress !== null && (
+                        <progress
+                          aria-label={`Upload progress for ${item.file.name}`}
+                          max={100}
+                          value={item.progress}
+                          className="h-2 w-full"
+                        />
+                      )}
                       {item.status !== "saved" && (
                         <label className="grid gap-1 text-sm">
                           Image description
@@ -493,7 +555,15 @@ function Gallery({
                           />
                         </label>
                       )}
-                      {item.status === "failed" ? (
+                      {item.status === "uploading" && item.progress !== 100 ? (
+                        <Button type="button" variant="outline" onClick={cancelActiveUpload}>
+                          Cancel upload
+                        </Button>
+                      ) : item.status === "uploading" ? (
+                        <span className="text-sm text-muted-foreground">
+                          Finishing verification…
+                        </span>
+                      ) : item.status === "failed" ? (
                         <div className="flex flex-wrap gap-2">
                           <Button
                             type="button"
@@ -548,6 +618,17 @@ function Gallery({
               >
                 {activeId ? "Uploading…" : "Upload selected images"}
               </Button>
+              {activeId !== null && (
+                <div className="grid gap-1 text-sm" aria-live="polite">
+                  <span>Overall batch transfer: {batchProgress}%</span>
+                  <progress
+                    aria-label="Overall property image upload progress"
+                    max={100}
+                    value={batchProgress}
+                    className="h-2 w-full"
+                  />
+                </div>
+              )}
               <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
                 {activeId
                   ? "Uploading one image. Other selected files remain queued."

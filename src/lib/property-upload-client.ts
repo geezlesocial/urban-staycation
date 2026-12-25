@@ -1,0 +1,77 @@
+export type SignedPhotoUpload = { name: string; token: string };
+
+const propertyIdPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+const photoNamePattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.(jpg|png|webp)$/i;
+
+export function signedPhotoUploadUrl(
+  baseUrl: string,
+  propertyId: string,
+  target: SignedPhotoUpload,
+) {
+  if (!propertyIdPattern.test(propertyId) || !photoNamePattern.test(target.name) || !target.token)
+    throw new Error("The image upload authorization is invalid. Request a new upload.");
+  const url = new URL(
+    `/storage/v1/object/upload/sign/property-images/${propertyId}/${target.name}`,
+    baseUrl,
+  );
+  const localHttp =
+    url.protocol === "http:" &&
+    (url.hostname === "127.0.0.1" || url.hostname === "localhost" || url.hostname === "[::1]");
+  if (url.protocol !== "https:" && !localHttp)
+    throw new Error("Image storage must use a secure connection.");
+  url.searchParams.set("token", target.token);
+  return url.toString();
+}
+
+export function uploadPhotoWithProgress(
+  url: string,
+  publishableKey: string,
+  file: File,
+  onProgress: (percent: number) => void,
+  signal: AbortSignal,
+) {
+  return new Promise<void>((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    let complete = false;
+    const finish = (error?: Error) => {
+      if (complete) return;
+      complete = true;
+      signal.removeEventListener("abort", abort);
+      if (error) reject(error);
+      else resolve();
+    };
+    const abort = () => {
+      request.abort();
+      finish(new Error("Upload cancelled."));
+    };
+    if (signal.aborted) {
+      finish(new Error("Upload cancelled."));
+      return;
+    }
+    request.open("PUT", url);
+    request.timeout = 5 * 60 * 1000;
+    request.setRequestHeader("apikey", publishableKey);
+    request.setRequestHeader("content-type", file.type);
+    request.setRequestHeader("cache-control", "max-age=3600");
+    request.setRequestHeader("x-upsert", "false");
+    request.upload.addEventListener("progress", (event) => {
+      if (event.lengthComputable && event.total > 0)
+        onProgress(Math.min(99, Math.round((event.loaded / event.total) * 100)));
+    });
+    request.addEventListener("load", () => {
+      if (request.status >= 200 && request.status < 300) {
+        onProgress(100);
+        finish();
+      } else finish(new Error("Storage rejected the image upload."));
+    });
+    request.addEventListener("error", () =>
+      finish(new Error("Image upload failed. Check your connection.")),
+    );
+    request.addEventListener("timeout", () =>
+      finish(new Error("Image upload timed out. Retry when your connection is stable.")),
+    );
+    request.addEventListener("abort", () => finish(new Error("Upload cancelled.")));
+    signal.addEventListener("abort", abort, { once: true });
+    request.send(file);
+  });
+}

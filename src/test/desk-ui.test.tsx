@@ -21,7 +21,8 @@ const api = vi.hoisted(() => ({
 vi.mock("@/lib/admin.functions", () => ({
   getAdmin: api.load,
   changeAdmin: api.edit,
-  addPhoto: vi.fn(),
+  requestPhotoUpload: vi.fn(),
+  confirmPhoto: vi.fn(),
 }));
 vi.mock("@/lib/booking.functions", () => ({ decideBooking: api.decide }));
 vi.mock("@/lib/messages.functions", () => ({
@@ -41,7 +42,7 @@ vi.mock("@/lib/messages.functions", () => ({
   updateSupportEscalation: vi.fn(),
 }));
 vi.mock("@/integrations/supabase/client", () => ({
-  supabase: { channel: () => api, removeChannel: api.remove },
+  supabase: { channel: () => api, removeChannel: api.remove, supabaseKey: "sb_publishable_test" },
 }));
 
 const id = "22222222-3333-4444-8555-666666666666";

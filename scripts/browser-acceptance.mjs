@@ -920,9 +920,7 @@ try {
           .getByLabel("Image description for browser-disguised-executable.png")
           .fill("Must be rejected by binary signature validation");
         await gallery.getByRole("button", { name: "Upload selected images" }).click();
-        await gallery
-          .getByText(/Upload failed\. Check storage availability and your access, then retry\./)
-          .waitFor();
+        await gallery.getByText(/The uploaded file is not a supported image\./).waitFor();
         const rejectedImage = await database`
           select count(*)::int as count from public.property_images
           where property_id=${property}

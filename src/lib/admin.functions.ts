@@ -4,7 +4,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { staffAccessStatus, staffRole } from "./access.server";
 import { adminSearchTerm, deskFilter, editSchema, sections } from "./admin";
 import { loadAdmin, edit, compareSandbox, searchAdminRecords } from "./admin.server";
-import { uploadPhoto } from "./media.server";
+import { confirmPhotoUpload, createPhotoUpload } from "./media.server";
 import { reportFilter } from "./reports";
 import { report } from "./reports.server";
 
@@ -13,10 +13,34 @@ export const getReport = createServerFn({ method: "POST" })
   .validator(reportFilter)
   .handler(({ data, context }) => report(context, data));
 
-export const addPhoto = createServerFn({ method: "POST" })
+export const requestPhotoUpload = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((value: FormData) => z.instanceof(FormData).parse(value))
-  .handler(({ context, data }) => uploadPhoto(context, data));
+  .validator(
+    z.object({
+      propertyId: z.uuid(),
+      name: z.string().trim().min(1).max(255),
+      size: z.number().int().positive(),
+      type: z.string().trim().min(1).max(100),
+    }),
+  )
+  .handler(({ context, data }) => createPhotoUpload(context, data));
+export const confirmPhoto = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    z.object({
+      propertyId: z.uuid(),
+      name: z.string().min(1).max(255),
+      size: z
+        .number()
+        .int()
+        .positive()
+        .max(5 * 1024 * 1024),
+      type: z.enum(["image/jpeg", "image/png", "image/webp"]),
+      alt: z.string().trim().min(1).max(120),
+      position: z.number().int().min(0).max(9999),
+    }),
+  )
+  .handler(({ context, data }) => confirmPhotoUpload(context, data));
 
 export const getStaff = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
