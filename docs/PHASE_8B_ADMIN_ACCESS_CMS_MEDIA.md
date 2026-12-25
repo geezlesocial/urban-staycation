@@ -91,7 +91,7 @@ Automated regression coverage confirms that an unconfigured content store reject
 - `bun run test`: passed, 29 files and 183 tests.
 - `bun run build`: passed with payment processing explicitly disabled in the build process. The first invocation correctly failed closed on a rejected inherited Stripe setting; no credential value was printed or added to the repository.
 - `git diff --check`: passed.
-- Exact-head GitHub Actions for the Phase 8B.2 commit: pending until the changes are committed and pushed.
+- Exact-head GitHub Actions run [51789081598](https://github.com/geezlesocial/urban-staycation/actions/runs/51789081598) passed on `2dc70e51b64ab75359bc349f992380c6d4b1d79c`, including isolated browser acceptance, disposable PostgreSQL integration, unit/routing/authorization checks, lint, TypeScript, production build, secret scan, dependency audit and native checks.
 - Local smoke check: `/` returned HTTP 200 with the homepage marker. `/blog` and a page route returned HTTP 500 with the explicit CMS-unavailable error panel rendered. This confirms the failure is no longer presented as an empty CMS or a missing page; it also confirms the local public CMS read path is currently unavailable. The specific backend cause and live content reads still need authenticated staging verification.
 
 Property uploads remain gated on verified private storage configuration. Property captions, protected media library, image re-encoding/optimization, video processing and CMS device uploads remain incomplete. Marketplace onboarding, scoped ownership, commissions, payout accounting and affiliate settlement remain blocked on an accepted managed schema and authorization contract. Local owner acceptance is not hosted staging or production acceptance.
