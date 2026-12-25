@@ -312,6 +312,11 @@ function Gallery({
     setQueue((current) => current.map((item) => (item.id === id ? { ...item, ...update } : item)));
   }
 
+  async function refreshGallery() {
+    await cache.invalidateQueries({ queryKey: ["desk"] });
+    await cache.invalidateQueries({ queryKey: ["stay", property.slug] });
+  }
+
   function removeItem(id: string) {
     const url = previewUrls.current.get(id);
     if (url) URL.revokeObjectURL(url);
@@ -332,8 +337,6 @@ function Gallery({
     try {
       await addPhoto({ data });
       updateItem(item.id, { status: "saved", error: undefined });
-      await cache.invalidateQueries({ queryKey: ["desk"] });
-      await cache.invalidateQueries({ queryKey: ["stay", property.slug] });
       return true;
     } catch {
       updateItem(item.id, {
@@ -358,8 +361,10 @@ function Gallery({
       position += 1;
       saved += 1;
     }
-    if (saved)
+    if (saved) {
+      await refreshGallery();
       toast.success(`${saved} ${saved === 1 ? "image" : "images"} saved to the property gallery.`);
+    }
   }
   return (
     <details>
@@ -476,13 +481,14 @@ function Gallery({
                             type="button"
                             variant="outline"
                             disabled={activeId !== null || !item.alt.trim()}
-                            onClick={() =>
-                              void uploadItem(
+                            onClick={async () => {
+                              const uploaded = await uploadItem(
                                 item,
                                 property.property_images.length +
                                   queue.filter((queued) => queued.status === "saved").length,
-                              )
-                            }
+                              );
+                              if (uploaded) await refreshGallery();
+                            }}
                           >
                             Retry upload
                           </Button>

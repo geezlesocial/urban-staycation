@@ -828,7 +828,29 @@ try {
           .getByLabel("Image description for browser-property-room.png")
           .fill("Synthetic room gallery image");
         await gallery.getByRole("button", { name: "Upload selected images" }).click();
-        await gallery.getByText("Saved to property gallery", { exact: true }).nth(1).waitFor();
+        const uploadOutcome = await Promise.race([
+          gallery
+            .getByText("Saved to property gallery", { exact: true })
+            .nth(1)
+            .waitFor({ timeout: 45000 })
+            .then(() => "saved"),
+          gallery
+            .getByText(/Upload failed\. Check storage availability and your access, then retry\./)
+            .waitFor({ timeout: 45000 })
+            .then(() => "failed"),
+        ]);
+        if (uploadOutcome !== "saved") {
+          const queueStatus = await gallery.getByLabel("Selected image uploads").innerText();
+          const persisted = await database`
+            select alt from public.property_images
+            where property_id=${property}
+              and alt in ('Synthetic property cover','Synthetic room gallery image')
+            order by alt
+          `;
+          diagnostic =
+            "queue=" + JSON.stringify(queueStatus) + ", persisted=" + JSON.stringify(persisted);
+        }
+        assert.equal(uploadOutcome, "saved", "Both device-selected property images must upload.");
         const storedImages = await database`
           select url, alt from public.property_images
           where property_id=${property}
