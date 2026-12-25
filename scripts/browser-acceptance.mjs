@@ -1042,7 +1042,11 @@ try {
         select (value #>> '{}')::integer as minutes, updated_at::text as updated_at
         from public.site_settings where key='hold_minutes'
       `;
-      const staleVersion = originalSetting.updated_at;
+      const staleVersion = await staleSettingsForm
+        .locator('[name="expectedUpdatedAt"]')
+        .inputValue();
+      assert(Number.isFinite(Date.parse(staleVersion)));
+      assert.equal(Date.parse(staleVersion), Date.parse(originalSetting.updated_at));
       const changedMinutes = originalSetting.minutes === 60 ? 59 : originalSetting.minutes + 1;
       await settingsForm.locator('[name="minutes"]').fill(String(changedMinutes));
       await settingsForm.getByRole("button", { name: "Save", exact: true }).click();

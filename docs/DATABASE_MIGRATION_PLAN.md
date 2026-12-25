@@ -57,3 +57,29 @@ Do not roll back by dropping audit tables or deleting operational history after 
 The existing `scripts/hosted-schema-inventory.sql` records direct and effective table privileges (including `TRUNCATE` and `TRIGGER`) and default ACLs. `docs/PHASE_8A_5_7_CHECKPOINT.md` records that the hosted inventory was **NOT RUN** and explicitly says that the historical excessive-grant claim requires sanitized query output before any broad revoke. No object-owner, inherited-grant, `PUBLIC`-grant, default-ACL or usage-impact evidence is currently available.
 
 Accordingly, this phase did **not** create another SQL proposal and did not add an unverified managed schema fingerprint. The current checked-in proposals 001–003 and their recorded hashes remain unchanged. When authorized read-only inventory evidence arrives, a separate proposal may target only proven grants and creators; it must first be applied to a disposable PostgreSQL copy with application-role and service-role compatibility checks, effective-privilege assertions, and rollback verification. Managed database owner review and explicit exact-project approval remain required before hosted execution.
+
+## Phase 8A.10–8A.11 managed artifact inventory (2026-12-25)
+
+SHA-256 values below identify the exact repository bytes only. They do not establish that a file was reviewed, approved, or applied to Lovable or the Frankfurt project. No hosted SQL was executed for this inventory.
+
+| File | SHA-256 | Hosted status known from this workspace |
+| --- | --- | --- |
+| `001_access_contract.sql` | `b95392d42cb6a313685c8e0bc0644f70ba3df0663feafb3eeb8817af4b37f2b3` | Operator-reported apply; exact target and current definition unverified |
+| `002_owner_controls.sql` | `5420df1eb83fc7d3b17325f174c6798d5a7a93664ff955d809d7f5737d17b030` | Hosted state unverified |
+| `003_guest_arrival.sql` | `f906a63fc4bd09621e19901e7a01be0e7f2b56561101dca2b7a8395fa2a2e7bd` | No hosted application verified |
+| `003_support_routing.sql` | `34bf0eca054d4ae3536555baaa20ddcbb580520a38432ca4ec5d38d0911520d10` | Proposal only; no hosted application verified |
+| `004_atomic_payment_settlement.sql` | `39023be031ad1e1c6aaca13e21f8de68a91b0bf0a0b3c1bc8bf239962012fcce` | Disposable acceptance only; no hosted application verified |
+| `005_transactional_booking_amendments.sql` | `efb1af47a9a58dfecd08f6a2a8c683d5f1fffa05599ccafbf68f45cd63309396` | Disposable acceptance only; no hosted application verified |
+| `006_multi_gateway_payment_contract.md` | `6466512d0a1c818d7bd0a5de52126b37b0645e796f80e4533b001cf79fe3dd8a` | Design contract only |
+| `007_tax_financial_documents.md` | `55e6f3382392a247b1c3539a68bc894485f6068002085f0378c18181a77b8275` | Design contract only |
+| `008_rewards_referrals.md` | `7559673781f9fa1ce72041fe54cb5b12e7cf42440dd542cd59f866f6faa8c851` | Design contract only |
+| `009_gift_vouchers.md` | `38dda35a7fa0d9c408d347520906e6b003abd2761ec13abb59b5a5cf30177977` | Design contract only |
+| `010_vendor_marketplace_contract.md` | `e7f6bf885084146f8a4d986dc287a26340eec84dd464f0c872a37ba71a2b66a7` | Design contract only |
+
+Two distinct files use the `003_` prefix. Any operator handoff, inventory comparison, approval, or managed-editor review must identify the complete filename and SHA-256; “proposal 003” alone is ambiguous. Preserve both files and their contents until the managed owner resolves the installed schema and chooses an explicit naming/versioning convention. Do not replay a proposal based only on its checksum or CI fixture.
+
+### Backup capability boundary
+
+Supabase currently lists automatic database backups as unavailable on Free and recommends regular CLI `db dump` exports plus off-site custody. Its backup documentation says database backups do not include Storage object bytes. Supabase's beta **Restore to a new project** requires a paid source with physical backups enabled; it transfers database data and Auth records plus the encryption root key and selected database configuration, but Storage objects/settings, Auth settings/API keys, Realtime settings, and integrations still need separate configuration or transfer. Confirm current project plan and source eligibility in the dashboard before relying on any provider recovery feature. No Free-plan export, customer data export, paid infrastructure, or restore was performed here. See [Supabase pricing](https://supabase.com/pricing), [database backups](https://supabase.com/docs/guides/platform/backups), and [restore to a new project](https://supabase.com/docs/guides/platform/clone-project).
+
+The current operating choice remains: keep the Frankfurt project protected, keep Lovable connected, and use isolated synthetic CI for SQL/security regression. Before any business-data export, name custodians and an encrypted destination, get owner approval, confirm Auth and object recovery coverage, and pass an independent disposable restore rehearsal. The proposed RPO/RTO remain subject to business-owner approval; they are not measured guarantees.
