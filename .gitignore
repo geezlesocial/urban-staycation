@@ -13,6 +13,7 @@ dist-ssr
 .env
 .env.local
 .env.*.local
+.cms-service-key.dpapi
 .output
 .output-windows
 .staging-deploy

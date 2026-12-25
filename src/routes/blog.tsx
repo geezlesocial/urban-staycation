@@ -3,13 +3,16 @@ import { useMemo, useState } from "react";
 import { listPublishedContent } from "@/lib/content.functions";
 import { ContentLoadError } from "@/components/content/ContentLoadError";
 
+const emptyContentList: never[] = [];
+
 export const Route = createFileRoute("/blog")({
   loader: async () => {
     const [posts, categories] = await Promise.all([
       listPublishedContent({ data: { kind: "post" } }),
       listPublishedContent({ data: { kind: "category" } }),
     ]);
-    return { posts, categories };
+    if (!posts.available || !categories.available) return { available: false as const };
+    return { available: true as const, posts: posts.content, categories: categories.content };
   },
   head: () => ({
     meta: [
@@ -30,7 +33,9 @@ function BlogIndex() {
 }
 
 function BlogLanding() {
-  const { posts, categories } = Route.useLoaderData();
+  const data = Route.useLoaderData();
+  const posts = data.available ? data.posts : emptyContentList;
+  const categories = data.available ? data.categories : emptyContentList;
   const [term, setTerm] = useState("");
   const [category, setCategory] = useState("");
   const visiblePosts = useMemo(
@@ -43,6 +48,7 @@ function BlogLanding() {
       }),
     [posts, term, category],
   );
+  if (!data.available) return <ContentLoadError unavailable />;
   return (
     <main className="container-page py-14">
       <p className="eyebrow">Stories and guides</p>

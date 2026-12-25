@@ -77,6 +77,26 @@ const keyFor = (kind: ContentKind, slug: string) => `cms:v1:${kind}:${slug}`;
 const storageAvailable = () =>
   Boolean(process.env["SUPABASE_URL"] && process.env["SUPABASE_SERVICE_ROLE_KEY"]);
 
+export class PublishedContentUnavailableError extends Error {
+  readonly statusCode = 503;
+
+  constructor() {
+    super("Published content is temporarily unavailable. Please try again shortly.");
+    this.name = "PublishedContentUnavailableError";
+  }
+}
+
+function safeBackendDetails(error: unknown) {
+  if (typeof error !== "object" || error === null) return {};
+  const record = error as { code?: unknown; status?: unknown; statusCode?: unknown };
+  const details: { code?: string; status?: number } = {};
+  if (typeof record.code === "string" && /^[A-Z0-9]+$/.test(record.code))
+    details.code = record.code;
+  const status = record.status ?? record.statusCode;
+  if (typeof status === "number" && Number.isInteger(status)) details.status = status;
+  return details;
+}
+
 function parseRecord(value: Json): ContentRecord | null {
   const parsed = recordSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
@@ -100,7 +120,7 @@ function readableError() {
 }
 
 function publicReadError(): never {
-  throw new Error("Published content is temporarily unavailable. Please try again shortly.");
+  throw new PublishedContentUnavailableError();
 }
 
 export async function loadContentAdmin(caller: Caller, offset: number, filter?: DeskFilter) {
@@ -137,7 +157,8 @@ export async function loadContentAdmin(caller: Caller, offset: number, filter?: 
       rows,
       total: result.count ?? rows.length,
     };
-  } catch {
+  } catch (error) {
+    console.error("[CMS] Admin content read failed.", safeBackendDetails(error));
     return {
       section: "content" as const,
       available: false,
@@ -300,7 +321,12 @@ export async function publishedContent(
   kind: ContentKind,
   slug?: string,
 ): Promise<ContentRecord[] | ContentRecord | null> {
-  if (!storageAvailable()) publicReadError();
+  if (!storageAvailable()) {
+    console.error(
+      "[CMS] Published content is unavailable: server-only credential is not configured.",
+    );
+    publicReadError();
+  }
   try {
     let query = supabaseAdmin
       .from("site_settings")
@@ -309,14 +335,19 @@ export async function publishedContent(
       .order("updated_at", { ascending: false });
     if (slug) query = query.eq("key", keyFor(kind, slug));
     const result = await query;
-    if (result.error) publicReadError();
+    if (result.error) {
+      console.error("[CMS] Published content query failed.", safeBackendDetails(result.error));
+      publicReadError();
+    }
     const records = (result.data ?? []).flatMap((row) => {
       const record = parseRecord(row.value);
       const visible = record ? isPublicContent(record.status, record.scheduledAt) : false;
       return record?.kind === kind && visible ? [record] : [];
     });
     return slug ? (records.find((record) => record.slug === slug) ?? null) : records;
-  } catch {
+  } catch (error) {
+    if (error instanceof PublishedContentUnavailableError) throw error;
+    console.error("[CMS] Published content request failed.", safeBackendDetails(error));
     publicReadError();
   }
 }

@@ -92,6 +92,32 @@ Automated regression coverage confirms that an unconfigured content store reject
 - `bun run build`: passed with payment processing explicitly disabled in the build process. The first invocation correctly failed closed on a rejected inherited Stripe setting; no credential value was printed or added to the repository.
 - `git diff --check`: passed.
 - Exact-head GitHub Actions run [51789081598](https://github.com/geezlesocial/urban-staycation/actions/runs/51789081598) passed on `2dc70e51b64ab75359bc349f992380c6d4b1d79c`, including isolated browser acceptance, disposable PostgreSQL integration, unit/routing/authorization checks, lint, TypeScript, production build, secret scan, dependency audit and native checks.
-- Local smoke check: `/` returned HTTP 200 with the homepage marker. `/blog` and a page route returned HTTP 500 with the explicit CMS-unavailable error panel rendered. This confirms the failure is no longer presented as an empty CMS or a missing page; it also confirms the local public CMS read path is currently unavailable. The specific backend cause and live content reads still need authenticated staging verification.
+- Phase 8B.2 local smoke check: `/` returned HTTP 200 with the homepage marker. `/blog` and a page route returned HTTP 500 with the explicit CMS-unavailable error panel rendered. Phase 8B.3 below records the confirmed local credential/RLS cause and corrects these public error responses to HTTP 503. Authenticated hosted reads remain unverified.
+
+## Phase 8B.3 checkpoint — CMS backend diagnosis and truthful HTTP status
+
+### Root cause and safe boundary
+
+- The local trusted server environment has no `SUPABASE_SERVICE_ROLE_KEY` (or Supabase server secret equivalent). `.env.local` has the public project binding and publishable key only. The client key must not read private `site_settings` CMS records.
+- A read-only request to the approved project’s `site_settings` endpoint using the publishable key returned HTTP 401 / `42501 permission denied for table site_settings`. No row contents were requested. This confirms the existing RLS/grant boundary is doing its job. No anonymous policy or grant was changed.
+- The Supabase dashboard displayed the project’s `main` branch with a production badge. Until the operator confirms the project classification, a server-only credential must not be configured locally. The public CMS is therefore genuinely unavailable in this workspace; a successful empty blog or missing-page response cannot be claimed.
+- `Start-Dev.ps1 -ConfigureCmsCredential` now stores a server-only key as a Windows user DPAPI-protected envelope bound to the expected project ID and host. This is an optional local setup path, not a credential provisioned or exercised in this checkpoint. Never paste a key into chat or put it in `.env.local`/`VITE_*`.
+
+### Corrected public error behavior
+
+The server function returns a typed unavailable result, and the route renders the accessible retry panel. The SSR response wrapper upgrades only marked unavailable `/blog`, `/blog/*`, and `/pages/*` HTML to HTTP 503 with `Cache-Control: no-store`. It leaves successful empty content, unrelated routes and not-found behavior alone. This prevents an unavailable backend from being reported as HTTP 200 or a false empty state.
+
+### Local runtime evidence (port 8083, isolated from the operator session)
+
+- `/`: HTTP 200.
+- `/blog`: HTTP 503; HTML includes the temporary-unavailability message and retry control; `Cache-Control: no-store`.
+- `/pages/phase-8b-probe`: HTTP 503 for the same unavailable backend; this is not a not-found result because the CMS cannot establish whether that page exists.
+- `Start-Dev.ps1 -EnvironmentOnly`: passed project binding validation for the configured Frankfurt project; it explicitly reported the CMS server credential is not configured. Port 8081 was left untouched.
+- Hosted published-content reads, actual empty-state behavior, article/page persistence, and authenticated admin content writes remain blocked pending a classified non-production target and approved server-only credential. No hosted schema, role, storage, payment, or production setting changed.
+- Final local verification: `bun run lint` passed with zero warnings/errors; `bunx tsc --noEmit` passed; `bun run test` passed with 29 files and 185 tests; `bun run build` passed with Stripe values blanked and live processing disabled in that build process; `git diff --check` passed. GitHub exact-head CI is pending publication of this checkpoint.
+
+### Scope still incomplete
+
+This checkpoint does not implement a media library, direct CMS upload, an asynchronous video processor, permanent watermarking, an appearance editor, reusable page templates, or complete property/unit galleries. Those need accepted private-storage policies and processing infrastructure. Existing URL-based CMS galleries and property media paths remain as previously documented; they are not equivalent to the full Phase 8B.2–8B.6 specification.
 
 Property uploads remain gated on verified private storage configuration. Property captions, protected media library, image re-encoding/optimization, video processing and CMS device uploads remain incomplete. Marketplace onboarding, scoped ownership, commissions, payout accounting and affiliate settlement remain blocked on an accepted managed schema and authorization contract. Local owner acceptance is not hosted staging or production acceptance.

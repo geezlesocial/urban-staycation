@@ -6,16 +6,22 @@ import { ContentLoadError } from "@/components/content/ContentLoadError";
 
 export const Route = createFileRoute("/pages/$slug")({
   loader: async ({ params }) => {
-    const page = await getPublishedContent({ data: { kind: "page", slug: params.slug } });
+    const result = await getPublishedContent({ data: { kind: "page", slug: params.slug } });
+    if (!result.available) return { available: false as const };
+    const page = result.content;
     if (!page) throw notFound();
-    return page;
+    return { available: true as const, page };
   },
   head: ({ loaderData }) => ({
     meta: [
-      { title: `${loaderData?.seoTitle || loaderData?.title || "Page"} · My Urban Staycation` },
+      {
+        title: `${loaderData?.available ? loaderData.page.seoTitle || loaderData.page.title : "Page"} · My Urban Staycation`,
+      },
       {
         name: "description",
-        content: loaderData?.seoDescription || loaderData?.excerpt || "My Urban Staycation.",
+        content: loaderData?.available
+          ? loaderData.page.seoDescription || loaderData.page.excerpt || "My Urban Staycation."
+          : "My Urban Staycation.",
       },
     ],
   }),
@@ -25,7 +31,9 @@ export const Route = createFileRoute("/pages/$slug")({
 });
 
 function ContentPage() {
-  const page = Route.useLoaderData();
+  const data = Route.useLoaderData();
+  if (!data.available) return <ContentLoadError unavailable />;
+  const page = data.page;
   return (
     <main className="container-page max-w-4xl py-14">
       <h1 className="font-display text-4xl font-semibold md:text-6xl">{page.title}</h1>

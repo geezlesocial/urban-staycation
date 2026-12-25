@@ -6,19 +6,28 @@ import { ContentLoadError } from "@/components/content/ContentLoadError";
 
 export const Route = createFileRoute("/blog/$slug")({
   loader: async ({ params }) => {
-    const post = await getPublishedContent({ data: { kind: "post", slug: params.slug } });
+    const result = await getPublishedContent({ data: { kind: "post", slug: params.slug } });
+    if (!result.available) return { available: false as const };
+    const post = result.content;
     if (!post) throw notFound();
-    return post;
+    return { available: true as const, post };
   },
   head: ({ loaderData }) => ({
     meta: [
-      { title: `${loaderData?.seoTitle || loaderData?.title || "Story"} · My Urban Staycation` },
+      {
+        title: `${loaderData?.available ? loaderData.post.seoTitle || loaderData.post.title : "Story"} · My Urban Staycation`,
+      },
       {
         name: "description",
-        content:
-          loaderData?.seoDescription || loaderData?.excerpt || "City stories and stay guides.",
+        content: loaderData?.available
+          ? loaderData.post.seoDescription ||
+            loaderData.post.excerpt ||
+            "City stories and stay guides."
+          : "City stories and stay guides.",
       },
-      ...(loaderData?.imageUrl ? [{ property: "og:image", content: loaderData.imageUrl }] : []),
+      ...(loaderData?.available && loaderData.post.imageUrl
+        ? [{ property: "og:image", content: loaderData.post.imageUrl }]
+        : []),
     ],
   }),
   component: BlogPost,
@@ -27,7 +36,9 @@ export const Route = createFileRoute("/blog/$slug")({
 });
 
 function BlogPost() {
-  const post = Route.useLoaderData();
+  const data = Route.useLoaderData();
+  if (!data.available) return <ContentLoadError unavailable />;
+  const post = data.post;
   return (
     <main className="container-page max-w-4xl py-14">
       <p className="eyebrow">{post.categorySlug || "City journal"}</p>
