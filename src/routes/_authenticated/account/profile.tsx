@@ -91,7 +91,7 @@ function Profile() {
                 : adminAccess.data === "email_confirmation_required"
                   ? "Confirm this account’s email address, then sign in again before administrator access can be checked."
                   : adminAccess.data === "authenticator_required"
-                    ? "Administrator access requires a verified authenticator. Set up TOTP in Sign-in security, then sign in again."
+                    ? "A verified authenticator is required before the staff role can be checked. If you expect administrator access, contact the verified platform owner."
                     : adminAccess.data === "mfa_step_up_required"
                       ? "Your current session has not completed the required MFA step-up. Sign out and sign in again, then complete the authenticator prompt."
                       : adminAccess.data === "environment_not_ready"

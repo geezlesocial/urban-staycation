@@ -675,7 +675,9 @@ try {
     await other.page.getByRole("heading", { name: "Administrator access", exact: true }).waitFor();
     await other.page
       .getByRole("status")
-      .filter({ hasText: "Standard customer registration does not grant admin access" })
+      .filter({
+        hasText: "A verified authenticator is required before the staff role can be checked",
+      })
       .waitFor();
     await manager.page.goto("/admin/dashboard");
     await manager.page
