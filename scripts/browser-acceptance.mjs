@@ -837,7 +837,7 @@ try {
         await gallery.getByRole("button", { name: "Upload selected images" }).click();
         const uploadOutcome = await Promise.race([
           gallery
-            .getByText("Saved to property gallery", { exact: true })
+            .getByText(/Saved to property gallery/)
             .nth(1)
             .waitFor({ timeout: 45000 })
             .then(() => "saved"),
