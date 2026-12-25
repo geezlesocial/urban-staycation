@@ -119,6 +119,110 @@ function Get-BunExecutable {
     throw "Portable Bun was not found under $bunRoot, and bun.exe is not on PATH."
 }
 
+function Get-SupabaseCredentialRole {
+    param([string]$Credential)
+
+    if ([string]::IsNullOrWhiteSpace($Credential)) {
+        return $null
+    }
+
+    if ($Credential.StartsWith('sb_secret_', [System.StringComparison]::Ordinal)) {
+        return 'service_role'
+    }
+
+    if ($Credential.StartsWith('sb_publishable_', [System.StringComparison]::Ordinal)) {
+        return 'anon'
+    }
+
+    $segments = $Credential.Split('.')
+    if ($segments.Count -ne 3) {
+        return $null
+    }
+
+    try {
+        $payload = $segments[1].Replace('-', '+').Replace('_', '/')
+        switch ($payload.Length % 4) {
+            2 { $payload += '==' }
+            3 { $payload += '=' }
+        }
+        $claims = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($payload)) |
+            ConvertFrom-Json -ErrorAction Stop
+        return [string]$claims.role
+    } catch {
+        return $null
+    }
+}
+
+function Assert-SupabaseEnvironment {
+    $required = @(
+        'SUPABASE_URL',
+        'VITE_SUPABASE_URL',
+        'SUPABASE_PUBLISHABLE_KEY',
+        'VITE_SUPABASE_PUBLISHABLE_KEY',
+        'SUPABASE_PROJECT_ID',
+        'URBAN_EXPECTED_DATABASE_PROJECT_ID'
+    )
+    $missing = @($required | Where-Object {
+        [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($_))
+    })
+    if ($missing.Count -gt 0) {
+        throw ('Supabase environment is incomplete. Set these variables in this PowerShell window: ' +
+            ($missing -join ', ') + '. Values are not printed.')
+    }
+
+    $serverUrl = $env:SUPABASE_URL.Trim().TrimEnd('/')
+    $browserUrl = $env:VITE_SUPABASE_URL.Trim().TrimEnd('/')
+    $configuredRef = $env:SUPABASE_PROJECT_ID.Trim().ToLowerInvariant()
+    $expectedRef = $env:URBAN_EXPECTED_DATABASE_PROJECT_ID.Trim().ToLowerInvariant()
+    if ($configuredRef -ne $expectedRef) {
+        throw 'SUPABASE_PROJECT_ID does not match URBAN_EXPECTED_DATABASE_PROJECT_ID. No connection was attempted.'
+    }
+
+    $serverUri = $null
+    $browserUri = $null
+    if (![Uri]::TryCreate($serverUrl, [UriKind]::Absolute, [ref]$serverUri) -or
+        ![Uri]::TryCreate($browserUrl, [UriKind]::Absolute, [ref]$browserUri) -or
+        $serverUri.Scheme -ne 'https' -or $browserUri.Scheme -ne 'https') {
+        throw 'SUPABASE_URL and VITE_SUPABASE_URL must be valid HTTPS Supabase project URLs. No connection was attempted.'
+    }
+
+    if ($serverUrl -ne $browserUrl) {
+        throw 'SUPABASE_URL and VITE_SUPABASE_URL do not match. No connection was attempted.'
+    }
+    if ($serverUri.AbsolutePath -ne '/' -or $browserUri.AbsolutePath -ne '/' -or
+        ![string]::IsNullOrEmpty($serverUri.Query) -or ![string]::IsNullOrEmpty($browserUri.Query) -or
+        ![string]::IsNullOrEmpty($serverUri.UserInfo) -or ![string]::IsNullOrEmpty($browserUri.UserInfo)) {
+        throw 'Supabase project URLs must not contain credentials, a path, or query values. No connection was attempted.'
+    }
+
+    $hostPattern = '^(?<project>[a-z0-9]+)\.supabase\.co$'
+    if ($serverUri.Host -notmatch $hostPattern -or $browserUri.Host -notmatch $hostPattern -or
+        $Matches.project -ne $expectedRef) {
+        throw 'The Supabase URL host does not match URBAN_EXPECTED_DATABASE_PROJECT_ID. No connection was attempted.'
+    }
+
+    $serverKey = $env:SUPABASE_PUBLISHABLE_KEY
+    $browserKey = $env:VITE_SUPABASE_PUBLISHABLE_KEY
+    if ($serverKey -cne $browserKey) {
+        throw 'SUPABASE_PUBLISHABLE_KEY and VITE_SUPABASE_PUBLISHABLE_KEY must match. Key values are not printed.'
+    }
+
+    $browserRole = Get-SupabaseCredentialRole -Credential $browserKey
+    if ($browserRole -ne 'anon') {
+        throw 'The browser key must be a Supabase publishable key or legacy anon key; service-role/secret keys are forbidden. Key values are not printed.'
+    }
+
+    $privilegedBrowserVariables = @(Get-ChildItem Env: | Where-Object {
+        $_.Name -match '^VITE_.*(SERVICE_ROLE|SECRET_KEY)'
+    } | ForEach-Object { $_.Name })
+    if ($privilegedBrowserVariables.Count -gt 0) {
+        throw ('Remove privileged browser environment variable(s): ' +
+            ($privilegedBrowserVariables -join ', ') + '. Values are not printed.')
+    }
+
+    Write-Host "Supabase environment: verified project binding $expectedRef; browser/server publishable keys match (values hidden)."
+}
+
 $resolvedBindAddress = $null
 $url = $null
 
@@ -161,6 +265,8 @@ try {
     Write-Host "Bun $(& $bun --version) at $bun; Node $(& $node --version) at $node"
     Write-Host "Project: $PSScriptRoot"
     Write-Host "External drive free: $([math]::Round($drive.AvailableFreeSpace / 1GB, 2)) GB"
+
+    Assert-SupabaseEnvironment
 
     if ($EnvironmentOnly) {
         Write-Host 'Development environment configured. The existing server was not started or stopped.'

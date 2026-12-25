@@ -6,9 +6,9 @@ On 2026-12-25, the local development app returned the TanStack Start error page 
 
 The workspace dependency tree was incomplete. The lockfile pins Vite 8.1.7 and TanStack React Start 1.168.61, but the local install was missing packages required by Tailwind and TanStack Start, including `@tanstack/start-client-core` and `@tanstack/start-server-core`. The installed package state, rather than a source-level RPC import, caused Vite's SSR transform to fail. The committed package manifests and `bun.lock` are the version baseline.
 
-The same console capture also contains `TypeError: Cannot read properties of undefined (reading 'method')` in TanStack's `handleServerAction`, immediately after an SSR program reload and HMR updates to admin server-function modules. That is a separate symptom. It cannot yet be attributed to application code or a stale HMR request; a clean restart and route/server-function smoke test after dependency restoration are required before changing any server-function code.
+The same console capture also contains `TypeError: Cannot read properties of undefined (reading 'method')` in TanStack's `handleServerAction`, immediately after an SSR program reload and HMR updates to admin server-function modules. That is a separate symptom. It did not recur during a fresh local server startup, local route request, production build, or the exact-head isolated browser/server-function CI acceptance. Its origin in the earlier HMR session was not reproduced; no server-function or authorization code was changed.
 
-The project is on drive E:, which is FAT32. Bun's default isolated linker attempted to create directory symlinks and returned `EISDIR`. `--backend=copyfile` alone did not change the isolated linker, so it did not resolve that filesystem limitation. A root-only hoisted install with the copyfile backend is being used for the web workspace; the Expo workspace remains covered by NTFS/CI installation and export checks.
+The project is on drive E:, which is FAT32. Bun's default isolated linker attempted to create directory symlinks and returned `EISDIR`. `--backend=copyfile` alone did not change the isolated linker, so it did not resolve that filesystem limitation. A root-only hoisted install with the copyfile backend is used for the web workspace; the Expo workspace remains covered by NTFS/CI installation and export checks.
 
 Port 8080 was already occupied in the supplied log. The launcher leaves the process using that port alone; use 8081 explicitly.
 
@@ -22,6 +22,8 @@ Set-Location "E:\Development\urban-staycation"
 ```
 
 On FAT32, the launcher performs a frozen-lockfile, root-filtered, hoisted copyfile install with its Bun cache and temporary files on E:. It checks the web dependencies after installation. Do not remove `bun.lock`, switch package managers, or manually edit generated RPC imports to address this incident.
+
+Before install or startup, the launcher verifies that `SUPABASE_URL` and `VITE_SUPABASE_URL` match, both project-reference variables match the HTTPS `*.supabase.co` host, and server/browser publishable keys match. It rejects service-role/secret credentials in browser settings without displaying key contents. This is a local environment check; it does not contact Supabase. Missing configuration stops startup with the variable names that need to be set.
 
 If the install completes, start the app on the free loopback port:
 
@@ -72,9 +74,11 @@ No `.env` file, Supabase credential, hosted database setting, schema, role, or r
 
 ## Verification status
 
-The initial console evidence identifies the missing dependency tree as the cause of the SSR/RPC failure. The FAT32-compatible frozen install and updated launcher preflight are in progress. Local lint, TypeScript, unit, build, browser, startup/shutdown, and hot-reload checks must be recorded after that install finishes. CI evidence from the prior baseline commit does not validate this remediation commit.
+The initial console evidence identifies the missing dependency tree as the cause of the SSR/RPC failure. The FAT32-compatible frozen root install completed successfully (457 packages); no package manifest or lockfile was changed. Module resolution checks pass for TanStack client/server/SSR RPC exports, the Start core packages, Vite, and Tailwind. Local ESLint, TypeScript, and all 177 unit tests pass. A fresh local production build completed through client, SSR, and Nitro output. The local Vite server reached readiness on port 8081 with loopback-only placeholder Supabase settings; `/admin/settings` returned the application shell with HTTP 200 and no missing-RPC error. An unauthenticated admin session was not fabricated. The first homepage probe overlapped cold startup and timed out; a later placeholder-backed homepage request returned HTTP 500 while the admin route returned 200, so local homepage SSR with intentionally unusable Supabase settings is not a valid hosted integration result and remains unverified here.
 
-No authenticated admin session or independent hosted staging session was available to this process. Admin permissions, MFA, live database access, real-time messaging, and hosted settings behavior are therefore not verified by this local incident report. No production or hosted data was changed.
+The launcher passes Windows PowerShell 5.1 parsing. Its environment-only preflight accepts a matching project reference and matching publishable-key variables, and rejects both a project-reference mismatch and a browser service-role/secret key without printing credential values or contacting a backend. The exact-head GitHub Actions rerun for commit `8a55b75b3dadd58f2b1e99a6ce3f83f7d945d662` passed, including isolated browser acceptance, disposable PostgreSQL integration, production build, mobile exports, TypeScript, lint, unit/routing/authorization tests, dependency audit, and secret scan. The previous browser acceptance attempt failed the messaging reply rendering assertion; its exact-head retry passed without a source change, so record the first result as non-reproduced/flaky rather than as a fixed messaging defect.
+
+No authenticated admin session or independent hosted staging session was available to this process. Admin permissions, MFA, live database access, real-time messaging against the operator's hosted project, and hosted settings behavior are therefore not verified by this local incident report. CI messaging acceptance used independent synthetic identities and an isolated local Supabase stack; it is not hosted staging acceptance. No production or hosted data was changed.
 
 ## Rollback
 
