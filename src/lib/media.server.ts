@@ -4,14 +4,16 @@ import { checked, requireStaff, type Caller } from "./access.server";
 import { includeDemoData } from "./env.server";
 import { publicClient } from "./supabase-public.server";
 import { imageType } from "./messages";
+import { propertyImageMetadataError } from "./property-upload-policy";
 
 export async function storeImage(
   bucket: "chat-attachments" | "property-images",
   prefix: string,
   file: File,
 ) {
-  if (!(file instanceof File) || !file.size || file.size > 5 * 1024 * 1024)
-    throw new Error("Choose an image up to 5 MB.");
+  if (!(file instanceof File)) throw new Error("Choose an image file.");
+  const metadataError = propertyImageMetadataError(file);
+  if (metadataError) throw new Error(metadataError);
   const ext = imageType(new Uint8Array(await file.slice(0, 12).arrayBuffer()));
   const mime = `image/${ext === "jpg" ? "jpeg" : ext}`;
   if (file.type.toLowerCase() !== mime) throw new Error("The file type does not match the image.");
@@ -44,6 +46,8 @@ export async function uploadPhoto(caller: Caller, data: FormData) {
   const alt = z.string().trim().min(1).max(120).parse(data.get("alt"));
   const sort = z.coerce.number().int().min(0).max(9999).parse(data.get("position"));
   const file = z.instanceof(File).parse(data.get("photo"));
+  const metadataError = propertyImageMetadataError(file);
+  if (metadataError) throw new Error(metadataError);
   const db = caller.supabase;
   checked(await db.from("properties").select("id").eq("id", propertyId).single());
   const name = await storeImage("property-images", propertyId, file);

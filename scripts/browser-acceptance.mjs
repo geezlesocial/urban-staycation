@@ -4,6 +4,7 @@ import { randomUUID, createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createServer } from "node:http";
+import { deflateSync } from "node:zlib";
 import { setTimeout as wait } from "node:timers/promises";
 import postgres from "postgres";
 import { createClient } from "@supabase/supabase-js";
@@ -29,6 +30,34 @@ function testTotp(secret) {
     6,
     "0",
   );
+}
+function pngChunk(type, payload) {
+  const name = Buffer.from(type);
+  const body = Buffer.concat([name, payload]);
+  let crc = 0xffffffff;
+  for (const byte of body) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+  }
+  const checksum = Buffer.alloc(4);
+  checksum.writeUInt32BE((crc ^ 0xffffffff) >>> 0);
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(payload.length);
+  return Buffer.concat([length, body, checksum]);
+}
+function onePixelPng(red, green, blue) {
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(1, 0);
+  header.writeUInt32BE(1, 4);
+  header[8] = 8;
+  header[9] = 6;
+  const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  return Buffer.concat([
+    signature,
+    pngChunk("IHDR", header),
+    pngChunk("IDAT", deflateSync(Buffer.from([0, red, green, blue, 255]))),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ]);
 }
 const ready = "button[aria-label^='Open chat']:enabled";
 const authClientReady = '[data-auth-client-ready="true"]';
@@ -151,6 +180,16 @@ try {
   const auth = createClient(API_URL, SERVICE_ROLE_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+  const propertyBucket = await auth.storage.createBucket("property-images", {
+    public: false,
+    fileSizeLimit: "5MB",
+    allowedMimeTypes: ["image/jpeg", "image/png", "image/webp"],
+  });
+  assert.equal(
+    propertyBucket.error,
+    null,
+    "Could not create private disposable property image bucket.",
+  );
   server = spawn(
     process.execPath,
     [
@@ -171,6 +210,7 @@ try {
         SUPABASE_URL: API_URL,
         VITE_SUPABASE_URL: API_URL,
         SUPABASE_SERVICE_ROLE_KEY: SERVICE_ROLE_KEY,
+        PROPERTY_UPLOADS_ENABLED: "true",
         SUPABASE_PUBLISHABLE_KEY: ANON_KEY,
         VITE_SUPABASE_PUBLISHABLE_KEY: ANON_KEY,
         SUPABASE_PROJECT_ID: "local",
@@ -768,6 +808,85 @@ try {
         await panel.getByRole("heading", { name: "International display currency" }).waitFor();
         await panel.getByRole("button", { name: "Refresh reference rates" }).click();
         await panel.getByText("Reference rates refreshed", { exact: true }).waitFor();
+      }
+      if (path === "/admin/properties" && width === 390) {
+        step = "direct device property gallery upload and private object persistence";
+        const qaProperty = panel.locator("details").filter({ hasText: "QA stay" }).first();
+        await qaProperty.locator("summary").click();
+        const gallery = qaProperty.locator("details").filter({ hasText: "Gallery" }).first();
+        await gallery.locator("summary").click();
+        const firstImage = onePixelPng(24, 127, 120);
+        const secondImage = onePixelPng(200, 166, 106);
+        await gallery.getByLabel("Choose property images from device").setInputFiles([
+          { name: "browser-property-cover.png", mimeType: "image/png", buffer: firstImage },
+          { name: "browser-property-room.png", mimeType: "image/png", buffer: secondImage },
+        ]);
+        await gallery
+          .getByLabel("Image description for browser-property-cover.png")
+          .fill("Synthetic property cover");
+        await gallery
+          .getByLabel("Image description for browser-property-room.png")
+          .fill("Synthetic room gallery image");
+        await gallery.getByRole("button", { name: "Upload selected images" }).click();
+        await gallery.getByText("Saved to property gallery", { exact: true }).nth(1).waitFor();
+        const storedImages = await database`
+          select url, alt from public.property_images
+          where property_id=${property}
+            and alt in ('Synthetic property cover','Synthetic room gallery image')
+          order by alt
+        `;
+        assert.equal(storedImages.length, 2, "Property image metadata did not persist.");
+        for (const savedImage of storedImages) {
+          const objectName = savedImage.url.split("/").pop();
+          assert(objectName && /^[a-f0-9-]{36}\.png$/.test(objectName));
+          const storedObject = await auth.storage
+            .from("property-images")
+            .download(`${property}/${objectName}`);
+          assert.equal(storedObject.error, null, "Private property object was not saved.");
+          const served = await fetch(baseURL + savedImage.url);
+          assert.equal(
+            served.status,
+            200,
+            "Published property media endpoint did not serve the image.",
+          );
+          assert.deepEqual(
+            Buffer.from(await served.arrayBuffer()),
+            Buffer.from(await storedObject.data.arrayBuffer()),
+            "Public image endpoint bytes differ from the stored object.",
+          );
+        }
+        await gallery.getByLabel("Choose property images from device").setInputFiles({
+          name: "browser-disguised-executable.png",
+          mimeType: "image/png",
+          buffer: Buffer.from("MZ"),
+        });
+        await gallery
+          .getByLabel("Image description for browser-disguised-executable.png")
+          .fill("Must be rejected by binary signature validation");
+        await gallery.getByRole("button", { name: "Upload selected images" }).click();
+        await gallery
+          .getByText(/Upload failed\. Check storage availability and your access, then retry\./)
+          .waitFor();
+        const rejectedImage = await database`
+          select count(*)::int as count from public.property_images
+          where property_id=${property}
+            and alt='Must be rejected by binary signature validation'
+        `;
+        assert.equal(rejectedImage[0].count, 0, "Disguised executable was persisted as an image.");
+        await gallery.getByRole("button", { name: "Remove selected file" }).click();
+        await panel.reload({ waitUntil: "domcontentloaded" });
+        const reloadedProperty = panel.locator("details").filter({ hasText: "QA stay" }).first();
+        await reloadedProperty.locator("summary").click();
+        const reloadedGallery = reloadedProperty
+          .locator("details")
+          .filter({ hasText: "Gallery" })
+          .first();
+        await reloadedGallery.locator("summary").click();
+        await reloadedGallery.getByRole("img", { name: "Synthetic property cover" }).waitFor();
+        await reloadedGallery.getByRole("img", { name: "Synthetic room gallery image" }).waitFor();
+        log(
+          "two device-selected images, authenticated upload, private storage bytes and refresh persistence passed",
+        );
       }
       if (path === "/admin/content" && width === 390) {
         step = "CMS category create with gallery";

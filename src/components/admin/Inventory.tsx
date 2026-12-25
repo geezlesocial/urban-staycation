@@ -1,5 +1,6 @@
 import type { Tables } from "@/integrations/supabase/types";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { addPhoto } from "@/lib/admin.functions";
 import { Button } from "@/components/ui/button";
@@ -9,6 +10,11 @@ import { minor, number, text } from "./values";
 import { RateEditor } from "./RateEditor";
 import { PropertyMedia } from "@/components/stays/PropertyMedia";
 import { isImageMedia } from "@/lib/property-media";
+import {
+  PROPERTY_IMAGE_ACCEPT,
+  PROPERTY_IMAGE_MAX_BATCH,
+  propertyImageMetadataError,
+} from "@/lib/property-upload-policy";
 
 type Catalog = Extract<DeskData, { section: "properties" | "units" | "pricing" }>;
 type Property = Catalog["rows"][number];
@@ -262,15 +268,99 @@ function Gallery({
   previews: Record<string, string>;
 }) {
   const cache = useQueryClient();
-  const upload = useMutation({
-    mutationFn: (data: FormData) => addPhoto({ data }),
-    onSuccess: async () => {
-      toast.success("Photo uploaded. Choose a cover below.");
+  type QueueItem = {
+    id: string;
+    file: File;
+    alt: string;
+    status: "ready" | "uploading" | "failed" | "saved";
+    error?: string | undefined;
+  };
+  const [queue, setQueue] = useState<QueueItem[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const activeUpload = useRef(false);
+  const previewUrls = useRef(new Map<string, string>());
+  useEffect(
+    () => () => {
+      for (const url of previewUrls.current.values()) URL.revokeObjectURL(url);
+      previewUrls.current.clear();
+    },
+    [],
+  );
+
+  function chooseFiles(files: FileList | null) {
+    if (!files?.length) return;
+    const additions = Array.from(files)
+      .slice(0, PROPERTY_IMAGE_MAX_BATCH)
+      .map((file) => {
+        const id = crypto.randomUUID();
+        if (!propertyImageMetadataError(file))
+          previewUrls.current.set(id, URL.createObjectURL(file));
+        return {
+          id,
+          file,
+          alt: "",
+          status: "ready" as const,
+          ...(propertyImageMetadataError(file) ? { error: propertyImageMetadataError(file)! } : {}),
+        };
+      });
+    if (files.length > PROPERTY_IMAGE_MAX_BATCH)
+      toast.error(`Choose no more than ${PROPERTY_IMAGE_MAX_BATCH} images at a time.`);
+    setQueue((current) => [...current, ...additions]);
+  }
+
+  function updateItem(id: string, update: Partial<QueueItem>) {
+    setQueue((current) => current.map((item) => (item.id === id ? { ...item, ...update } : item)));
+  }
+
+  function removeItem(id: string) {
+    const url = previewUrls.current.get(id);
+    if (url) URL.revokeObjectURL(url);
+    previewUrls.current.delete(id);
+    setQueue((current) => current.filter((item) => item.id !== id));
+  }
+
+  async function uploadItem(item: QueueItem, position: number) {
+    if (activeUpload.current) return false;
+    activeUpload.current = true;
+    setActiveId(item.id);
+    updateItem(item.id, { status: "uploading", error: undefined });
+    const data = new FormData();
+    data.set("propertyId", property.id);
+    data.set("position", String(position));
+    data.set("alt", item.alt.trim());
+    data.set("photo", item.file);
+    try {
+      await addPhoto({ data });
+      updateItem(item.id, { status: "saved", error: undefined });
       await cache.invalidateQueries({ queryKey: ["desk"] });
       await cache.invalidateQueries({ queryKey: ["stay", property.slug] });
-    },
-    onError: () => toast.error("Photo not saved. Check the file type, size and storage access."),
-  });
+      return true;
+    } catch {
+      updateItem(item.id, {
+        status: "failed",
+        error: "Upload failed. Check storage availability and your access, then retry.",
+      });
+      return false;
+    } finally {
+      activeUpload.current = false;
+      setActiveId(null);
+    }
+  }
+
+  async function uploadReadyItems() {
+    let position =
+      property.property_images.length + queue.filter((item) => item.status === "saved").length;
+    let saved = 0;
+    for (const item of queue) {
+      if (item.status !== "ready" || !item.alt.trim() || propertyImageMetadataError(item.file))
+        continue;
+      if (!(await uploadItem(item, position))) break;
+      position += 1;
+      saved += 1;
+    }
+    if (saved)
+      toast.success(`${saved} ${saved === 1 ? "image" : "images"} saved to the property gallery.`);
+  }
   return (
     <details>
       <summary className="cursor-pointer py-3 font-semibold">
@@ -314,26 +404,134 @@ function Gallery({
           </div>
         ))}
       {uploads && (
-        <fieldset disabled={upload.isPending} className="min-w-0">
-          <Form
-            action={upload.isPending ? "Uploading…" : "Upload photo"}
-            submit={(data) => upload.mutate(data)}
-          >
-            <input type="hidden" name="propertyId" value={property.id} />
-            <input type="hidden" name="position" value={property.property_images.length} />
-            <label className="grid gap-2">
-              Photo (JPEG, PNG or WebP, up to 5 MB)
-              <input
-                className="w-full"
-                type="file"
-                required
-                accept="image/jpeg,image/png,image/webp"
-                name="photo"
-              />
-            </label>
-            <Field name="alt" label="Image description" />
-          </Form>
-        </fieldset>
+        <section
+          aria-label="Upload property images"
+          className="mt-4 grid gap-3 rounded-xl border p-4"
+        >
+          <div>
+            <h3 className="font-semibold">Upload from device</h3>
+            <p className="text-sm text-muted-foreground">
+              Select up to {PROPERTY_IMAGE_MAX_BATCH} JPEG, PNG or WebP images, up to 5 MB each.
+              Files are uploaded to private storage and added to this gallery after server
+              validation.
+            </p>
+          </div>
+          <label className="grid cursor-pointer gap-2 rounded-lg border border-dashed p-4 text-sm">
+            <span>Browse device files</span>
+            <input
+              aria-label="Choose property images from device"
+              className="w-full"
+              type="file"
+              multiple
+              accept={PROPERTY_IMAGE_ACCEPT}
+              disabled={activeId !== null}
+              onChange={(event) => {
+                chooseFiles(event.currentTarget.files);
+                event.currentTarget.value = "";
+              }}
+            />
+          </label>
+          {queue.length > 0 && (
+            <div className="grid gap-3" aria-label="Selected image uploads">
+              {queue.map((item) => {
+                const preview = previewUrls.current.get(item.id);
+                return (
+                  <article
+                    key={item.id}
+                    className="grid gap-3 rounded-lg border p-3 sm:grid-cols-[7rem_1fr]"
+                  >
+                    {preview && (
+                      <img
+                        src={preview}
+                        alt={`Local preview of ${item.file.name}; not uploaded yet`}
+                        className="h-24 w-28 rounded object-cover"
+                      />
+                    )}
+                    <div className="grid min-w-0 gap-2">
+                      <p className="break-all text-sm font-medium">{item.file.name}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {(item.file.size / 1024 / 1024).toFixed(2)} MB ·{" "}
+                        {item.status === "uploading"
+                          ? "Uploading and validating…"
+                          : item.status === "saved"
+                            ? "Saved to property gallery"
+                            : (item.error ?? "Ready to upload")}
+                      </p>
+                      {item.status !== "saved" && (
+                        <label className="grid gap-1 text-sm">
+                          Image description
+                          <input
+                            className="rounded-md border px-3 py-2"
+                            aria-label={`Image description for ${item.file.name}`}
+                            maxLength={120}
+                            value={item.alt}
+                            disabled={activeId !== null}
+                            onChange={(event) => updateItem(item.id, { alt: event.target.value })}
+                          />
+                        </label>
+                      )}
+                      {item.status === "failed" ? (
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={activeId !== null || !item.alt.trim()}
+                            onClick={() =>
+                              void uploadItem(
+                                item,
+                                property.property_images.length +
+                                  queue.filter((queued) => queued.status === "saved").length,
+                              )
+                            }
+                          >
+                            Retry upload
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={activeId !== null}
+                            onClick={() => removeItem(item.id)}
+                          >
+                            Remove selected file
+                          </Button>
+                        </div>
+                      ) : item.status !== "saved" ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={activeId !== null}
+                          onClick={() => removeItem(item.id)}
+                        >
+                          Remove selected file
+                        </Button>
+                      ) : null}
+                    </div>
+                  </article>
+                );
+              })}
+              <Button
+                type="button"
+                disabled={
+                  activeId !== null ||
+                  !queue.some(
+                    (item) =>
+                      item.status === "ready" &&
+                      item.alt.trim() &&
+                      !propertyImageMetadataError(item.file),
+                  )
+                }
+                onClick={() => void uploadReadyItems()}
+              >
+                {activeId ? "Uploading…" : "Upload selected images"}
+              </Button>
+              <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
+                {activeId
+                  ? "Uploading one image. Other selected files remain queued."
+                  : "Upload status is reported for each selected file."}
+              </p>
+            </div>
+          )}
+        </section>
       )}
       <Form
         action="Add hosted media"

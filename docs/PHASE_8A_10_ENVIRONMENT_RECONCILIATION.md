@@ -2,6 +2,14 @@
 
 ## Current result
 
+## Operator classification update - 2026-12-26
+
+The project owner explicitly confirmed Supabase project `rxxghbklppwbvnirzfzr` (**My Urban Staycation Staging**) is intended exclusively for development and staging and is not serving live customers or processing live payments. This resolves the operator classification gate for guarded staging development and server-only credential setup; it does not independently verify external deployment bindings or alter the dashboard's `main` branch `PRODUCTION` label.
+
+Repository inventory found only `validate.yml` and a manually gated GitHub `staging` deployment workflow. GitHub reported no deployments. `.lovable/project.json` identifies the Lovable-managed TanStack template but contains no deployment binding. Mobile CI uses loopback test values and `apps/mobile/.env` is absent. Payment callback origins and provider secrets are externally configured; no provider dashboard or webhook registration was inspected. The production website host, effective production Supabase binding, Cloudflare account configuration, Lovable-hosted secret values, and external payment webhook destinations remain unverified.
+
+The owner authorized secure server-only CMS credential configuration and validation. No trusted CMS/service credential is present in this engineering process, so CMS access remains unavailable until the owner configures it using the existing DPAPI-protected launcher path. No credential was requested in chat, loaded, logged, or added to the repository. The owner also authorized preparation and isolated validation of storage infrastructure and policy requirements; repository rules still prohibit hand-editing managed migrations, and no hosted bucket, policy, schema, or data has been changed.
+
 The approved independent Supabase project is the Frankfurt project with reference `rxxghbklppwbvnirzfzr`. The operator previously showed the local Vite client using that reference and a read-only zero-row PostgREST request returning HTTP 200. That proves one browser-side public endpoint was reachable at that time. It does not verify the server process binding, authenticated access, authorization, Realtime, Storage, webhooks, or any hosted mutation.
 
 The project dashboard identifies the project as “My Urban Staycation Staging,” while its `main` branch carries a `PRODUCTION` label. The operator also reported 24 public tables and existing records. Project name, branch label, and screenshots do not establish what traffic or identities depend on it. Treat the project as protected and possibly production-bearing until its owner classifies it. No new hosted query, export, migration, mutation, owner change, or deployment was performed in this phase.
