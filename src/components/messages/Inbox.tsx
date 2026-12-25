@@ -165,7 +165,10 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
   }, [routing.data, routingPage]);
   const displayedThreads = supervisorRouting?.conversations ?? threads.data ?? [];
   const thread = displayedThreads.find((item) => item.id === selected);
-  const id = thread?.id ?? "";
+  // Keep a customer-selected thread open while the inbox list refreshes. The server
+  // rechecks membership for every history and send request, so a stale list cannot
+  // grant access; dropping selection here can hide a persisted live reply.
+  const id = thread?.id ?? (!staff && selected ? selected : "");
   const historyEvents = useQuery({
     queryKey: ["assignment-history", userId, id],
     queryFn: () => getAssignmentHistory({ data: { id, staff: true } }),
@@ -227,14 +230,9 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
       const inboxKey = ["inbox", userId, staff] as const;
       await cache.invalidateQueries({ queryKey: inboxKey, exact: true });
       const refreshedThreads = cache.getQueryData<{ id: string }[]>(inboxKey);
-      if (refreshedThreads?.some((item) => item.id === threadId)) {
-        setSelected(threadId);
-      } else {
-        setSelected(null);
-        toast.error(
-          "Message sent, but the new conversation did not appear. Refresh the inbox to retry.",
-        );
-      }
+      setSelected(threadId);
+      if (!refreshedThreads?.some((item) => item.id === threadId))
+        toast.info("Message sent. The conversation list is still syncing.");
       refreshRelated();
     },
     onError: () => toast.error("Not sent. Your message is still here — retry when connected."),
@@ -323,10 +321,12 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
         : undefined;
     const accessLost = staff && threads.isError;
     const noLongerVisible =
-      (threads.isSuccess &&
+      staff &&
+      ((threads.isSuccess &&
         !supervisorLoaded &&
         !threads.data?.some((item) => item.id === selected)) ||
-      (!!supervisorLoaded && !supervisorLoaded.conversations.some((item) => item.id === selected));
+        (!!supervisorLoaded &&
+          !supervisorLoaded.conversations.some((item) => item.id === selected)));
     if (accessLost || noLongerVisible) {
       cache.removeQueries({ queryKey: ["history", userId, staff, selected] });
       setSelected(null);
@@ -650,7 +650,9 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
         <section className="min-w-0 space-y-3 rounded-2xl border bg-card p-4">
           {id ? (
             <>
-              <h2 className="break-words font-sans text-base font-bold">{thread?.subject}</h2>
+              <h2 className="break-words font-sans text-base font-bold">
+                {thread?.subject ?? (!staff ? subject : "Conversation")}
+              </h2>
               {staff && thread && !supervisorRouting && (
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
