@@ -960,7 +960,7 @@ try {
       assert(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     }
     if (width === 390) {
-      const responsiveWidths = [320, 375, 390, 430, 768, 1024, 1280, 1440, 1920];
+      const responsiveWidths = [320, 360, 390, 412, 768, 1024, 1366, 1440, 1920];
       const responsiveRoutes = ["/admin/dashboard", "/admin/bookings", "/admin/settings"];
       for (const responsiveWidth of responsiveWidths) {
         await panel.setViewportSize({ width: responsiveWidth, height: 860 });
