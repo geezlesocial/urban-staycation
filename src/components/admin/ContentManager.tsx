@@ -446,12 +446,24 @@ export function ContentManager({ data, save }: { data: ContentData; save: Save }
   if (!data.available)
     return (
       <div role="status" className={card}>
-        <h2 className="text-lg font-semibold">Content storage is not connected</h2>
-        <p>
-          The CMS uses the existing Supabase settings store through a server-only service
-          credential. Add that credential to the trusted server environment, restart the server,
-          then refresh this page. Do not put the credential in browser variables or send it in chat.
-        </p>
+        <h2 className="text-lg font-semibold">
+          {data.unavailableReason === "configuration"
+            ? "Content storage is not configured"
+            : "Content could not be loaded"}
+        </h2>
+        {data.unavailableReason === "configuration" ? (
+          <p>
+            The CMS uses the existing Supabase settings store through a server-only service
+            credential. Add that credential to the trusted server environment, restart the server,
+            then refresh this page. Do not put the credential in browser variables or send it in
+            chat.
+          </p>
+        ) : (
+          <p>
+            The content query failed. No content was changed. Check the server connection and
+            authorization logs, then refresh this page.
+          </p>
+        )}
         <p>
           Hosted image uploads also need a private content-media bucket and its access policies.
         </p>

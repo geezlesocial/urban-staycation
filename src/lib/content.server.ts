@@ -99,10 +99,19 @@ function readableError() {
   );
 }
 
+function publicReadError(): never {
+  throw new Error("Published content is temporarily unavailable. Please try again shortly.");
+}
+
 export async function loadContentAdmin(caller: Caller, offset: number, filter?: DeskFilter) {
   await requireStaff(caller, "content");
   if (!storageAvailable())
-    return { section: "content" as const, available: false, rows: [] as ContentRecord[] };
+    return {
+      section: "content" as const,
+      available: false,
+      unavailableReason: "configuration" as const,
+      rows: [] as ContentRecord[],
+    };
 
   try {
     let query = supabaseAdmin
@@ -129,7 +138,12 @@ export async function loadContentAdmin(caller: Caller, offset: number, filter?: 
       total: result.count ?? rows.length,
     };
   } catch {
-    return { section: "content" as const, available: false, rows: [] as ContentRecord[] };
+    return {
+      section: "content" as const,
+      available: false,
+      unavailableReason: "read" as const,
+      rows: [] as ContentRecord[],
+    };
   }
 }
 
@@ -286,7 +300,7 @@ export async function publishedContent(
   kind: ContentKind,
   slug?: string,
 ): Promise<ContentRecord[] | ContentRecord | null> {
-  if (!storageAvailable()) return slug ? null : [];
+  if (!storageAvailable()) publicReadError();
   try {
     let query = supabaseAdmin
       .from("site_settings")
@@ -295,7 +309,7 @@ export async function publishedContent(
       .order("updated_at", { ascending: false });
     if (slug) query = query.eq("key", keyFor(kind, slug));
     const result = await query;
-    if (result.error) return slug ? null : [];
+    if (result.error) publicReadError();
     const records = (result.data ?? []).flatMap((row) => {
       const record = parseRecord(row.value);
       const visible = record ? isPublicContent(record.status, record.scheduledAt) : false;
@@ -303,6 +317,6 @@ export async function publishedContent(
     });
     return slug ? (records.find((record) => record.slug === slug) ?? null) : records;
   } catch {
-    return slug ? null : [];
+    publicReadError();
   }
 }

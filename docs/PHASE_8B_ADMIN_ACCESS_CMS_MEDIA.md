@@ -41,7 +41,7 @@ The operator reports a successful local login to the existing owner account and 
 - The existing local app at `127.0.0.1:8081` returned the expected My Urban Staycation homepage and a client module bound to the operator-approved project. The browser publishable key was read from that public client module without printing it and saved only in ignored `.env.local`; the matching server/browser key values and exact approved host/project IDs passed the launcher's environment-only check in a fresh PowerShell process.
 - The old `.env` file in the branch referenced another project. It is now removed from version control and ignored; the local file remains on disk. `.env.local.example` and `docs/LOCAL_DEVELOPMENT_CONFIGURATION.md` document the approved binding and safe payment defaults.
 - `Start-Dev.ps1` now reads `.env.local`, validates server and browser project IDs, URL host, HTTPS origin, key equality and key role, and clears Stripe credentials from the child process whenever sandbox mode is off. No live payment credentials were added.
-- This was an environment-only launcher check. The currently running server was left untouched; a controlled shutdown and restart using the new file is still pending.
+- The environment-only check did not stop the operator's existing 8081 server. A controlled launcher-owned startup, Ctrl+C shutdown, cleanup and restart was subsequently verified twice on port 8082; the 8081 server was left untouched. The Bun/Vite child reported exit code 1 on Ctrl+C, and the launcher propagated that child status while confirming its owned process was gone and the port was free.
 
 ### Administrative shell
 
@@ -53,9 +53,9 @@ The public site header/footer are hidden only on `/admin`. Admin routes now occu
 | --- | --- | --- |
 | Operator owner access | **COMPLETED AND VERIFIED — local operator acceptance only** | Operator report and screenshot show the existing owner workspace. Hosted identity, role binding and AAL2 were not independently inspected. |
 | Local Supabase configuration | **COMPLETED AND VERIFIED — configuration preflight** | Fresh PowerShell `Start-Dev.ps1 -EnvironmentOnly` loaded the ignored config and confirmed project ID/host and publishable-key equality. It did not perform an Auth or database query. |
-| Controlled restart | **IMPLEMENTED — VERIFICATION PENDING** | The launcher can reuse `.env.local`; no server stop/restart was performed to protect the active operator session. |
-| Admin shell | **IMPLEMENTED — VERIFICATION PENDING** | Responsive assertions were updated in the browser acceptance suite; exact-head browser CI is pending. |
-| Property editor and private media | **PARTIALLY IMPLEMENTED** | Existing property fields remain. Upload, private bucket policies, processing and the integrated creation/editing media workflow remain gated by verified managed storage policies. |
+| Controlled restart | **COMPLETED AND VERIFIED — isolated local launcher process** | Port 8082 completed two controlled start/shutdown/restart cycles and was released. The operator's 8081 process was left untouched. Ctrl+C propagated child exit code 1. |
+| Admin shell | **COMPLETED AND VERIFIED — implementation + synthetic CI** | The shell change passed exact-head workflow run 51786213935, including isolated browser acceptance. Operator screenshot acceptance predates this shell change. |
+| Property editor and private media | **PARTIALLY IMPLEMENTED** | Property details, units, URL media, cover selection and gallery sort fields exist. Private file upload is disabled unless storage configuration is verified. New-property media is attached after the draft record exists; per-unit galleries, private media library, image optimization and processing are incomplete. |
 | CMS pages and blog | **PARTIALLY IMPLEMENTED** | Existing typed blocks, pages, posts, categories, galleries by URL and revisions remain. Homepage/navigation management, templates, previews and private media are incomplete. |
 | Video and multimedia pipeline | **NOT IMPLEMENTED** | No approved private storage/processing design, media permissions, watermark derivative, scanning or delivery service has been configured. |
 | Marketplace and affiliates | **NOT IMPLEMENTED** | Vendor isolation, approval, commission ledgers and settlement require an accepted managed authorization/data contract. |
@@ -68,3 +68,30 @@ No database records or hosted settings were changed in this checkpoint.
 - Code commit `5fa14570d9ca69daa96f29ed4dd291f9b3467796` passed exact-head GitHub Actions run [51775026047](https://github.com/geezlesocial/urban-staycation/actions/runs/51775026047): secret scan, dependency audit, TypeScript, ESLint, unit/routing/authorization (182 tests), disposable PostgreSQL, production build, Android/iOS exports and native checks, and isolated browser acceptance.
 - Browser tests used synthetic identities and disposable Supabase/PostgreSQL. They verified the customer-facing MFA-first admin denial message, synthetic staff MFA flow, CMS editing/public rendering, and responsive scenarios. This does not verify `geezlesocial@gmail.com`, the operator’s browser session, Frankfurt hosted settings, or production.
 - Local workspace verification on this branch: lint passed with zero warnings/errors, TypeScript passed, and unit/routing tests passed (28 files, 182 tests). Production build passed with the approved `.env.local` binding and Stripe explicitly disabled. The launcher environment-only check passed in a fresh PowerShell process. These checks validate local configuration structure and compilation; they do not prove a live authenticated database transaction.
+
+## Phase 8B.2 checkpoint — CMS read-failure handling
+
+### Operator acceptance and prior exact-head CI
+
+- The operator reports that the existing `geezlesocial@gmail.com` owner account opened the local administrator workspace, displayed `STAFF DESK · OWNER`, and could reach the property management interface at `http://127.0.0.1:8081/`. This is accepted as successful operator acceptance of that demonstrated local workflow. It does not independently establish hosted identity, role-table binding, MFA/AAL2, or production authorization.
+- No owner account or role was recreated, promoted, or changed.
+- The previous admin-shell head `a4c578464dc217e6058dae013ba16d42e020fa51` passed exact-head GitHub Actions run [51786213935](https://github.com/geezlesocial/urban-staycation/actions/runs/51786213935), including isolated browser acceptance. This result applies to that head; the CMS reliability changes in Phase 8B.2 require their own exact-head run.
+- The operator's approved Frankfurt project remains the configured project. No hosted schema, storage, role, payment, or production setting changed.
+
+### CMS reliability change
+
+Public page and blog reads now fail visibly when the CMS settings store is unconfigured or a database read fails. They no longer turn an infrastructure error into an empty story list or a misleading “not found” page. The public error panel offers a retry and does not reveal database/provider details. The administrator CMS now distinguishes missing server configuration from a failed content query and says that no content was changed.
+
+Automated regression coverage confirms that an unconfigured content store rejects list and slug reads rather than reporting an empty site. It does not simulate a hosted database outage or authorize a hosted write.
+
+### Phase 8B.2 verification
+
+- `bun run lint`: passed, zero errors and warnings.
+- `bunx tsc --noEmit`: passed.
+- `bun run test`: passed, 29 files and 183 tests.
+- `bun run build`: passed with payment processing explicitly disabled in the build process. The first invocation correctly failed closed on a rejected inherited Stripe setting; no credential value was printed or added to the repository.
+- `git diff --check`: passed.
+- Exact-head GitHub Actions for the Phase 8B.2 commit: pending until the changes are committed and pushed.
+- Local smoke check: `/` returned HTTP 200 with the homepage marker. `/blog` and a page route returned HTTP 500 with the explicit CMS-unavailable error panel rendered. This confirms the failure is no longer presented as an empty CMS or a missing page; it also confirms the local public CMS read path is currently unavailable. The specific backend cause and live content reads still need authenticated staging verification.
+
+Property uploads remain gated on verified private storage configuration. Property captions, protected media library, image re-encoding/optimization, video processing and CMS device uploads remain incomplete. Marketplace onboarding, scoped ownership, commissions, payout accounting and affiliate settlement remain blocked on an accepted managed schema and authorization contract. Local owner acceptance is not hosted staging or production acceptance.

@@ -2,6 +2,7 @@ import { createFileRoute, notFound } from "@tanstack/react-router";
 import { getPublishedContent } from "@/lib/content.functions";
 import { PropertyMedia } from "@/components/stays/PropertyMedia";
 import { ContentBlocks } from "@/components/content/ContentBlocks";
+import { ContentLoadError } from "@/components/content/ContentLoadError";
 
 export const Route = createFileRoute("/pages/$slug")({
   loader: async ({ params }) => {
@@ -19,6 +20,7 @@ export const Route = createFileRoute("/pages/$slug")({
     ],
   }),
   component: ContentPage,
+  errorComponent: ContentLoadError,
   notFoundComponent: () => <div className="container-page py-32 text-center">Page not found.</div>,
 });
 

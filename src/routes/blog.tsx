@@ -1,6 +1,7 @@
 import { createFileRoute, Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { listPublishedContent } from "@/lib/content.functions";
+import { ContentLoadError } from "@/components/content/ContentLoadError";
 
 export const Route = createFileRoute("/blog")({
   loader: async () => {
@@ -20,6 +21,7 @@ export const Route = createFileRoute("/blog")({
     ],
   }),
   component: BlogIndex,
+  errorComponent: ContentLoadError,
 });
 
 function BlogIndex() {
