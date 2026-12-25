@@ -959,6 +959,28 @@ try {
       }
       assert(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     }
+    if (width === 390) {
+      const responsiveWidths = [320, 375, 390, 430, 768, 1024, 1280, 1440, 1920];
+      const responsiveRoutes = ["/admin/dashboard", "/admin/bookings", "/admin/settings"];
+      for (const responsiveWidth of responsiveWidths) {
+        await panel.setViewportSize({ width: responsiveWidth, height: 860 });
+        for (const responsiveRoute of responsiveRoutes) {
+          step = "admin responsive layout " + responsiveRoute + " at " + responsiveWidth;
+          await panel.goto(responsiveRoute);
+          await panel.locator("section:has(> header h1) > fieldset").first().waitFor();
+          assert.equal(new URL(panel.url()).pathname, responsiveRoute);
+          assert(
+            await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+            "Admin layout overflows horizontally at " +
+              responsiveWidth +
+              "px on " +
+              responsiveRoute,
+          );
+        }
+      }
+      await panel.setViewportSize({ width, height: 860 });
+      log("dashboard, bookings and settings responsive layout passed at 9 viewport widths");
+    }
     log(
       width + " admin index and 19 sections, promotion creation, activation, pause and CSV passed",
     );
