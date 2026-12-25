@@ -1049,7 +1049,7 @@ try {
         const postTitle = "Browser story " + suffix;
         const postSlug = "browser-story-" + suffix;
         const postEditor = panel.locator("details").filter({ hasText: "Create post" }).first();
-        await postEditor.locator("summary").click();
+        await postEditor.locator(":scope > summary").click();
         await postEditor.getByLabel("Title", { exact: true }).fill(postTitle);
         await postEditor.getByLabel("URL slug").fill(postSlug);
         await postEditor.getByLabel("Summary").fill("A synthetic published story.");
@@ -1140,7 +1140,7 @@ try {
         const pageTitle = "Browser page " + suffix;
         const pageSlug = "browser-page-" + suffix;
         const pageEditor = panel.locator("details").filter({ hasText: "Create page" }).first();
-        await pageEditor.locator("summary").click();
+        await pageEditor.locator(":scope > summary").click();
         await pageEditor.getByLabel("Title", { exact: true }).fill(pageTitle);
         await pageEditor.getByLabel("URL slug").fill(pageSlug);
         await pageEditor.getByLabel("Page or article text").fill("Public page acceptance body.");
@@ -1161,7 +1161,7 @@ try {
           .toISOString()
           .slice(0, 16);
         const scheduledEditor = panel.locator("details").filter({ hasText: "Create post" }).first();
-        await scheduledEditor.locator("summary").click();
+        await scheduledEditor.locator(":scope > summary").click();
         await scheduledEditor.getByLabel("Title", { exact: true }).fill(scheduledTitle);
         await scheduledEditor.getByLabel("URL slug").fill(scheduledSlug);
         await scheduledEditor.getByLabel("Page or article text").fill("Scheduled story body.");
