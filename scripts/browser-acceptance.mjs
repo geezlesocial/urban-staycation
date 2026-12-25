@@ -694,7 +694,7 @@ try {
       const propertyFilter = panel.getByLabel("Property name or slug");
       await propertyFilter.waitFor();
       assert.equal(await propertyFilter.inputValue(), "qa-stay");
-      await panel.getByText("QA stay", { exact: true }).first().waitFor();
+      await panel.locator("details").filter({ hasText: "QA stay" }).first().waitFor();
     }
     step = "desk index redirect at " + width;
     await panel.goto("/admin");
