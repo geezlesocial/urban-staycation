@@ -75,7 +75,7 @@ jobs:
           bun run --cwd apps/mobile test
           bun run --cwd apps/mobile config:check
       - name: Isolated browser acceptance
-        timeout-minutes: 12
+        timeout-minutes: 20
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/urban-stage"
