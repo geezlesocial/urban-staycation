@@ -7,7 +7,7 @@
 ## Repository and evidence boundary
 
 - Branch: `feature/platform-foundation-admin`; draft PR #1 targets `develop`.
-- Starting head: `06908fa4a4e340fd92e71815ee4fc6fcc6da7ee0`; the next verified head is recorded after exact-head CI completes.
+- Starting head: `06908fa4a4e340fd92e71815ee4fc6fcc6da7ee0`. The implementation at `bc7a08ff155d3da0c4d0e0ed3754890faffda088` passed exact-head CI run [51701788891](https://github.com/geezlesocial/urban-staycation/actions/runs/51701788891). This checkpoint edit records that evidence; CI will be rerun on the documentation commit before delivery.
 - Repository working tree was clean at the start of this checkpoint.
 - The Frankfurt Supabase reference and region were previously confirmed by operator screenshots. One screenshot labels the selected `main` branch **PRODUCTION** while the project name says **My Urban Staycation Staging**. Environment classification is unresolved; treat the project as potentially production and do not write to it.
 - The workspace `.env` and `supabase/config.toml` still identify a different Lovable-backed project. Server and browser URLs match each other, but neither is the confirmed Frankfurt project. No service-role key or direct database URL/password is configured in this workspace. The browser screenshots do not establish which backend the already-running development process used.
@@ -66,7 +66,7 @@ Cloudflare Worker output has been built in prior CI, but no hosted deployment or
 
 ## Verification and immediate next action
 
-Exact-head CI is required for the final commit; the previous checkpoint's passing run is not acceptance for this change. CI uses synthetic identities and disposable PostgreSQL only. It does not access the hosted project.
+Exact-head CI run [51701788891](https://github.com/geezlesocial/urban-staycation/actions/runs/51701788891) passed on `bc7a08ff155d3da0c4d0e0ed3754890faffda088`: secret scan, frozen Bun install, dependency advisory audit, TypeScript, ESLint, 177 tests, disposable PostgreSQL integration (including this read-only inventory query), production build, Android/iOS exports, native checks, and isolated browser acceptance. Three annotations are expected reproductions against the intentionally vulnerable disposable baseline (cross-property booking read, non-assignee transcript read, and support finance read); hardened disposable checks passed afterward. The hosted project was not accessed. The documentation-only record update will receive a fresh exact-head run. CI identities and PostgreSQL are synthetic/disposable and do not constitute hosted acceptance.
 
 The owner/operator should first resolve whether the Frankfurt project is intentionally a production project or a staging project; the dashboard's `PRODUCTION` branch label makes that distinction material. If it is the intended read-only inspection target, run `scripts/hosted-schema-inventory.sql` and then `scripts/hosted-auth-aggregate.sql` in the dashboard whose breadcrumb shows the exact confirmed project reference. Return sanitized catalog output and aggregate counts only. Do not run a migration, export Auth rows, change provider settings, create buckets, grant roles, or paste credentials/MFA codes. If the original inventory exports exist outside this workspace, provide only a sanitized copy of the structural output and its capture timestamp.
 
