@@ -680,13 +680,13 @@ try {
     step = "desk index redirect at " + width;
     await panel.goto("/admin");
     await panel.waitForURL("**/admin/dashboard");
-    const nav = panel.locator('nav[aria-label="Staff desk"]:visible').first();
-    await nav.waitFor({ state: "attached" });
     await panel.getByRole("navigation", { name: "Breadcrumb" }).waitFor();
     if (width < 768) {
       step = "open mobile staff navigation at " + width;
       await panel.locator("aside > details > summary").click();
     }
+    const nav = panel.locator('nav[aria-label="Staff desk"]:visible').first();
+    await nav.waitFor({ state: "visible" });
     step = "search visible staff navigation at " + width;
     const sectionSearch = panel.locator('aside input[type="search"]:visible');
     await sectionSearch.fill("website content");
