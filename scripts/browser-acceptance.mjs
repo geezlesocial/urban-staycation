@@ -1142,7 +1142,7 @@ try {
             " | library status=" +
             JSON.stringify(visibleMediaStatus),
         );
-        await inUseMedia.getByText("In use", { exact: true }).waitFor();
+        await inUseMedia.getByText(/Active · In use/).waitFor();
         panel.once("dialog", (dialog) => void dialog.accept());
         await inUseMedia.getByRole("button", { name: "Archive asset" }).click();
         await mediaPicker
