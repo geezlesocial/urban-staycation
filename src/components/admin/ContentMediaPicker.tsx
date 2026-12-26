@@ -29,6 +29,8 @@ type Library = {
   hasMore: boolean;
   search: string;
   setSearch: (value: string) => void;
+  mimeType: "all" | "image/jpeg" | "image/png" | "image/webp";
+  setMimeType: (value: "all" | "image/jpeg" | "image/png" | "image/webp") => void;
   includeArchived: boolean;
   setIncludeArchived: (value: boolean) => void;
   refresh: () => Promise<void>;
@@ -37,13 +39,20 @@ type Library = {
 
 const MediaLibraryContext = createContext<Library | null>(null);
 
-export function ContentMediaProvider({ children }: { children: ReactNode }) {
+export function ContentMediaProvider({
+  children,
+  refreshKey,
+}: {
+  children: ReactNode;
+  refreshKey: string;
+}) {
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [available, setAvailable] = useState(true);
   const [loading, setLoading] = useState(false);
   const [items, setItems] = useState<ContentMediaItem[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [search, setSearch] = useState("");
+  const [mimeType, setMimeType] = useState<Library["mimeType"]>("all");
   const [includeArchived, setIncludeArchived] = useState(false);
   const requestNumber = useRef(0);
   const nextOffset = useRef(0);
@@ -51,7 +60,9 @@ export function ContentMediaProvider({ children }: { children: ReactNode }) {
     const requestId = ++requestNumber.current;
     setLoading(true);
     try {
-      const result = await listContentMediaFn({ data: { offset: 0, search, includeArchived } });
+      const result = await listContentMediaFn({
+        data: { offset: 0, search, includeArchived, mimeType },
+      });
       if (requestId !== requestNumber.current) return;
       setEnabled(result.enabled);
       setAvailable(result.available);
@@ -66,18 +77,18 @@ export function ContentMediaProvider({ children }: { children: ReactNode }) {
     } finally {
       if (requestId === requestNumber.current) setLoading(false);
     }
-  }, [includeArchived, search]);
+  }, [includeArchived, mimeType, search]);
   useEffect(() => {
     const timer = window.setTimeout(() => void refresh(), 200);
     return () => window.clearTimeout(timer);
-  }, [refresh]);
+  }, [refresh, refreshKey]);
   const loadMore = useCallback(async () => {
     if (!hasMore || loading) return;
     const requestId = ++requestNumber.current;
     setLoading(true);
     try {
       const result = await listContentMediaFn({
-        data: { offset: nextOffset.current, search, includeArchived },
+        data: { offset: nextOffset.current, search, includeArchived, mimeType },
       });
       if (requestId !== requestNumber.current) return;
       setEnabled(result.enabled);
@@ -90,7 +101,7 @@ export function ContentMediaProvider({ children }: { children: ReactNode }) {
     } finally {
       if (requestId === requestNumber.current) setLoading(false);
     }
-  }, [hasMore, includeArchived, loading, search]);
+  }, [hasMore, includeArchived, loading, mimeType, search]);
   const value = useMemo(
     () => ({
       enabled,
@@ -100,12 +111,25 @@ export function ContentMediaProvider({ children }: { children: ReactNode }) {
       hasMore,
       search,
       setSearch,
+      mimeType,
+      setMimeType,
       includeArchived,
       setIncludeArchived,
       refresh,
       loadMore,
     }),
-    [enabled, available, loading, items, hasMore, search, includeArchived, refresh, loadMore],
+    [
+      enabled,
+      available,
+      loading,
+      items,
+      hasMore,
+      search,
+      mimeType,
+      includeArchived,
+      refresh,
+      loadMore,
+    ],
   );
   return <MediaLibraryContext.Provider value={value}>{children}</MediaLibraryContext.Provider>;
 }
@@ -546,6 +570,20 @@ export function MediaLibraryManager() {
               onChange={(event) => library.setSearch(event.target.value)}
               placeholder="Search by file name"
             />
+          </label>
+          <label className="grid gap-1 text-sm font-medium">
+            File type
+            <select
+              aria-label="Filter media by type"
+              className="h-10 rounded-md border bg-background px-3"
+              value={library.mimeType}
+              onChange={(event) => library.setMimeType(event.target.value as Library["mimeType"])}
+            >
+              <option value="all">All image types</option>
+              <option value="image/jpeg">JPEG</option>
+              <option value="image/png">PNG</option>
+              <option value="image/webp">WebP</option>
+            </select>
           </label>
           <label className="flex items-center gap-2 text-sm">
             <input

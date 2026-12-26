@@ -440,8 +440,11 @@ export function ContentManager({ data, save }: { data: ContentData; save: Save }
     );
 
   const categories = data.rows.filter((row) => row.kind === "category");
+  const mediaRefreshKey = data.rows
+    .map((row) => `${row.kind}:${row.slug}:${row.status}:${row.updatedAt}`)
+    .join("|");
   return (
-    <ContentMediaProvider>
+    <ContentMediaProvider refreshKey={mediaRefreshKey}>
       <>
         <p className="text-sm text-muted-foreground">
           Pages and blog records save with version checks and keep the last 30 prior revisions.

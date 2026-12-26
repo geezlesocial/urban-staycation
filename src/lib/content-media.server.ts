@@ -6,6 +6,7 @@ import { securityEvent, limitActions } from "./policy.server";
 import { propertyImageMetadataError } from "./property-upload-policy";
 import { contentMediaObjectPath, contentMediaPublicUrl } from "./content-media-policy";
 import { publishedContentUsesMedia } from "./content.server";
+import { isServiceRoleSupabaseKey } from "./supabase-key";
 import {
   mediaUploadMaxBytes,
   privateImageBucketReady,
@@ -44,7 +45,7 @@ export type ContentMediaItem = Omit<ContentMediaRecord, "objectPath"> & {
 function mediaEnabled() {
   return (
     process.env["CMS_MEDIA_UPLOADS_ENABLED"] === "true" &&
-    Boolean(process.env["SUPABASE_SERVICE_ROLE_KEY"])
+    isServiceRoleSupabaseKey(process.env["SUPABASE_SERVICE_ROLE_KEY"])
   );
 }
 
@@ -210,6 +211,7 @@ const listRequest = z.object({
   offset: z.number().int().min(0).max(100_000).default(0),
   search: z.string().trim().max(100).default(""),
   includeArchived: z.boolean().default(false),
+  mimeType: z.enum(["all", "image/jpeg", "image/png", "image/webp"]).default("all"),
 });
 const mediaPageSize = 50;
 
@@ -317,6 +319,8 @@ export async function listContentMedia(
   if (!request.includeArchived) mediaQuery = mediaQuery.filter("value->>archivedAt", "is", "null");
   const search = request.search.replace(/[%*(),\\]/g, " ").trim();
   if (search) mediaQuery = mediaQuery.filter("value->>name", "ilike", `%${search}%`);
+  if (request.mimeType !== "all")
+    mediaQuery = mediaQuery.filter("value->>type", "eq", request.mimeType);
   const result = await mediaQuery.range(request.offset, request.offset + mediaPageSize - 1);
   if (result.error)
     return { enabled: true, available: false, items: [], hasMore: false, nextOffset: 0 };

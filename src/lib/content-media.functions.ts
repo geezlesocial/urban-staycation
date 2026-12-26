@@ -41,6 +41,7 @@ export const listContentMediaFn = createServerFn({ method: "POST" })
       offset: z.number().int().min(0).max(100_000).default(0),
       search: z.string().trim().max(100).default(""),
       includeArchived: z.boolean().default(false),
+      mimeType: z.enum(["all", "image/jpeg", "image/png", "image/webp"]).default("all"),
     }),
   )
   .handler(({ context, data }) => listContentMedia(context, data));

@@ -1059,6 +1059,10 @@ try {
         await mediaManager.getByRole("button", { name: "Grid view" }).click();
         const managedSearch = mediaManager.getByLabel("Search managed media library");
         await managedSearch.fill("browser-cms-guide-cover.png");
+        const mimeFilter = mediaManager.getByLabel("Filter media by type");
+        await mimeFilter.selectOption("image/webp");
+        await mediaManager.getByText("No media matches this search.", { exact: true }).waitFor();
+        await mimeFilter.selectOption("image/png");
         const managedAsset = mediaManager
           .locator("article")
           .filter({ hasText: "browser-cms-guide-cover.png" });
