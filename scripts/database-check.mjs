@@ -96,12 +96,20 @@ try {
   });
   assert.equal(realpathSync((await db`show data_directory`)[0].data_directory), realpathSync(data));
   await db.unsafe(`create role anon;create role authenticated;create role service_role bypassrls;
-    create schema auth;create table auth.users(id uuid primary key,raw_user_meta_data jsonb,
+    create schema auth;create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb,
       email_confirmed_at timestamptz,is_anonymous boolean not null default false,banned_until timestamptz);
     create table auth.mfa_factors(user_id uuid references auth.users(id),status text,factor_type text);
     create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
     create function auth.jwt() returns jsonb language sql stable as $$select jsonb_build_object('aal',current_setting('request.jwt.claim.aal',true))$$;
-    grant usage on schema auth to authenticated,anon;create publication supabase_realtime;`);
+    grant usage on schema auth to authenticated,anon;
+    create schema realtime;
+    create table realtime.messages(extension text not null,topic text not null,payload jsonb not null default '{}'::jsonb);
+    alter table realtime.messages enable row level security;
+    grant usage on schema realtime to authenticated,anon;
+    grant select,insert on realtime.messages to authenticated;
+    create function realtime.topic() returns text language sql stable as
+      $$select current_setting('realtime.topic',true)$$;
+    create publication supabase_realtime;`);
   await db.unsafe(
     readFileSync(
       new URL("../drizzle/migrations/0000_core_booking_platform.sql", import.meta.url),
@@ -1764,6 +1772,158 @@ try {
   console.log(
     "PASS proposed transactional booking amendments: verified actor and scope, stale pricing rejection, payment-obligation gate, immutable snapshots, exact inventory replacement, direct-call denial, and concurrent overlap protection",
   );
+
+  // Recreate the four hosted legacy policies reported by the operator, then
+  // validate the guarded reconciliation only inside this disposable database.
+  await db.unsafe(`
+    drop policy "Assigned property staff read allocations" on public.unit_allocations;
+    drop policy "Read published own or managed reviews" on public.reviews;
+    drop policy "Managers read subscribers" on public.newsletter_subscribers;
+    drop policy "Managers read settings" on public.site_settings;
+    create policy "Staff read allocations" on public.unit_allocations for select to authenticated
+      using ((select public.is_staff((select auth.uid()))));
+    create policy "Signed-in reads published, own, staff all" on public.reviews for select to authenticated
+      using (status='published' or user_id=(select auth.uid()) or (select public.is_staff((select auth.uid()))));
+    create policy "Staff read subscribers" on public.newsletter_subscribers for select to authenticated
+      using ((select public.is_staff((select auth.uid()))));
+    create policy "Staff read settings" on public.site_settings for select to authenticated
+      using ((select public.is_staff((select auth.uid()))));
+  `);
+  const protectedCounts = () =>
+    db`select
+      (select count(*)::int from auth.users) as auth_users,
+      (select count(*)::int from public.user_roles) as roles,
+      (select count(*)::int from public.properties) as properties,
+      (select count(*)::int from public.bookings) as bookings,
+      (select count(*)::int from public.payments) as payments,
+      (select count(*)::int from public.conversations) as conversations,
+      (select count(*)::int from public.messages) as messages,
+      (select count(*)::int from realtime.messages) as realtime_messages`;
+  const countsBeforeReconciliation = await protectedCounts();
+  const reconciliationSql = readFileSync(
+    new URL(
+      "../docs/managed-proposals/005_hosted_authorization_reconciliation.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  )
+    .replace(/\r?\nBEGIN;\s*/i, "\n")
+    .replace(/\r?\nCOMMIT;\s*$/i, "");
+  const applyReconciliation = () => db.begin((sql) => sql.unsafe(reconciliationSql));
+  await applyReconciliation();
+  const reconciledPolicies = await db`
+    select tablename,policyname,qual from pg_policies
+    where schemaname='public' and tablename in
+      ('unit_allocations','reviews','newsletter_subscribers','site_settings')
+    order by tablename,policyname`;
+  for (const expected of [
+    ["unit_allocations", "Assigned property staff read allocations"],
+    ["reviews", "Read published own or managed reviews"],
+    ["newsletter_subscribers", "Managers read subscribers"],
+    ["site_settings", "Managers read settings"],
+  ]) {
+    assert(
+      reconciledPolicies.some(
+        (policy) => policy.tablename === expected[0] && policy.policyname === expected[1],
+      ),
+      `Missing reconciled policy ${expected[1]}`,
+    );
+  }
+  assert(
+    !reconciledPolicies.some((policy) => /is_staff|has_role/i.test(policy.qual ?? "")),
+    "No broad is_staff/has_role policy may remain on the four reconciled relations.",
+  );
+  assert(
+    reconciledPolicies.some(
+      (policy) =>
+        policy.tablename === "reviews" && policy.policyname === "Public reads published reviews",
+    ),
+    "Reconciliation must preserve anonymous access to published reviews.",
+  );
+  assert.deepEqual(
+    await protectedCounts(),
+    countsBeforeReconciliation,
+    "Authorization reconciliation must not change existing application/auth/message rows.",
+  );
+  await db`update auth.users set banned_until=now()+interval '5 minutes' where id=${support}`;
+  assert.equal(
+    (await asUser(support, (sql) => sql`select public.access_global_desk() as allowed`))[0].allowed,
+    false,
+    "Suspended staff must fail the shared staff identity predicate.",
+  );
+  await db`update auth.users set banned_until=null where id=${support}`;
+  const realtimeTopic = `typing:${thread}`;
+  await db`insert into realtime.messages(extension,topic,payload)
+    values('broadcast',${realtimeTopic},'{"synthetic":true}')`;
+  const asRealtimeIdentity = (user, action) =>
+    db.begin(async (sql) => {
+      await sql`set local role authenticated`;
+      await sql`select set_config('request.jwt.claim.sub',${user},true)`;
+      await sql`select set_config('request.jwt.claim.aal','aal2',true)`;
+      await sql`select set_config('realtime.topic',${realtimeTopic},true)`;
+      return action(sql);
+    });
+  assert.equal(
+    (await asRealtimeIdentity(guest, (sql) => sql`select topic from realtime.messages`)).length,
+    1,
+    "A conversation member can receive the private typing broadcast.",
+  );
+  assert.equal(
+    (await asRealtimeIdentity(other, (sql) => sql`select topic from realtime.messages`)).length,
+    0,
+    "A non-member cannot receive another customer's private typing broadcast.",
+  );
+  await asRealtimeIdentity(
+    guest,
+    (sql) =>
+      sql`insert into realtime.messages(extension,topic,payload)
+      values('broadcast',${realtimeTopic},'{"typing":true}')`,
+  );
+  await assert.rejects(
+    asRealtimeIdentity(
+      other,
+      (sql) =>
+        sql`insert into realtime.messages(extension,topic,payload)
+        values('broadcast',${realtimeTopic},'{"typing":true}')`,
+    ),
+    /row-level security/,
+  );
+  // The second application is a no-op with the exact accepted target policies.
+  await applyReconciliation();
+  await db.unsafe(`create policy "Unexpected legacy staff policy" on public.site_settings
+    for select to authenticated using ((select public.is_staff((select auth.uid()))))`);
+  const acceptedPolicyState = await db`
+    select tablename,policyname,qual from pg_policies
+    where schemaname='public' and tablename in
+      ('unit_allocations','reviews','newsletter_subscribers','site_settings')
+    order by tablename,policyname`;
+  await assert.rejects(applyReconciliation(), /AUTH_UNEXPECTED_BROAD_STAFF_POLICY/);
+  assert.deepEqual(
+    await db`
+      select tablename,policyname,qual from pg_policies
+      where schemaname='public' and tablename in
+        ('unit_allocations','reviews','newsletter_subscribers','site_settings')
+      order by tablename,policyname`,
+    acceptedPolicyState,
+    "Unexpected policy drift must abort without changing any policy.",
+  );
+  await db.unsafe('drop policy "Unexpected legacy staff policy" on public.site_settings');
+  const inventoryRows = await db.unsafe(
+    readFileSync(
+      new URL("../scripts/hosted-authorization-supplemental-inventory.sql", import.meta.url),
+      "utf8",
+    ),
+  );
+  assert(inventoryRows.some((row) => row.section === "owner_identity_status"));
+  assert(
+    inventoryRows.some(
+      (row) => row.section === "relation" && row.object_name === "realtime.messages",
+    ),
+  );
+  console.log(
+    "PASS P0 hosted authorization reconciliation proposal on disposable PostgreSQL: four legacy policies narrowed, suspension enforced, private typing channel membership enforced, idempotent reapply, supplemental inventory returns one result set",
+  );
+
   const manifest = async (client) => {
     const tables =
       await client`select schemaname,tablename,rowsecurity from pg_tables where schemaname in ('auth','public') order by 1,2`;
@@ -1995,6 +2155,16 @@ try {
   } finally {
     await restored.end();
   }
+} catch (error) {
+  const logPath = join(work, "postgres.log");
+  if (existsSync(logPath)) {
+    const failures = readFileSync(logPath, "utf8")
+      .split("\n")
+      .filter((line) => /ERROR|FATAL|PANIC|could not|terminating|shutdown/i.test(line))
+      .slice(-20);
+    if (failures.length) console.error(failures.join("\n"));
+  }
+  throw error;
 } finally {
   if (db) await db.end();
   if (started) run("pg_ctl", ["-D", data, "-m", "fast", "-w", "-t", "600", "stop"]);
