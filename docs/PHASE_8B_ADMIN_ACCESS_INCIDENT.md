@@ -254,7 +254,7 @@ is not a prerequisite to enter the workspace.
   owner-role changes their existing limits independently. The broader admin
   mutation budget remains. A targeted regression test checks that a named
   bucket still enforces its cap while unrelated scopes and actors have
-  independent budgets. Exact-head CI for this correction is pending.
+  independent budgets.
 - Local validation of the scoped-budget correction completed: ESLint passed,
   TypeScript passed, 34 Vitest files / 203 tests passed, and the production
   build passed after removing inherited Stripe variables from the temporary
@@ -262,6 +262,19 @@ is not a prerequisite to enter the workspace.
   correctly failed closed on an inherited `STRIPE_SECRET_KEY` variable; its
   value was not displayed. These results do not replace the isolated browser
   or hosted administrator acceptance checks.
+- Exact-head CI run
+  [51899507445](https://github.com/geezlesocial/urban-staycation/actions/runs/51899507445)
+  on `4a545f8b6d0ee2816370900a7fd3e5d867fda7bb` completed successfully. The
+  Windows credential check, secret scan, dependency audit, TypeScript, ESLint,
+  unit/routing/authorization tests, disposable PostgreSQL tests, production
+  build and native app checks all passed. Isolated browser acceptance passed
+  the CMS category/post/page/gallery/publishing/edit/archive flow at mobile
+  and desktop sizes. It also logged acceptance for 19 admin sections,
+  messaging/realtime/read receipts and isolation, MFA and role revocation,
+  caller-bound owner bootstrap, uploads to disposable private storage, and
+  responsive layouts. These tests used synthetic identities and an isolated
+  disposable database; they do not prove the operator's hosted project,
+  existing owner session or production permissions.
 - The PR remains open and draft. No owner was created or promoted; no hosted
   SQL, migration, policy attestation, secret, deployment, live payment, or
   running-server state was changed.
@@ -270,6 +283,6 @@ The incident is not resolved for the operator until managed authorization
 verification is complete, the required policy attestation is set through the
 approved configuration path, and the existing owner session passes server-side
 identity, verified-factor/AAL2 and role checks. Exact-head CI must also pass;
-the browser suite's CMS page-create failure has a separate, confirmed
-shared-rate-limit cause and a scoped-budget correction is awaiting exact-head
-CI. No bypass or privilege change is authorized by this diagnosis.
+exact-head CI now passes, but this does not clear the external
+managed-authorization gate. No bypass or privilege change is authorized by
+this diagnosis.
