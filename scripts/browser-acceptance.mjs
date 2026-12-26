@@ -1079,7 +1079,7 @@ try {
         assert.equal(editedMediaRecord.length, 1);
         assert.equal(editedMediaRecord[0].value.alt, "Updated city guide cover");
         assert.equal(editedMediaRecord[0].value.caption, "Synthetic media library caption");
-        page.once("dialog", (dialog) => dialog.accept());
+        panel.once("dialog", (dialog) => void dialog.accept());
         await managedAsset.getByRole("button", { name: "Archive asset" }).click();
         await mediaManager.getByText("No media matches this search.", { exact: true }).waitFor();
         const archivedMediaRecord = await database`
@@ -1123,7 +1123,7 @@ try {
           .locator("article")
           .filter({ hasText: "browser-cms-guide-cover.png" });
         await inUseMedia.getByText("In use", { exact: true }).waitFor();
-        page.once("dialog", (dialog) => dialog.accept());
+        panel.once("dialog", (dialog) => void dialog.accept());
         await inUseMedia.getByRole("button", { name: "Archive asset" }).click();
         await mediaPicker
           .getByRole("button", { name: /browser-cms-guide-cover\.png/ })
