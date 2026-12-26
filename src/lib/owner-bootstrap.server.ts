@@ -45,7 +45,7 @@ export async function bootstrapOwner(caller: Caller) {
   const policy = currentPolicy();
   if (!policy.allowed)
     throw new Error("Secure owner onboarding is not configured for this environment.");
-  limitActions("mutation", caller.userId, 3);
+  limitActions("mutation", caller.userId, 3, "owner-bootstrap");
   const {
     data: { user },
     error,
@@ -93,7 +93,7 @@ export async function changeGlobalRole(caller: Caller, change: GlobalRoleChange)
   const policy = currentPolicy();
   if (!policy.allowed || caller.claims?.aal !== "aal2")
     throw new Error("A verified MFA session is required.");
-  limitActions("mutation", caller.userId, 10);
+  limitActions("mutation", caller.userId, 10, "owner-role-change");
   const {
     data: { user },
     error,

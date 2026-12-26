@@ -182,7 +182,7 @@ export async function saveContent(
   command: Extract<Edit, { kind: "content_item" }>,
 ) {
   await requireStaff(caller, "content");
-  limitActions("mutation", caller.userId, 30);
+  limitActions("mutation", caller.userId, 30, "cms-content");
   if (!storageAvailable()) readableError();
 
   const fields = toFields(command);
@@ -283,7 +283,7 @@ export async function archiveContent(
   command: Extract<Edit, { kind: "content_archive" }>,
 ) {
   await requireStaff(caller, "content");
-  limitActions("mutation", caller.userId, 30);
+  limitActions("mutation", caller.userId, 30, "cms-content");
   if (!storageAvailable()) readableError();
   const key = keyFor(command.contentKind, command.slug);
   const found = await supabaseAdmin

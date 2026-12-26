@@ -97,7 +97,7 @@ async function quoteAmendment(caller: Caller, input: BookingAmendmentInput) {
     promoCode = promotion.code;
   }
 
-  limitActions("mutation", caller.userId, 12);
+  limitActions("mutation", caller.userId, 12, "booking-amendments");
   const built = await buildQuote(
     {
       slug: property.slug,

@@ -1,8 +1,9 @@
 # Phase 8B P0 administrator access incident
 
-**Status:** Optional service-credential coupling is corrected; genuine owner
-acceptance remains blocked by managed authorization verification. **No hosted
-configuration or database was changed.**
+**Status:** Current administrator denial is traced to the unset managed-policy
+attestation in secure staging. Owner acceptance remains blocked pending managed
+authorization verification. **No hosted configuration or database was
+changed.**
 
 ## Root cause
 
@@ -11,26 +12,20 @@ The administrator status request reaches `staffAccessStatus` in
 MFA claims or role, it calls `currentPolicy()` and returns
 `environment_not_ready` when any shared runtime-policy error exists.
 
-That shared policy incorrectly made `SUPABASE_SERVICE_ROLE_KEY` a required
-condition for the whole secure runtime. The local launcher intentionally clears
-inherited privileged values and does not load the encrypted server credential
-unless explicitly asked. The service key is used by CMS, private media and
-selected trusted mutations; it is not used by the staff identity, MFA or
-caller-bound `is_staff` / `has_role` checks. The mismatch therefore denied the
-entire administrator workspace when a separate feature credential was absent.
+The exact current failed condition is `STAFF_POLICY_VERIFIED`: `runtimePolicy()`
+in `src/lib/policy.server.ts` adds this error for secure staging or production
+unless the setting is exactly `true`. The local launcher confirms the
+Frankfurt staging project binding and matched publishable keys, but does not
+find the policy attestation. Thus the route exits before checking this
+session's identity, confirmed email, AAL2 or owner role. The profile redirect
+and UI's two-factor message cannot establish those server-side facts.
 
-The local read-only preflight also found a second, independent fail-closed
-condition: the managed authorization attestation `STAFF_POLICY_VERIFIED` is not
-set to `true`. The stored local DPAPI credential could not be accepted because
-its format check returned `malformed-secret-key-format`. The key was not
-printed, loaded or sent to Supabase. Fixing the first condition must not bypass
-the second: the managed authorization policies have not been independently
-verified in this session.
-
-The route's public generic error consequently concealed two different things:
-an application coupling bug and a real external security gate. A profile page,
-two-factor status message, HTTP 200 or synthetic CI role is not proof of the
-server-verified user identity, AAL2 claim, owner grant or hosted policy result.
+A separate historical coupling bug had also made the service-role credential
+a whole-workspace prerequisite. That was corrected in `bae6942`: current
+`runtimePolicy()` filters the optional service credential and provider keys
+from core staff authorization. The local DPAPI credential still reports
+`malformed-secret-key-format`; it was neither printed nor loaded. It affects
+CMS/media readiness only and is not the current dashboard denial.
 
 ## P0 recheck on 2026-12-26
 
@@ -50,12 +45,16 @@ failed its local format check, but it is not part of the current core access
 policy and must only disable CMS/media features.
 
 The guard was introduced by commit `06025c226d16b569afccd09f4bba10cb1c7d069b`
-on 2026-12-21. `1b2d6a2` later hardened local CMS credential loading and
-exposed the separate service-key coupling; `bae6942` removed that coupling.
-The remaining redirect is caused by the deliberate managed-policy attestation,
-not by the optional CMS key. The cited successful CI run used a synthetic
-`STAFF_POLICY_VERIFIED=true` fixture and did not read `.env.local` or verify
-the hosted schema.
+on 2026-12-21, before the cited `e8b045e` checkpoint. A source comparison
+confirms the same `STAFF_POLICY_VERIFIED` condition existed at `e8b045e`, so
+the available Git history does not support attributing today's redirect to the
+later CMS/media changes. The current local secure staging configuration is
+missing the attestation. The earlier local process/environment configuration
+that reportedly allowed access is not preserved in the repository, so the
+reason that prior run passed cannot be established from code history alone.
+The service-key coupling was later removed by `bae6942`. CI uses synthetic
+hosted settings that include `STAFF_POLICY_VERIFIED=true`; it does not read
+`.env.local` or verify the managed staging schema.
 
 The running app returned the launcher readiness marker on port 8082; port
 8081 did not respond. The listener was left untouched. Its Node process start
@@ -76,13 +75,13 @@ application rows, and is not itself sufficient acceptance evidence.
 
 ## Regression origin and why earlier checks missed it
 
-- `06025c2` introduced the shared runtime policy and required the service key
-  in that policy.
-- `1b2d6a2` hardened the local credential path and changed ordinary startup to
-  leave that key unloaded unless explicitly requested. The policy contract was
-  not separated into core authorization and optional trusted-service readiness.
-- The media/CMS commits after the cited `e8b045e` checkpoint did not change the
-  staff route guard. They did not introduce a new staff-role rule.
+- `06025c2` introduced secure-environment policy and the managed-policy
+  attestation gate. The gate was already present at `e8b045e`.
+- `1b2d6a2` hardened local credential loading; `bae6942` later separated the
+  optional service credential from core staff access.
+- No inspected CMS/media change after `e8b045e` introduced the current failed
+  admin condition. The current local secure configuration lacks the required
+  attestation. The prior local environment cannot be reconstructed from Git.
 - CI uses synthetic hosted settings that include a service-key fixture and a
   verified-policy fixture. It does not read this operator's `.env.local`, DPAPI
   file, running process environment, hosted Auth session or real managed
@@ -239,10 +238,30 @@ is not a prerequisite to enter the workspace.
   on `9ac70fa7641e97f1282bf7a834000257db19f2d7` then confirmed that the submit
   event fired and same-origin mutation/list requests returned HTTP 200, while
   the matching row count remained zero. A 200 from the framework server
-  function is not proof that the mutation succeeded. The next diagnostic
-  retains only the short-lived Sonner toast text so a safe application error
-  can be distinguished from a swallowed or serialized server-function error.
-  It does not capture request bodies or record contents.
+  function is not proof that the mutation succeeded. The test retained the
+  short-lived Sonner toast text, distinguishing the rate-limit error from a
+  swallowed or serialized server-function error. It did not capture request
+  bodies or record contents.
+- Exact-head CI run
+  [51896032133](https://github.com/geezlesocial/urban-staycation/actions/runs/51896032133)
+  on `83a76eb2bed7e14e8f1316d3daa59643a41afcb8` captured the toast
+  “Too many requests. Wait a minute and try again.” The rate limiter keyed all
+  `mutation` actions only by area and actor, so unrelated admin, media, CMS and
+  onboarding operations consumed the same 30-request bucket used by
+  `saveContent`. The page create was rejected by that shared budget before its
+  insert. The code now supports named per-feature buckets and gives CMS
+  content, CMS media, property media, booking amendments, owner bootstrap and
+  owner-role changes their existing limits independently. The broader admin
+  mutation budget remains. A targeted regression test checks that a named
+  bucket still enforces its cap while unrelated scopes and actors have
+  independent budgets. Exact-head CI for this correction is pending.
+- Local validation of the scoped-budget correction completed: ESLint passed,
+  TypeScript passed, 34 Vitest files / 203 tests passed, and the production
+  build passed after removing inherited Stripe variables from the temporary
+  build shell. No payment credentials were used. The first build attempt
+  correctly failed closed on an inherited `STRIPE_SECRET_KEY` variable; its
+  value was not displayed. These results do not replace the isolated browser
+  or hosted administrator acceptance checks.
 - The PR remains open and draft. No owner was created or promoted; no hosted
   SQL, migration, policy attestation, secret, deployment, live payment, or
   running-server state was changed.
@@ -251,5 +270,6 @@ The incident is not resolved for the operator until managed authorization
 verification is complete, the required policy attestation is set through the
 approved configuration path, and the existing owner session passes server-side
 identity, verified-factor/AAL2 and role checks. Exact-head CI must also pass;
-the CMS browser timeout is separately under investigation. No bypass or
-privilege change is authorized by this diagnosis.
+the browser suite's CMS page-create failure has a separate, confirmed
+shared-rate-limit cause and a scoped-budget correction is awaiting exact-head
+CI. No bypass or privilege change is authorized by this diagnosis.

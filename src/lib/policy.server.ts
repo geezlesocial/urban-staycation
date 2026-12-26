@@ -111,14 +111,21 @@ export function createLimiter(maxKeys = 4096) {
     return true;
   };
 }
-const allow = createLimiter();
+export function createActionLimiter(maxKeys = 4096) {
+  const allow = createLimiter(maxKeys);
+  return (area: string, actor: string, limit: number, scope = "global", now = Date.now()) =>
+    allow(`${area}|${scope}|${actor}`, limit, now);
+}
+const allowAction = createActionLimiter();
 export function limitActions(
   area: "messages" | "report" | "mutation" | "transcript",
   actor: string,
   maximum: number,
+  scope?: string,
 ) {
-  if (!allow(area + "|" + actor, maximum)) {
-    securityEvent("rate_limit", area);
+  const limitScope = scope ?? "global";
+  if (!allowAction(area, actor, maximum, limitScope)) {
+    securityEvent("rate_limit", `${area}:${limitScope}`);
     throw new Error("Too many requests. Wait a minute and try again.");
   }
 }

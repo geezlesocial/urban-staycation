@@ -57,7 +57,7 @@ const photoUploadRequestSchema = z.object({
 export async function createPhotoUpload(caller: Caller, input: unknown) {
   await requireStaff(caller, "properties");
   if (!uploadsEnabled()) throw new Error("Property uploads disabled");
-  limitActions("mutation", caller.userId, 30);
+  limitActions("mutation", caller.userId, 30, "property-media");
   if (!(await privateImageBucketReady("property-images")))
     throw new Error("Property uploads need a verified private storage bucket on this server.");
   const request = photoUploadRequestSchema.parse(input);
@@ -108,7 +108,7 @@ const photoUploadConfirmationSchema = z.object({
 export async function confirmPhotoUpload(caller: Caller, input: unknown) {
   await requireStaff(caller, "properties");
   if (!uploadsEnabled()) throw new Error("Property uploads disabled");
-  limitActions("mutation", caller.userId, 30);
+  limitActions("mutation", caller.userId, 30, "property-media");
   if (!(await privateImageBucketReady("property-images")))
     throw new Error("Property uploads need a verified private storage bucket on this server.");
   const request = photoUploadConfirmationSchema.parse(input);

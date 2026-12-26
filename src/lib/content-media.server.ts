@@ -66,7 +66,7 @@ const uploadRequest = z.object({
 
 export async function requestContentMediaUpload(caller: Caller, input: unknown) {
   await requireStaff(caller, "content");
-  limitActions("mutation", caller.userId, 30);
+  limitActions("mutation", caller.userId, 30, "cms-media");
   if (!(await privateBucketReady()))
     throw new Error("CMS media uploads need a verified private storage bucket on this server.");
   const request = uploadRequest.parse(input);
@@ -116,7 +116,7 @@ async function signedPreview(record: ContentMediaRecord) {
 
 export async function confirmContentMediaUpload(caller: Caller, input: unknown) {
   await requireStaff(caller, "content");
-  limitActions("mutation", caller.userId, 30);
+  limitActions("mutation", caller.userId, 30, "cms-media");
   if (!(await privateBucketReady()))
     throw new Error("CMS media uploads need a verified private storage bucket on this server.");
   const request = confirmRequest.parse(input);
@@ -260,7 +260,7 @@ async function saveMediaRecord(id: string, expectedUpdatedAt: string, record: Co
 
 export async function updateContentMediaMetadata(caller: Caller, input: unknown) {
   await requireStaff(caller, "content");
-  limitActions("mutation", caller.userId, 30);
+  limitActions("mutation", caller.userId, 30, "cms-media");
   if (!(await privateBucketReady()))
     throw new Error("CMS media management needs a verified private storage bucket on this server.");
   const request = updateContentMediaMetadataSchema.parse(input);
@@ -279,7 +279,7 @@ export async function updateContentMediaMetadata(caller: Caller, input: unknown)
 
 export async function setContentMediaArchived(caller: Caller, input: unknown) {
   await requireStaff(caller, "content");
-  limitActions("mutation", caller.userId, 30);
+  limitActions("mutation", caller.userId, 30, "cms-media");
   if (!(await privateBucketReady()))
     throw new Error("CMS media management needs a verified private storage bucket on this server.");
   const request = setContentMediaArchivedSchema.parse(input);

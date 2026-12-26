@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { runtimePolicy, createLimiter } from "@/lib/policy.server";
+import { runtimePolicy, createActionLimiter, createLimiter } from "@/lib/policy.server";
 import { nativeSupabaseEnvironmentErrors } from "@/lib/supabase-environment";
 import { staffRole, type Caller } from "@/lib/access.server";
 
@@ -254,5 +254,13 @@ describe("Privileged deployment boundaries", () => {
     expect(allow("second", 1, 1)).toBe(true);
     expect(allow("third", 1, 1)).toBe(false);
     expect(allow("third", 1, 60000)).toBe(true);
+  });
+  it("keeps named mutation rate-limit budgets independent per actor", () => {
+    const allow = createActionLimiter();
+    for (let attempt = 0; attempt < 30; attempt++)
+      expect(allow("mutation", "owner-a", 30, "cms-content", attempt)).toBe(true);
+    expect(allow("mutation", "owner-a", 30, "cms-content", 30)).toBe(false);
+    expect(allow("mutation", "owner-a", 60, "admin-global", 30)).toBe(true);
+    expect(allow("mutation", "owner-b", 30, "cms-content", 30)).toBe(true);
   });
 });
