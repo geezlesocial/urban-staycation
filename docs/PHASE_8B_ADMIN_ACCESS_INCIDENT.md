@@ -209,18 +209,23 @@ is not a prerequisite to enter the workspace.
   acceptance against the current source is still unproven.
 - Exact-head CI run
   [51891574806](https://github.com/geezlesocial/urban-staycation/actions/runs/51891574806)
-  on `4c7c18bde070b42183c719e6e09f07ae3a03313b` failed only in isolated browser
-  acceptance; Windows credential validation passed. The failure annotation
-  reports a 45-second locator timeout during CMS page creation/public
-  rendering. It does not identify the specific locator. Downloading the
-  detailed Actions log failed because the runner log endpoint could not be
-  reached from this shell. This is not evidence of an administrator-access
-  failure or a confirmed CMS product defect.
-- The browser acceptance script now labels the page workflow at each boundary:
-  opening the editor, filling, submission, saved-record visibility, public
-  navigation and body rendering. This diagnostic-only change is intended to
-  make the next exact-head result identify the failing operation; it does not
-  change application behavior or authorization.
+  on `4c7c18bde070b42183c719e6e09f07ae3a03313b` failed in isolated browser
+  acceptance after a 45-second CMS page-create/public-rendering wait; Windows
+  credential validation passed. The diagnostic-only checkpoint in
+  `ecd9b8911627c2673c0c56ba8f334af9b42ac4d4` split that flow into phases.
+  Exact-head CI run
+  [51893171044](https://github.com/geezlesocial/urban-staycation/actions/runs/51893171044)
+  then pinpointed the 45-second timeout to “wait for saved record in admin
+  list.” That result means the saved page was not visible in the admin UI; it
+  did not establish whether the database insert failed or list refresh/parsing
+  failed. The next browser diagnostic checks the disposable DB row count,
+  invalid form controls and visible messages, without changing application
+  behavior. Detailed log download failed because the runner log endpoint could
+  not be reached from this shell.
+- The protected staging deploy has no repository `staging` Actions environment,
+  and the required repository-level staging variable/secret names were absent
+  in a read-only GitHub metadata check. No attempt was made to create an
+  environment, add values or deploy. Hosted staging remains unconfigured.
 - The PR remains open and draft. No owner was created or promoted; no hosted
   SQL, migration, policy attestation, secret, deployment, live payment, or
   running-server state was changed.

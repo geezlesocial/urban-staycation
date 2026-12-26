@@ -1263,7 +1263,41 @@ try {
         step = "CMS page creation: submit form";
         await pageEditor.getByRole("button", { name: "Create page" }).click();
         step = "CMS page creation: wait for saved record in admin list";
-        await panel.getByRole("heading", { name: pageTitle, exact: true }).waitFor();
+        try {
+          await panel
+            .getByRole("heading", { name: pageTitle, exact: true })
+            .waitFor({ timeout: 10000 });
+        } catch (error) {
+          let persistedRecordCount = -1;
+          try {
+            const rows = await database`
+              select count(*)::int as count
+              from public.site_settings
+              where key = ${"cms:v1:page:" + pageSlug}
+            `;
+            persistedRecordCount = Number(rows[0]?.count ?? 0);
+          } catch {
+            // Preserve the original timeout while reporting only whether the disposable DB check ran.
+          }
+          const validationErrors = await pageEditor
+            .locator(":invalid")
+            .count()
+            .catch(() => -1);
+          const visibleMessages = await panel
+            .locator('[role="alert"], [data-sonner-toast]')
+            .allTextContents()
+            .catch(() => []);
+          throw new Error(
+            "Saved page did not appear in the admin list; disposable database row count=" +
+              persistedRecordCount +
+              ", invalid form control count=" +
+              validationErrors +
+              ", visible messages=" +
+              JSON.stringify(visibleMessages.map((message) => message.slice(0, 240))) +
+              "; original wait: " +
+              (error instanceof Error ? error.message : String(error)),
+          );
+        }
         step = "CMS public page: navigate to published page";
         await panel.goto("/pages/" + pageSlug);
         step = "CMS public page: wait for published body";
