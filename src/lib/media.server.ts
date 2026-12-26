@@ -5,6 +5,13 @@ import { includeDemoData } from "./env.server";
 import { publicClient } from "./supabase-public.server";
 import { imageType } from "./messages";
 import { propertyImageMetadataError } from "./property-upload-policy";
+import { limitActions } from "./policy.server";
+import {
+  issueMediaUploadTicket,
+  mediaUploadMaxBytes,
+  privateImageBucketReady,
+  verifyMediaUploadTicket,
+} from "./media-upload-session.server";
 
 export async function storeImage(
   bucket: "chat-attachments" | "property-images",
@@ -49,6 +56,9 @@ const photoUploadRequestSchema = z.object({
 export async function createPhotoUpload(caller: Caller, input: unknown) {
   await requireStaff(caller, "properties");
   if (!uploadsEnabled()) throw new Error("Property uploads disabled");
+  limitActions("mutation", caller.userId, 30);
+  if (!(await privateImageBucketReady("property-images")))
+    throw new Error("Property uploads need a verified private storage bucket on this server.");
   const request = photoUploadRequestSchema.parse(input);
   const metadataError = propertyImageMetadataError({
     name: request.name,
@@ -62,23 +72,34 @@ export async function createPhotoUpload(caller: Caller, input: unknown) {
   const ext = extension === "jpeg" ? "jpg" : extension;
   if (ext !== "jpg" && ext !== "png" && ext !== "webp")
     throw new Error("Choose a JPEG, PNG or WebP image.");
-  const name = `${crypto.randomUUID()}.${ext}`;
+  const id = crypto.randomUUID();
+  const name = `${id}.${ext}`;
+  const objectPath = `${request.propertyId}/${name}`;
+  const now = Date.now();
+  const originalName = (request.name.split(/[\\/]/).pop() ?? "image").slice(0, 180);
+  const ticket = issueMediaUploadTicket({
+    version: 1,
+    id,
+    purpose: "property-image",
+    actorId: caller.userId,
+    bucket: "property-images",
+    objectPath,
+    originalName,
+    contentType: request.type as "image/jpeg" | "image/png" | "image/webp",
+    size: request.size,
+    issuedAt: now,
+    expiresAt: now + 30 * 60 * 1000,
+    resourceId: request.propertyId,
+  });
   const { data, error } = await supabaseAdmin.storage
     .from("property-images")
-    .createSignedUploadUrl(`${request.propertyId}/${name}`, { upsert: false });
+    .createSignedUploadUrl(objectPath, { upsert: false });
   if (error || !data) throw new Error("Image storage is unavailable. Try again later.");
-  return { name, token: data.token };
+  return { name, token: data.token, ticket };
 }
 
 const photoUploadConfirmationSchema = z.object({
-  propertyId: z.uuid(),
-  name: z.string().regex(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.(jpg|png|webp)$/),
-  size: z
-    .number()
-    .int()
-    .positive()
-    .max(5 * 1024 * 1024),
-  type: z.enum(["image/jpeg", "image/png", "image/webp"]),
+  ticket: z.string().min(1).max(4096),
   alt: z.string().trim().min(1).max(120),
   position: z.number().int().min(0).max(9999),
 });
@@ -86,13 +107,28 @@ const photoUploadConfirmationSchema = z.object({
 export async function confirmPhotoUpload(caller: Caller, input: unknown) {
   await requireStaff(caller, "properties");
   if (!uploadsEnabled()) throw new Error("Property uploads disabled");
+  limitActions("mutation", caller.userId, 30);
+  if (!(await privateImageBucketReady("property-images")))
+    throw new Error("Property uploads need a verified private storage bucket on this server.");
   const request = photoUploadConfirmationSchema.parse(input);
-  const extension = request.name.split(".").pop();
+  const session = verifyMediaUploadTicket(request.ticket, {
+    actorId: caller.userId,
+    purpose: "property-image",
+  });
+  if (session.bucket !== "property-images" || !session.resourceId)
+    throw new Error("This upload is not authorized for a property.");
+  const propertyId = session.resourceId;
+  const name = session.objectPath.split("/").at(-1) ?? "";
+  const parsedPath = photoPath.safeParse({ propertyId, name });
+  if (!parsedPath.success || session.objectPath !== `${propertyId}/${name}`)
+    throw new Error("This upload is not authorized for the current property.");
+  const extension = name.split(".").pop();
   const expectedType = extension === "jpg" ? "image/jpeg" : `image/${extension}`;
-  if (request.type !== expectedType) throw new Error("The file type does not match the image.");
+  if (session.contentType !== expectedType)
+    throw new Error("The file type does not match the image.");
   const db = caller.supabase;
-  checked(await db.from("properties").select("id").eq("id", request.propertyId).single());
-  const objectPath = `${request.propertyId}/${request.name}`;
+  checked(await db.from("properties").select("id").eq("id", propertyId).single());
+  const objectPath = session.objectPath;
   const { data: object, error } = await supabaseAdmin.storage
     .from("property-images")
     .download(objectPath);
@@ -107,18 +143,18 @@ export async function confirmPhotoUpload(caller: Caller, input: unknown) {
     throw new Error("The uploaded file is not a supported image.");
   }
   if (
-    object.size !== request.size ||
-    object.size > 5 * 1024 * 1024 ||
-    actualType !== request.type
+    object.size !== session.size ||
+    object.size > mediaUploadMaxBytes ||
+    actualType !== session.contentType
   ) {
     await supabaseAdmin.storage.from("property-images").remove([objectPath]);
     throw new Error("The uploaded image failed size or file-signature verification.");
   }
-  const url = `/api/public/photos/${request.propertyId}/${request.name}`;
+  const url = `/api/public/photos/${propertyId}/${name}`;
   const existing = await db
     .from("property_images")
     .select("id")
-    .eq("property_id", request.propertyId)
+    .eq("property_id", propertyId)
     .eq("url", url)
     .maybeSingle();
   if (existing.error) checked(existing);
@@ -126,15 +162,23 @@ export async function confirmPhotoUpload(caller: Caller, input: unknown) {
   const result = await db
     .from("property_images")
     .insert({
-      property_id: request.propertyId,
+      property_id: propertyId,
       url,
       alt: request.alt,
       sort_order: request.position,
     })
     .select("id")
     .single();
-  if (result.error && result.status >= 400 && result.status < 500)
+  if (result.error && result.status >= 400 && result.status < 500) {
+    const replay = await db
+      .from("property_images")
+      .select("id")
+      .eq("property_id", propertyId)
+      .eq("url", url)
+      .maybeSingle();
+    if (!replay.error && replay.data) return replay.data.id;
     await supabaseAdmin.storage.from("property-images").remove([objectPath]);
+  }
   return checked(result).id;
 }
 

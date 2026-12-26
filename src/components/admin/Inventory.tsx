@@ -360,10 +360,7 @@ function Gallery({
       );
       await confirmPhoto({
         data: {
-          propertyId: property.id,
-          name: target.name,
-          size: item.file.size,
-          type: item.file.type as "image/jpeg" | "image/png" | "image/webp",
+          ticket: target.ticket,
           alt: item.alt.trim(),
           position,
         },

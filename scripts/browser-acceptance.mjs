@@ -992,6 +992,22 @@ try {
             input instanceof HTMLInputElement && input.value.startsWith("/api/public/cms-media/"),
           await cmsImageUrlInput.elementHandle(),
         );
+        const mediaPicker = categoryEditor
+          .locator("details")
+          .filter({ hasText: "Select from media library" })
+          .first();
+        await mediaPicker.locator(":scope > summary").click();
+        await mediaPicker.getByLabel("Search media library").fill("browser-cms-guide-cover.png");
+        const searchedMedia = mediaPicker.getByRole("button", {
+          name: /browser-cms-guide-cover\.png/,
+        });
+        await searchedMedia.waitFor();
+        assert.equal(
+          await searchedMedia.count(),
+          1,
+          "Filename search should return the matching persisted media item.",
+        );
+        await searchedMedia.click();
         const cmsImageUrl = await cmsImageUrlInput.inputValue();
         const cmsMediaRecord = await database`
           select value from public.site_settings

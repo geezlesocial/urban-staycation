@@ -28,14 +28,7 @@ export const confirmPhoto = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
     z.object({
-      propertyId: z.uuid(),
-      name: z.string().min(1).max(255),
-      size: z
-        .number()
-        .int()
-        .positive()
-        .max(5 * 1024 * 1024),
-      type: z.enum(["image/jpeg", "image/png", "image/webp"]),
+      ticket: z.string().min(1).max(4096),
       alt: z.string().trim().min(1).max(120),
       position: z.number().int().min(0).max(9999),
     }),

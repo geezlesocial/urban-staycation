@@ -1,0 +1,119 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { z } from "zod";
+import { supabaseAdmin } from "@/integrations/supabase/client.server";
+
+export const mediaUploadMaxBytes = 5 * 1024 * 1024;
+const sessionLifetimeMs = 30 * 60 * 1000;
+
+export const mediaUploadSessionSchema = z
+  .object({
+    version: z.literal(1),
+    id: z.uuid(),
+    purpose: z.enum(["cms-image", "property-image"]),
+    actorId: z.uuid(),
+    bucket: z.enum(["cms-media", "property-images"]),
+    objectPath: z.string().min(1).max(200),
+    originalName: z.string().trim().min(1).max(180),
+    contentType: z.enum(["image/jpeg", "image/png", "image/webp"]),
+    size: z.number().int().positive().max(mediaUploadMaxBytes),
+    issuedAt: z.number().int().positive(),
+    expiresAt: z.number().int().positive(),
+    resourceId: z.uuid().optional(),
+  })
+  .refine(
+    (session) =>
+      (session.purpose === "cms-image" && session.bucket === "cms-media" && !session.resourceId) ||
+      (session.purpose === "property-image" &&
+        session.bucket === "property-images" &&
+        Boolean(session.resourceId)),
+    "Upload purpose does not match its storage scope.",
+  )
+  .refine((session) => {
+    const extension =
+      session.contentType === "image/jpeg"
+        ? "jpg"
+        : session.contentType === "image/png"
+          ? "png"
+          : "webp";
+    const prefix = session.purpose === "cms-image" ? session.actorId : session.resourceId;
+    return session.objectPath === `${prefix}/${session.id}.${extension}`;
+  }, "Upload object path does not match the signed identity and file type.")
+  .refine((session) => session.expiresAt > session.issuedAt, "Upload ticket expiry is invalid.");
+
+export type MediaUploadSession = z.infer<typeof mediaUploadSessionSchema>;
+export type MediaUploadPurpose = MediaUploadSession["purpose"];
+
+function signingKey() {
+  const key = process.env["SUPABASE_SERVICE_ROLE_KEY"];
+  if (!key) throw new Error("Media upload signing is not configured.");
+  return key;
+}
+
+export function issueMediaUploadTicket(session: MediaUploadSession, key = signingKey()) {
+  const claims = mediaUploadSessionSchema.parse(session);
+  if (claims.expiresAt - claims.issuedAt > sessionLifetimeMs)
+    throw new Error("Upload authorization lifetime is too long.");
+  const payload = Buffer.from(JSON.stringify(claims)).toString("base64url");
+  const signature = createHmac("sha256", key).update(payload).digest("base64url");
+  return `${payload}.${signature}`;
+}
+
+export function verifyMediaUploadTicket(
+  ticket: string,
+  expected: { actorId: string; purpose: MediaUploadPurpose },
+  key = signingKey(),
+  now = Date.now(),
+): MediaUploadSession {
+  if (ticket.length > 4096) throw new Error("Upload authorization is invalid.");
+  const [payload, suppliedSignature, ...rest] = ticket.split(".");
+  if (!payload || !suppliedSignature || rest.length)
+    throw new Error("Upload authorization is invalid.");
+  const expectedSignature = createHmac("sha256", key).update(payload).digest();
+  let actualSignature: Buffer;
+  try {
+    actualSignature = Buffer.from(suppliedSignature, "base64url");
+  } catch {
+    throw new Error("Upload authorization is invalid.");
+  }
+  if (
+    actualSignature.length !== expectedSignature.length ||
+    !timingSafeEqual(actualSignature, expectedSignature)
+  )
+    throw new Error("Upload authorization is invalid.");
+
+  let decoded: unknown;
+  try {
+    decoded = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+  } catch {
+    throw new Error("Upload authorization is invalid.");
+  }
+  const parsed = mediaUploadSessionSchema.safeParse(decoded);
+  if (!parsed.success) throw new Error("Upload authorization is invalid.");
+  const session = parsed.data;
+  if (
+    session.actorId !== expected.actorId ||
+    session.purpose !== expected.purpose ||
+    session.expiresAt - session.issuedAt > sessionLifetimeMs ||
+    session.issuedAt > now + 60_000 ||
+    session.expiresAt <= now
+  )
+    throw new Error("Upload authorization expired or does not match this request.");
+  return session;
+}
+
+export async function privateImageBucketReady(bucket: "cms-media" | "property-images") {
+  if (!process.env["SUPABASE_SERVICE_ROLE_KEY"]) return false;
+  try {
+    const { data, error } = await supabaseAdmin.storage.getBucket(bucket);
+    const requiredTypes = ["image/jpeg", "image/png", "image/webp"];
+    return Boolean(
+      !error &&
+      data?.public === false &&
+      data.file_size_limit === mediaUploadMaxBytes &&
+      data.allowed_mime_types?.length === requiredTypes.length &&
+      requiredTypes.every((type) => data.allowed_mime_types?.includes(type)),
+    );
+  } catch {
+    return false;
+  }
+}

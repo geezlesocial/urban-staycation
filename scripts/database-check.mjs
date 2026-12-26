@@ -130,6 +130,90 @@ try {
     await sql`update properties set name='Edited',status='published' where id=${property}`;
     await sql`insert into units(id,property_id,name,base_price_minor) values(${unit},${property},'Test',10000)`;
   });
+
+  // This proposal is loaded only into this freshly initialized disposable PostgreSQL instance.
+  const mediaSchemaProposal = readFileSync(
+    new URL("../docs/managed-proposals/011_media_library_schema.sql", import.meta.url),
+    "utf8",
+  );
+  await db.unsafe(mediaSchemaProposal);
+  await db.unsafe(mediaSchemaProposal);
+  assert.equal(
+    (await db`select count(*)::int as count from media_schema_versions where version=1`)[0].count,
+    1,
+  );
+  assert.equal(
+    (
+      await db`select count(*)::int as count from pg_class c join pg_namespace n on n.oid=c.relnamespace
+      where n.nspname='public' and c.relname in (
+        'media_assets','media_upload_sessions','media_derivatives','media_usage_references',
+        'media_collections','media_collection_items','media_processing_jobs','media_audit_events'
+      ) and c.relrowsecurity`
+    )[0].count,
+    8,
+  );
+  assert.equal(
+    (
+      await db`select has_table_privilege('authenticated','public.media_assets','select') as allowed`
+    )[0].allowed,
+    false,
+  );
+  assert.equal(
+    (await db`select has_table_privilege('anon','public.media_assets','select') as allowed`)[0]
+      .allowed,
+    false,
+  );
+  const mediaAsset = randomUUID();
+  const mediaObjectPath = `${property}/${mediaAsset}.webp`;
+  await db`insert into media_assets(
+    id,owner_user_id,property_id,bucket,object_path,original_filename,mime_type,file_size_bytes,
+    sha256_hex,width,height,alt_text,processing_status
+  ) values (
+    ${mediaAsset},${owner},${property},'property-images',${mediaObjectPath},'room.webp',
+    'image/webp',2048,${"a".repeat(64)},1200,800,'Room photo','ready'
+  )`;
+  await assert.rejects(
+    db`insert into media_assets(owner_user_id,property_id,bucket,object_path,original_filename,mime_type,file_size_bytes)
+      values(${owner},${property},'public','invalid/path','bad.exe','application/octet-stream',10)`,
+    /check constraint|violates check/i,
+  );
+  await assert.rejects(
+    db`insert into media_assets(owner_user_id,property_id,bucket,object_path,original_filename,mime_type,file_size_bytes)
+      values(${owner},${property},'property-images',${mediaObjectPath},'duplicate.webp','image/webp',10)`,
+    /duplicate key|unique constraint/i,
+  );
+  const mediaSessionId = randomUUID();
+  const sessionPath = `${property}/${randomUUID()}.webp`;
+  await db`insert into media_upload_sessions(
+    id,actor_user_id,purpose,property_id,bucket,object_path,original_filename,mime_type,
+    expected_size_bytes,token_sha256_hex,expires_at
+  ) values (
+    ${mediaSessionId},${owner},'property-image',${property},'property-images',${sessionPath},
+    'room.webp','image/webp',2048,${"b".repeat(64)},now()+interval '15 minutes'
+  )`;
+  await db`insert into media_usage_references(
+    asset_id,target_kind,property_id,unit_id,slot_key,created_by
+  ) values (${mediaAsset},'unit',${property},${unit},'gallery:0',${owner})`;
+  const unrelatedProperty = randomUUID();
+  await db`insert into properties(id,name,slug,property_type,destination_id,timezone,currency)
+    values(${unrelatedProperty},'Scope test','scope-test','loft',${destination},'UTC','PHP')`;
+  await assert.rejects(
+    db`insert into media_assets(
+      owner_user_id,property_id,unit_id,bucket,object_path,original_filename,mime_type,file_size_bytes
+    ) values (
+      ${owner},${unrelatedProperty},${unit},'property-images',${unrelatedProperty + "/mismatch.webp"},
+      'mismatch.webp','image/webp',100
+    )`,
+    /MEDIA_UNIT_PROPERTY_SCOPE_MISMATCH|check constraint/i,
+  );
+  await assert.rejects(
+    db`delete from media_assets where id=${mediaAsset}`,
+    /foreign key|still referenced/i,
+  );
+  console.log(
+    "PASS media proposal: idempotent apply, private role grants, indexed records, unique object paths, unit/property scope, and referenced-asset delete protection",
+  );
+
   await asUser(guest, async (sql) => {
     assert.equal((await sql`update properties set name='Wrong' returning id`).length, 0);
     assert.equal((await sql`select name from properties`)[0].name, "Edited");

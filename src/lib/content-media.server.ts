@@ -6,9 +6,15 @@ import { securityEvent, limitActions } from "./policy.server";
 import { propertyImageMetadataError } from "./property-upload-policy";
 import { contentMediaObjectPath, contentMediaPublicUrl } from "./content-media-policy";
 import { publishedContentUsesMedia } from "./content.server";
+import {
+  mediaUploadMaxBytes,
+  privateImageBucketReady,
+  issueMediaUploadTicket,
+  verifyMediaUploadTicket,
+} from "./media-upload-session.server";
 import type { Json } from "@/integrations/supabase/types";
 
-const maxImageSize = 5 * 1024 * 1024;
+const maxImageSize = mediaUploadMaxBytes;
 const recordKey = (id: string) => `media:v1:${id}`;
 const recordKeyPattern = /^media:v1:([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/i;
 
@@ -27,6 +33,7 @@ export type ContentMediaRecord = z.infer<typeof contentMediaRecordSchema>;
 export type ContentMediaItem = Omit<ContentMediaRecord, "objectPath" | "createdBy"> & {
   previewUrl: string;
   inUse: boolean;
+  usageKnown: boolean;
 };
 
 function mediaEnabled() {
@@ -40,22 +47,9 @@ let bucketStatus: { checkedAt: number; ready: boolean } | null = null;
 async function privateBucketReady() {
   if (!mediaEnabled()) return false;
   if (bucketStatus && Date.now() - bucketStatus.checkedAt < 30_000) return bucketStatus.ready;
-  try {
-    const { data, error } = await supabaseAdmin.storage.getBucket("cms-media");
-    const requiredTypes = ["image/jpeg", "image/png", "image/webp"];
-    const allowedTypes = data?.allowed_mime_types ?? [];
-    const ready =
-      !error &&
-      data?.public === false &&
-      data.file_size_limit === maxImageSize &&
-      allowedTypes.length === requiredTypes.length &&
-      requiredTypes.every((type) => allowedTypes.includes(type));
-    bucketStatus = { checkedAt: Date.now(), ready };
-    return ready;
-  } catch {
-    bucketStatus = { checkedAt: Date.now(), ready: false };
-    return false;
-  }
+  const ready = await privateImageBucketReady("cms-media");
+  bucketStatus = { checkedAt: Date.now(), ready };
+  return ready;
 }
 
 const uploadRequest = z.object({
@@ -77,21 +71,32 @@ export async function requestContentMediaUpload(caller: Caller, input: unknown) 
   if (ext !== "jpg" && ext !== "png" && ext !== "webp")
     throw new Error("Choose a JPEG, PNG or WebP image.");
   const id = crypto.randomUUID();
-  const objectName = `${crypto.randomUUID()}.${ext}`;
+  const objectName = `${id}.${ext}`;
   const objectPath = contentMediaObjectPath(caller.userId, objectName);
+  const now = Date.now();
+  const originalName = (request.name.split(/[\\/]/).pop() ?? "image").slice(0, 180);
+  const ticket = issueMediaUploadTicket({
+    version: 1,
+    id,
+    purpose: "cms-image",
+    actorId: caller.userId,
+    bucket: "cms-media",
+    objectPath,
+    originalName,
+    contentType: request.type as "image/jpeg" | "image/png" | "image/webp",
+    size: request.size,
+    issuedAt: now,
+    expiresAt: now + 30 * 60 * 1000,
+  });
   const { data, error } = await supabaseAdmin.storage
     .from("cms-media")
     .createSignedUploadUrl(objectPath, { upsert: false });
   if (error || !data) throw new Error("CMS media storage is unavailable. Try again later.");
-  return { id, objectPath, name: request.name.split(/[\\/]/).pop() ?? "image", token: data.token };
+  return { id, objectPath, name: originalName, token: data.token, ticket };
 }
 
 const confirmRequest = z.object({
-  id: z.uuid(),
-  objectPath: z.string().min(1).max(150),
-  name: z.string().trim().min(1).max(180),
-  type: z.enum(["image/jpeg", "image/png", "image/webp"]),
-  size: z.number().int().positive().max(maxImageSize),
+  ticket: z.string().min(1).max(4096),
   alt: z.string().trim().min(1).max(120),
 });
 
@@ -109,44 +114,53 @@ export async function confirmContentMediaUpload(caller: Caller, input: unknown) 
   if (!(await privateBucketReady()))
     throw new Error("CMS media uploads need a verified private storage bucket on this server.");
   const request = confirmRequest.parse(input);
-  const pathName = request.objectPath.split("/").at(-1) ?? "";
-  const expectedPath = contentMediaObjectPath(caller.userId, pathName);
-  if (expectedPath !== request.objectPath)
+  const session = verifyMediaUploadTicket(request.ticket, {
+    actorId: caller.userId,
+    purpose: "cms-image",
+  });
+  if (session.bucket !== "cms-media") throw new Error("This upload is not authorized.");
+  const pathName = session.objectPath.split("/").at(-1) ?? "";
+  if (contentMediaObjectPath(caller.userId, pathName) !== session.objectPath)
     throw new Error("This upload is not authorized for the current account.");
   const extension = pathName.split(".").pop();
   const expectedType = extension === "jpg" ? "image/jpeg" : `image/${extension}`;
-  if (expectedType !== request.type) throw new Error("The image type does not match its name.");
+  if (expectedType !== session.contentType)
+    throw new Error("The image type does not match its name.");
   const { data: object, error: downloadError } = await supabaseAdmin.storage
     .from("cms-media")
-    .download(request.objectPath);
+    .download(session.objectPath);
   if (downloadError || !object) throw new Error("The uploaded media could not be verified.");
   let actualType: string;
   try {
     const actualExtension = imageType(new Uint8Array(await object.slice(0, 12).arrayBuffer()));
     actualType = `image/${actualExtension === "jpg" ? "jpeg" : actualExtension}`;
   } catch {
-    await supabaseAdmin.storage.from("cms-media").remove([request.objectPath]);
+    await supabaseAdmin.storage.from("cms-media").remove([session.objectPath]);
     throw new Error("The uploaded file is not a supported image.");
   }
-  if (actualType !== request.type || object.size !== request.size || object.size > maxImageSize) {
-    await supabaseAdmin.storage.from("cms-media").remove([request.objectPath]);
+  if (
+    actualType !== session.contentType ||
+    object.size !== session.size ||
+    object.size > maxImageSize
+  ) {
+    await supabaseAdmin.storage.from("cms-media").remove([session.objectPath]);
     throw new Error("The uploaded media failed size or file-signature verification.");
   }
   const record: ContentMediaRecord = {
-    id: request.id,
-    objectPath: request.objectPath,
-    name: request.name.split(/[\\/]/).pop() ?? "image",
-    type: request.type,
-    size: request.size,
+    id: session.id,
+    objectPath: session.objectPath,
+    name: session.originalName,
+    type: session.contentType,
+    size: session.size,
     alt: request.alt,
     createdBy: caller.userId,
-    createdAt: new Date().toISOString(),
+    createdAt: new Date(session.issuedAt).toISOString(),
   };
   let previewUrl: string;
   try {
     previewUrl = await signedPreview(record);
   } catch (error) {
-    await supabaseAdmin.storage.from("cms-media").remove([request.objectPath]);
+    await supabaseAdmin.storage.from("cms-media").remove([session.objectPath]);
     throw error;
   }
   const inserted = await supabaseAdmin.from("site_settings").insert({
@@ -154,8 +168,27 @@ export async function confirmContentMediaUpload(caller: Caller, input: unknown) 
     value: record as unknown as NonNullable<Json>,
   });
   if (inserted.error) {
-    await supabaseAdmin.storage.from("cms-media").remove([request.objectPath]);
-    if (inserted.error.code === "23505") throw new Error("That media upload already exists.");
+    if (inserted.error.code === "23505") {
+      const existing = await supabaseAdmin
+        .from("site_settings")
+        .select("value")
+        .eq("key", recordKey(record.id))
+        .maybeSingle();
+      const parsed = contentMediaRecordSchema.safeParse(existing.data?.value);
+      if (
+        !existing.error &&
+        parsed.success &&
+        parsed.data.createdBy === caller.userId &&
+        parsed.data.objectPath === session.objectPath
+      )
+        return {
+          id: record.id,
+          url: contentMediaPublicUrl(record.id),
+          previewUrl,
+        };
+      throw new Error("That upload was already finalized or is not available to this account.");
+    }
+    await supabaseAdmin.storage.from("cms-media").remove([session.objectPath]);
     throw new Error("The media record could not be saved. Retry the upload.");
   }
   securityEvent("staff_write", "cms_media_upload");
@@ -166,21 +199,38 @@ export async function confirmContentMediaUpload(caller: Caller, input: unknown) 
   };
 }
 
-export async function listContentMedia(caller: Caller): Promise<{
+const listRequest = z.object({
+  offset: z.number().int().min(0).max(100_000).default(0),
+  search: z.string().trim().max(100).default(""),
+});
+const mediaPageSize = 50;
+
+export async function listContentMedia(
+  caller: Caller,
+  input: unknown = {},
+): Promise<{
   enabled: boolean;
   available: boolean;
   items: ContentMediaItem[];
+  hasMore: boolean;
+  nextOffset: number;
 }> {
   await requireStaff(caller, "content");
-  if (!mediaEnabled()) return { enabled: false, available: true, items: [] };
-  if (!(await privateBucketReady())) return { enabled: true, available: false, items: [] };
-  const result = await supabaseAdmin
+  const request = listRequest.parse(input);
+  if (!mediaEnabled())
+    return { enabled: false, available: true, items: [], hasMore: false, nextOffset: 0 };
+  if (!(await privateBucketReady()))
+    return { enabled: true, available: false, items: [], hasMore: false, nextOffset: 0 };
+  let mediaQuery = supabaseAdmin
     .from("site_settings")
     .select("key,value")
     .like("key", "media:v1:%")
-    .order("updated_at", { ascending: false })
-    .range(0, 199);
-  if (result.error) return { enabled: true, available: false, items: [] };
+    .order("updated_at", { ascending: false });
+  const search = request.search.replace(/[%*(),\\]/g, " ").trim();
+  if (search) mediaQuery = mediaQuery.filter("value->>name", "ilike", `%${search}%`);
+  const result = await mediaQuery.range(request.offset, request.offset + mediaPageSize - 1);
+  if (result.error)
+    return { enabled: true, available: false, items: [], hasMore: false, nextOffset: 0 };
   const records = result.data.flatMap((row) => {
     const match = recordKeyPattern.exec(row.key);
     const parsed = contentMediaRecordSchema.safeParse(row.value);
@@ -197,8 +247,10 @@ export async function listContentMedia(caller: Caller): Promise<{
         .limit(500),
     ]);
     if (pages.error || posts.error || categories.error)
-      return { enabled: true, available: false, items: [] };
+      return { enabled: true, available: false, items: [], hasMore: false, nextOffset: 0 };
     const json = [...pages.data, ...posts.data, ...categories.data];
+    const usageKnown =
+      pages.data.length < 500 && posts.data.length < 500 && categories.data.length < 500;
     const recordsInUse = new Set<string>();
     for (const row of json) {
       if (typeof row.value !== "object" || row.value === null || Array.isArray(row.value)) continue;
@@ -233,11 +285,18 @@ export async function listContentMedia(caller: Caller): Promise<{
         createdAt: record.createdAt,
         previewUrl: await signedPreview(record),
         inUse: recordsInUse.has(record.id),
+        usageKnown,
       })),
     );
-    return { enabled: true, available: true, items };
+    return {
+      enabled: true,
+      available: true,
+      items,
+      hasMore: result.data.length === mediaPageSize,
+      nextOffset: request.offset + result.data.length,
+    };
   } catch {
-    return { enabled: true, available: false, items: [] };
+    return { enabled: true, available: false, items: [], hasMore: false, nextOffset: 0 };
   }
 }
 

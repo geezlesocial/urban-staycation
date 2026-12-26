@@ -24,7 +24,11 @@ type Library = {
   available: boolean;
   loading: boolean;
   items: ContentMediaItem[];
+  hasMore: boolean;
+  search: string;
+  setSearch: (value: string) => void;
   refresh: () => Promise<void>;
+  loadMore: () => Promise<void>;
 };
 
 const MediaLibraryContext = createContext<Library | null>(null);
@@ -34,25 +38,67 @@ export function ContentMediaProvider({ children }: { children: ReactNode }) {
   const [available, setAvailable] = useState(true);
   const [loading, setLoading] = useState(false);
   const [items, setItems] = useState<ContentMediaItem[]>([]);
+  const [hasMore, setHasMore] = useState(false);
+  const [search, setSearch] = useState("");
+  const requestNumber = useRef(0);
+  const nextOffset = useRef(0);
   const refresh = useCallback(async () => {
+    const requestId = ++requestNumber.current;
     setLoading(true);
     try {
-      const result = await listContentMediaFn({ data: {} });
+      const result = await listContentMediaFn({ data: { offset: 0, search } });
+      if (requestId !== requestNumber.current) return;
       setEnabled(result.enabled);
       setAvailable(result.available);
       setItems(result.items);
+      setHasMore(result.hasMore);
+      nextOffset.current = result.nextOffset;
     } catch {
-      setAvailable(false);
+      if (requestId === requestNumber.current) {
+        setAvailable(false);
+        setHasMore(false);
+      }
     } finally {
-      setLoading(false);
+      if (requestId === requestNumber.current) setLoading(false);
     }
-  }, []);
+  }, [search]);
   useEffect(() => {
-    void refresh();
+    const timer = window.setTimeout(() => void refresh(), 200);
+    return () => window.clearTimeout(timer);
   }, [refresh]);
+  const loadMore = useCallback(async () => {
+    if (!hasMore || loading) return;
+    const requestId = ++requestNumber.current;
+    setLoading(true);
+    try {
+      const result = await listContentMediaFn({
+        data: { offset: nextOffset.current, search },
+      });
+      if (requestId !== requestNumber.current) return;
+      setEnabled(result.enabled);
+      setAvailable(result.available);
+      setItems((current) => [...current, ...result.items]);
+      setHasMore(result.hasMore);
+      nextOffset.current = result.nextOffset;
+    } catch {
+      if (requestId === requestNumber.current) setAvailable(false);
+    } finally {
+      if (requestId === requestNumber.current) setLoading(false);
+    }
+  }, [hasMore, loading, search]);
   const value = useMemo(
-    () => ({ enabled, available, loading, items, refresh }),
-    [enabled, available, loading, items, refresh],
+    () => ({
+      enabled,
+      available,
+      loading,
+      items,
+      hasMore,
+      search,
+      setSearch,
+      refresh,
+      loadMore,
+    }),
+    [enabled, available, loading, items, hasMore, search, refresh, loadMore],
   );
   return <MediaLibraryContext.Provider value={value}>{children}</MediaLibraryContext.Provider>;
 }
@@ -137,11 +183,7 @@ export function ContentImagePicker({
       );
       const saved = await confirmContentMediaUploadFn({
         data: {
-          id: authorized.id,
-          objectPath: authorized.objectPath,
-          name: authorized.name,
-          type: file.type as "image/jpeg" | "image/png" | "image/webp",
-          size: file.size,
+          ticket: authorized.ticket,
           alt: alt.trim(),
         },
       });
@@ -282,6 +324,18 @@ export function ContentImagePicker({
         }}
       >
         <summary className="cursor-pointer text-sm font-medium">Select from media library</summary>
+        {library.enabled && library.available && (
+          <label className="mt-3 grid gap-1 text-sm">
+            Search image files
+            <Input
+              aria-label="Search media library"
+              value={library.search}
+              maxLength={100}
+              onChange={(event) => library.setSearch(event.target.value)}
+              placeholder="Search by file name"
+            />
+          </label>
+        )}
         {library.loading ? (
           <p role="status" className="py-3 text-sm">
             Loading media library…
@@ -297,7 +351,9 @@ export function ContentImagePicker({
           </p>
         ) : library.items.length === 0 ? (
           <p className="py-3 text-sm text-muted-foreground">
-            No uploaded images are available yet.
+            {library.search
+              ? "No uploaded images match this search."
+              : "No uploaded images are available yet."}
           </p>
         ) : (
           <div className="grid grid-cols-2 gap-2 py-3 sm:grid-cols-3">
@@ -319,11 +375,22 @@ export function ContentImagePicker({
                 />
                 <span className="mt-1 block truncate text-xs">{item.name}</span>
                 <span className="block text-xs text-muted-foreground">
-                  {item.inUse ? "In use" : "Available"} · {(item.size / 1024).toFixed(0)} KB
+                  {item.inUse ? "In use" : item.usageKnown ? "Available" : "Usage check incomplete"}{" "}
+                  · {(item.size / 1024).toFixed(0)} KB
                 </span>
               </button>
             ))}
           </div>
+        )}
+        {!library.loading && library.available && library.hasMore && (
+          <Button
+            type="button"
+            variant="outline"
+            className="mt-2"
+            onClick={() => void library.loadMore()}
+          >
+            Load more images
+          </Button>
         )}
       </details>
     </fieldset>

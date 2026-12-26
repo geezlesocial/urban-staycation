@@ -26,15 +26,7 @@ export const confirmContentMediaUploadFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
     z.object({
-      id: z.uuid(),
-      objectPath: z.string().min(1).max(150),
-      name: z.string().trim().min(1).max(180),
-      type: z.enum(["image/jpeg", "image/png", "image/webp"]),
-      size: z
-        .number()
-        .int()
-        .positive()
-        .max(5 * 1024 * 1024),
+      ticket: z.string().min(1).max(4096),
       alt: z.string().trim().min(1).max(120),
     }),
   )
@@ -42,5 +34,10 @@ export const confirmContentMediaUploadFn = createServerFn({ method: "POST" })
 
 export const listContentMediaFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator(z.object({}))
-  .handler(({ context }) => listContentMedia(context));
+  .validator(
+    z.object({
+      offset: z.number().int().min(0).max(100_000).default(0),
+      search: z.string().trim().max(100).default(""),
+    }),
+  )
+  .handler(({ context, data }) => listContentMedia(context, data));
