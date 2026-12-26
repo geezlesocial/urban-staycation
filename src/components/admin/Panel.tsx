@@ -826,6 +826,15 @@ export function Panel({
     onError: (error) => toast.error(error.message || "Could not save changes"),
     onSettled: () => cache.invalidateQueries(),
   });
+  const save: Save = async (command) => {
+    try {
+      await mutation.mutateAsync(command);
+      return true;
+    } catch {
+      // The mutation's onError handler already reports the failure to the operator.
+      return false;
+    }
+  };
   const data = query.data;
   return (
     <section className="space-y-5">
@@ -927,7 +936,7 @@ export function Panel({
       ) : (
         data && (
           <fieldset className="min-w-0 space-y-4" disabled={mutation.isPending} key={offset}>
-            <Content data={data} save={mutation.mutate} decide={mutation.mutate} role={role} />
+            <Content data={data} save={save} decide={mutation.mutate} role={role} />
             {"rows" in data && (
               <>
                 {data.rows.length === 0 && <p className={card}>No matching records.</p>}

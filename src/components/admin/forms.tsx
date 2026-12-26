@@ -6,7 +6,7 @@ import type { Edit } from "@/lib/admin";
 import type { loadAdmin } from "@/lib/admin.server";
 
 export type DeskData = Awaited<ReturnType<typeof loadAdmin>>;
-export type Save = (command: Edit) => void;
+export type Save = (command: Edit) => Promise<boolean>;
 export const card =
   "min-w-0 space-y-3 rounded-2xl border border-border bg-card p-5 text-sm shadow-soft [overflow-wrap:anywhere]";
 export function Field({

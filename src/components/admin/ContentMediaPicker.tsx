@@ -1,12 +1,4 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -20,24 +12,7 @@ import {
 } from "@/lib/content-media.functions";
 import type { ContentMediaItem } from "@/lib/content-media.server";
 import { signedContentMediaUploadUrl, uploadPhotoWithProgress } from "@/lib/property-upload-client";
-
-type Library = {
-  enabled: boolean | null;
-  available: boolean;
-  loading: boolean;
-  items: ContentMediaItem[];
-  hasMore: boolean;
-  search: string;
-  setSearch: (value: string) => void;
-  mimeType: "all" | "image/jpeg" | "image/png" | "image/webp";
-  setMimeType: (value: "all" | "image/jpeg" | "image/png" | "image/webp") => void;
-  includeArchived: boolean;
-  setIncludeArchived: (value: boolean) => void;
-  refresh: () => Promise<void>;
-  loadMore: () => Promise<void>;
-};
-
-const MediaLibraryContext = createContext<Library | null>(null);
+import { MediaLibraryContext, type ContentMediaLibrary } from "./content-media-context";
 
 export function ContentMediaProvider({
   children,
@@ -52,7 +27,7 @@ export function ContentMediaProvider({
   const [items, setItems] = useState<ContentMediaItem[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [search, setSearch] = useState("");
-  const [mimeType, setMimeType] = useState<Library["mimeType"]>("all");
+  const [mimeType, setMimeType] = useState<ContentMediaLibrary["mimeType"]>("all");
   const [includeArchived, setIncludeArchived] = useState(false);
   const requestNumber = useRef(0);
   const nextOffset = useRef(0);
@@ -577,7 +552,9 @@ export function MediaLibraryManager() {
               aria-label="Filter media by type"
               className="h-10 rounded-md border bg-background px-3"
               value={library.mimeType}
-              onChange={(event) => library.setMimeType(event.target.value as Library["mimeType"])}
+              onChange={(event) =>
+                library.setMimeType(event.target.value as ContentMediaLibrary["mimeType"])
+              }
             >
               <option value="all">All image types</option>
               <option value="image/jpeg">JPEG</option>

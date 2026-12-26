@@ -12,6 +12,7 @@ import {
   ContentMediaProvider,
   MediaLibraryManager,
 } from "./ContentMediaPicker";
+import { useContentMediaLibrary } from "./content-media-context";
 import { isContentMediaUrl } from "@/lib/content-media-policy";
 
 type ContentData = Extract<DeskData, { section: "content" }>;
@@ -264,9 +265,10 @@ function ContentForm({
   categories: ContentRecord[];
   save: Save;
 }) {
+  const { refresh: refreshMedia } = useContentMediaLibrary();
   const [imageUrl, setImageUrl] = useState(record?.imageUrl ?? "");
   const [imageAlt, setImageAlt] = useState(record?.imageAlt ?? "");
-  const edit = (fields: FormData) => {
+  const edit = async (fields: FormData) => {
     const gallery = parseGallery(text(fields, "gallery"));
     if (!gallery) return;
     const blocks = parseBlocks(text(fields, "blocks"));
@@ -308,7 +310,7 @@ function ContentForm({
         scheduledAt,
       },
     };
-    save(command);
+    if (await save(command)) await refreshMedia();
   };
 
   return (
@@ -411,6 +413,31 @@ function ContentForm({
   );
 }
 
+function ArchiveContentButton({ record, save }: { record: ContentRecord; save: Save }) {
+  const { refresh: refreshMedia } = useContentMediaLibrary();
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      onClick={async () => {
+        if (!window.confirm(`Archive “${record.title}”? It will no longer appear publicly.`))
+          return;
+        if (
+          await save({
+            kind: "content_archive",
+            contentKind: record.kind,
+            slug: record.slug,
+            expectedVersion: record.updatedAt,
+          })
+        )
+          await refreshMedia();
+      }}
+    >
+      Archive
+    </Button>
+  );
+}
+
 export function ContentManager({ data, save }: { data: ContentData; save: Save }) {
   if (!data.available)
     return (
@@ -471,27 +498,7 @@ export function ContentManager({ data, save }: { data: ContentData; save: Save }
                   saved revisions
                 </p>
               </div>
-              {record.status !== "archived" && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        `Archive “${record.title}”? It will no longer appear publicly.`,
-                      )
-                    )
-                      save({
-                        kind: "content_archive",
-                        contentKind: record.kind,
-                        slug: record.slug,
-                        expectedVersion: record.updatedAt,
-                      });
-                  }}
-                >
-                  Archive
-                </Button>
-              )}
+              {record.status !== "archived" && <ArchiveContentButton record={record} save={save} />}
             </div>
             <details>
               <summary className="cursor-pointer font-semibold">Edit</summary>
