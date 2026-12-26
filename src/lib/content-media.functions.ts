@@ -5,6 +5,8 @@ import {
   confirmContentMediaUpload,
   listContentMedia,
   requestContentMediaUpload,
+  setContentMediaArchived,
+  updateContentMediaMetadata,
 } from "./content-media.server";
 
 const uploadRequest = z.object({
@@ -38,6 +40,30 @@ export const listContentMediaFn = createServerFn({ method: "POST" })
     z.object({
       offset: z.number().int().min(0).max(100_000).default(0),
       search: z.string().trim().max(100).default(""),
+      includeArchived: z.boolean().default(false),
     }),
   )
   .handler(({ context, data }) => listContentMedia(context, data));
+
+export const updateContentMediaMetadataFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    z.object({
+      id: z.uuid(),
+      expectedUpdatedAt: z.iso.datetime({ offset: true }),
+      alt: z.string().trim().min(1).max(120),
+      caption: z.string().trim().max(240),
+    }),
+  )
+  .handler(({ context, data }) => updateContentMediaMetadata(context, data));
+
+export const setContentMediaArchivedFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    z.object({
+      id: z.uuid(),
+      expectedUpdatedAt: z.iso.datetime({ offset: true }),
+      archived: z.boolean(),
+    }),
+  )
+  .handler(({ context, data }) => setContentMediaArchived(context, data));

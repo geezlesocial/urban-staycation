@@ -7,7 +7,11 @@ import type { ContentRecord } from "@/lib/content.server";
 import { contentBlocksSchema, type ContentBlock, type Edit } from "@/lib/admin";
 import { card, Field, Form, type DeskData, type Save } from "./forms";
 import { text } from "./values";
-import { ContentImagePicker, ContentMediaProvider } from "./ContentMediaPicker";
+import {
+  ContentImagePicker,
+  ContentMediaProvider,
+  MediaLibraryManager,
+} from "./ContentMediaPicker";
 import { isContentMediaUrl } from "@/lib/content-media-policy";
 
 type ContentData = Extract<DeskData, { section: "content" }>;
@@ -498,6 +502,7 @@ export function ContentManager({ data, save }: { data: ContentData; save: Save }
             </details>
           </article>
         ))}
+        <MediaLibraryManager />
       </>
     </ContentMediaProvider>
   );

@@ -1045,6 +1045,66 @@ try {
           0,
           "A disguised executable was registered as CMS media.",
         );
+
+        step = "CMS media metadata, archive and restore";
+        const mediaManager = panel.getByRole("region", { name: "Media library management" });
+        await mediaManager.getByRole("button", { name: "List view" }).click();
+        assert.equal(
+          await mediaManager
+            .getByRole("button", { name: "List view" })
+            .getAttribute("aria-pressed"),
+          "true",
+          "Media list view was not selected.",
+        );
+        await mediaManager.getByRole("button", { name: "Grid view" }).click();
+        const managedSearch = mediaManager.getByLabel("Search managed media library");
+        await managedSearch.fill("browser-cms-guide-cover.png");
+        const managedAsset = mediaManager
+          .locator("article")
+          .filter({ hasText: "browser-cms-guide-cover.png" });
+        await managedAsset.waitFor();
+        await managedAsset
+          .getByLabel("Library alt text for browser-cms-guide-cover.png")
+          .fill("Updated city guide cover");
+        await managedAsset
+          .getByLabel("Library caption for browser-cms-guide-cover.png")
+          .fill("Synthetic media library caption");
+        await managedAsset.getByRole("button", { name: "Save media details" }).click();
+        await panel.getByText("Media details saved.", { exact: true }).waitFor();
+        const editedMediaRecord = await database`
+          select value from public.site_settings
+          where key like 'media:v1:%' and value->>'name'='browser-cms-guide-cover.png'
+          limit 1
+        `;
+        assert.equal(editedMediaRecord.length, 1);
+        assert.equal(editedMediaRecord[0].value.alt, "Updated city guide cover");
+        assert.equal(editedMediaRecord[0].value.caption, "Synthetic media library caption");
+        page.once("dialog", (dialog) => dialog.accept());
+        await managedAsset.getByRole("button", { name: "Archive asset" }).click();
+        await mediaManager.getByText("No media matches this search.", { exact: true }).waitFor();
+        const archivedMediaRecord = await database`
+          select value->>'archivedAt' as archived_at from public.site_settings
+          where key like 'media:v1:%' and value->>'name'='browser-cms-guide-cover.png'
+          limit 1
+        `;
+        assert.ok(archivedMediaRecord[0]?.archived_at, "Archive status was not persisted.");
+        await mediaManager.getByLabel("Show archived media").check();
+        const archivedAsset = mediaManager
+          .locator("article")
+          .filter({ hasText: "browser-cms-guide-cover.png" });
+        await archivedAsset.getByRole("button", { name: "Restore asset" }).waitFor();
+        await archivedAsset.getByRole("button", { name: "Restore asset" }).click();
+        await mediaManager.getByRole("button", { name: "Archive asset" }).waitFor();
+        const restoredMediaRecord = await database`
+          select value->>'archivedAt' as archived_at from public.site_settings
+          where key like 'media:v1:%' and value->>'name'='browser-cms-guide-cover.png'
+          limit 1
+        `;
+        assert.equal(
+          restoredMediaRecord[0]?.archived_at,
+          null,
+          "Restore status was not persisted.",
+        );
         await categoryEditor.getByRole("button", { name: "Create category" }).click();
         await panel.getByRole("heading", { name: categoryTitle, exact: true }).waitFor();
         const servedCmsImage = await fetch(baseURL + cmsImageUrl);
@@ -1059,6 +1119,23 @@ try {
           cmsImage,
           "Public CMS media bytes differ from the private stored object.",
         );
+        const inUseMedia = mediaManager
+          .locator("article")
+          .filter({ hasText: "browser-cms-guide-cover.png" });
+        await inUseMedia.getByText("In use", { exact: true }).waitFor();
+        page.once("dialog", (dialog) => dialog.accept());
+        await inUseMedia.getByRole("button", { name: "Archive asset" }).click();
+        await mediaPicker
+          .getByRole("button", { name: /browser-cms-guide-cover\.png/ })
+          .waitFor({ state: "detached" });
+        const archivedPublishedImage = await fetch(baseURL + cmsImageUrl);
+        assert.equal(
+          archivedPublishedImage.status,
+          200,
+          "Archiving a referenced asset must not break published content.",
+        );
+        await mediaManager.getByRole("button", { name: "Restore asset" }).waitFor();
+        await mediaManager.getByRole("button", { name: "Restore asset" }).click();
         log("CMS device image upload, private storage, metadata and published-media access passed");
 
         step = "CMS post create, publication and category filtering";

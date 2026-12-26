@@ -15,6 +15,8 @@ import {
   confirmContentMediaUploadFn,
   listContentMediaFn,
   requestContentMediaUploadFn,
+  setContentMediaArchivedFn,
+  updateContentMediaMetadataFn,
 } from "@/lib/content-media.functions";
 import type { ContentMediaItem } from "@/lib/content-media.server";
 import { signedContentMediaUploadUrl, uploadPhotoWithProgress } from "@/lib/property-upload-client";
@@ -27,6 +29,8 @@ type Library = {
   hasMore: boolean;
   search: string;
   setSearch: (value: string) => void;
+  includeArchived: boolean;
+  setIncludeArchived: (value: boolean) => void;
   refresh: () => Promise<void>;
   loadMore: () => Promise<void>;
 };
@@ -40,13 +44,14 @@ export function ContentMediaProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ContentMediaItem[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [search, setSearch] = useState("");
+  const [includeArchived, setIncludeArchived] = useState(false);
   const requestNumber = useRef(0);
   const nextOffset = useRef(0);
   const refresh = useCallback(async () => {
     const requestId = ++requestNumber.current;
     setLoading(true);
     try {
-      const result = await listContentMediaFn({ data: { offset: 0, search } });
+      const result = await listContentMediaFn({ data: { offset: 0, search, includeArchived } });
       if (requestId !== requestNumber.current) return;
       setEnabled(result.enabled);
       setAvailable(result.available);
@@ -61,7 +66,7 @@ export function ContentMediaProvider({ children }: { children: ReactNode }) {
     } finally {
       if (requestId === requestNumber.current) setLoading(false);
     }
-  }, [search]);
+  }, [includeArchived, search]);
   useEffect(() => {
     const timer = window.setTimeout(() => void refresh(), 200);
     return () => window.clearTimeout(timer);
@@ -72,7 +77,7 @@ export function ContentMediaProvider({ children }: { children: ReactNode }) {
     setLoading(true);
     try {
       const result = await listContentMediaFn({
-        data: { offset: nextOffset.current, search },
+        data: { offset: nextOffset.current, search, includeArchived },
       });
       if (requestId !== requestNumber.current) return;
       setEnabled(result.enabled);
@@ -85,7 +90,7 @@ export function ContentMediaProvider({ children }: { children: ReactNode }) {
     } finally {
       if (requestId === requestNumber.current) setLoading(false);
     }
-  }, [hasMore, loading, search]);
+  }, [hasMore, includeArchived, loading, search]);
   const value = useMemo(
     () => ({
       enabled,
@@ -95,10 +100,12 @@ export function ContentMediaProvider({ children }: { children: ReactNode }) {
       hasMore,
       search,
       setSearch,
+      includeArchived,
+      setIncludeArchived,
       refresh,
       loadMore,
     }),
-    [enabled, available, loading, items, hasMore, search, refresh, loadMore],
+    [enabled, available, loading, items, hasMore, search, includeArchived, refresh, loadMore],
   );
   return <MediaLibraryContext.Provider value={value}>{children}</MediaLibraryContext.Provider>;
 }
@@ -357,29 +364,35 @@ export function ContentImagePicker({
           </p>
         ) : (
           <div className="grid grid-cols-2 gap-2 py-3 sm:grid-cols-3">
-            {library.items.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className="min-w-0 rounded-lg border p-2 text-left hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
-                onClick={() => {
-                  onChange(`/api/public/cms-media/${item.id}`);
-                  if (!alt.trim()) onAltChange(item.alt);
-                }}
-              >
-                <img
-                  src={item.previewUrl}
-                  alt=""
-                  className="aspect-video w-full rounded object-cover"
-                  loading="lazy"
-                />
-                <span className="mt-1 block truncate text-xs">{item.name}</span>
-                <span className="block text-xs text-muted-foreground">
-                  {item.inUse ? "In use" : item.usageKnown ? "Available" : "Usage check incomplete"}{" "}
-                  · {(item.size / 1024).toFixed(0)} KB
-                </span>
-              </button>
-            ))}
+            {library.items
+              .filter((item) => !item.archivedAt)
+              .map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className="min-w-0 rounded-lg border p-2 text-left hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+                  onClick={() => {
+                    onChange(`/api/public/cms-media/${item.id}`);
+                    if (!alt.trim()) onAltChange(item.alt);
+                  }}
+                >
+                  <img
+                    src={item.previewUrl}
+                    alt=""
+                    className="aspect-video w-full rounded object-cover"
+                    loading="lazy"
+                  />
+                  <span className="mt-1 block truncate text-xs">{item.name}</span>
+                  <span className="block text-xs text-muted-foreground">
+                    {item.inUse
+                      ? "In use"
+                      : item.usageKnown
+                        ? "Available"
+                        : "Usage check incomplete"}{" "}
+                    · {(item.size / 1024).toFixed(0)} KB
+                  </span>
+                </button>
+              ))}
           </div>
         )}
         {!library.loading && library.available && library.hasMore && (
@@ -394,5 +407,204 @@ export function ContentImagePicker({
         )}
       </details>
     </fieldset>
+  );
+}
+
+function MediaLibraryAsset({
+  item,
+  refresh,
+}: {
+  item: ContentMediaItem;
+  refresh: () => Promise<void>;
+}) {
+  const [alt, setAlt] = useState(item.alt);
+  const [caption, setCaption] = useState(item.caption);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    setAlt(item.alt);
+    setCaption(item.caption);
+  }, [item.alt, item.caption, item.updatedAt]);
+
+  async function saveMetadata() {
+    setSaving(true);
+    try {
+      await updateContentMediaMetadataFn({
+        data: { id: item.id, expectedUpdatedAt: item.updatedAt, alt, caption },
+      });
+      toast.success("Media details saved.");
+      await refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Media details could not be saved.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function toggleArchived() {
+    const archived = !item.archivedAt;
+    if (
+      archived &&
+      !window.confirm(
+        item.inUse
+          ? `Archive “${item.name}”? Existing content references will continue to serve it; this only hides it from new selections.`
+          : `Archive “${item.name}”? It will be hidden from new selections and can be restored later.`,
+      )
+    )
+      return;
+    setSaving(true);
+    try {
+      await setContentMediaArchivedFn({
+        data: { id: item.id, expectedUpdatedAt: item.updatedAt, archived },
+      });
+      toast.success(archived ? "Media archived." : "Media restored.");
+      await refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Media status could not be changed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <article className="grid min-w-0 gap-3 rounded-lg border p-3 sm:grid-cols-[10rem_minmax(0,1fr)]">
+      <img
+        src={item.previewUrl}
+        alt=""
+        className="aspect-video w-full rounded-md object-cover sm:aspect-square"
+        loading="lazy"
+      />
+      <div className="grid min-w-0 content-start gap-2">
+        <div>
+          <h3 className="break-all text-sm font-semibold">{item.name}</h3>
+          <p className="text-xs text-muted-foreground">
+            {item.type} · {(item.size / 1024).toFixed(0)} KB · Uploaded by {item.createdBy}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {item.archivedAt ? "Archived" : "Active"} · {item.inUse ? "In use" : "Not in use"}
+            {!item.usageKnown && " · Usage check incomplete"}
+          </p>
+        </div>
+        <label className="grid gap-1 text-sm font-medium">
+          Alternative text
+          <Input
+            aria-label={`Library alt text for ${item.name}`}
+            value={alt}
+            maxLength={120}
+            onChange={(event) => setAlt(event.target.value)}
+          />
+        </label>
+        <label className="grid gap-1 text-sm font-medium">
+          Caption
+          <Input
+            aria-label={`Library caption for ${item.name}`}
+            value={caption}
+            maxLength={240}
+            onChange={(event) => setCaption(event.target.value)}
+          />
+        </label>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" disabled={saving} onClick={() => void saveMetadata()}>
+            Save media details
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={saving}
+            onClick={() => void toggleArchived()}
+          >
+            {item.archivedAt ? "Restore asset" : "Archive asset"}
+          </Button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+export function MediaLibraryManager() {
+  const library = useContext(MediaLibraryContext);
+  const [layout, setLayout] = useState<"grid" | "list">("grid");
+  if (!library) throw new Error("Media library management requires its provider.");
+  return (
+    <section aria-labelledby="media-library-heading" className="grid gap-3 rounded-xl border p-4">
+      <div>
+        <h2 id="media-library-heading" className="text-lg font-semibold">
+          Media library management
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          Edit accessible image metadata and archive or restore assets. Archiving hides an image
+          from new selections; it does not delete the file or break existing published references.
+        </p>
+      </div>
+      {library.enabled && library.available && (
+        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+          <label className="grid gap-1 text-sm font-medium">
+            Search media files
+            <Input
+              aria-label="Search managed media library"
+              value={library.search}
+              maxLength={100}
+              onChange={(event) => library.setSearch(event.target.value)}
+              placeholder="Search by file name"
+            />
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={library.includeArchived}
+              onChange={(event) => library.setIncludeArchived(event.target.checked)}
+            />
+            Show archived media
+          </label>
+        </div>
+      )}
+      {library.enabled && library.available && (
+        <div role="group" aria-label="Media library layout" className="flex gap-2">
+          <Button
+            type="button"
+            variant={layout === "grid" ? "default" : "outline"}
+            aria-pressed={layout === "grid"}
+            onClick={() => setLayout("grid")}
+          >
+            Grid view
+          </Button>
+          <Button
+            type="button"
+            variant={layout === "list" ? "default" : "outline"}
+            aria-pressed={layout === "list"}
+            onClick={() => setLayout("list")}
+          >
+            List view
+          </Button>
+        </div>
+      )}
+      {library.loading && library.items.length === 0 ? (
+        <p role="status">Loading media library…</p>
+      ) : library.enabled === false ? (
+        <p role="status">Private media storage is not configured for this server.</p>
+      ) : !library.available ? (
+        <p role="alert">
+          Media records or private previews could not be loaded. No empty result is assumed.
+        </p>
+      ) : library.items.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          {library.search ? "No media matches this search." : "No media is available yet."}
+        </p>
+      ) : (
+        <div className={layout === "grid" ? "grid gap-3 lg:grid-cols-2" : "grid gap-3"}>
+          {library.items.map((item) => (
+            <MediaLibraryAsset
+              key={`${item.id}:${item.updatedAt}`}
+              item={item}
+              refresh={library.refresh}
+            />
+          ))}
+        </div>
+      )}
+      {!library.loading && library.available && library.hasMore && (
+        <Button type="button" variant="outline" onClick={() => void library.loadMore()}>
+          Load more media
+        </Button>
+      )}
+    </section>
   );
 }

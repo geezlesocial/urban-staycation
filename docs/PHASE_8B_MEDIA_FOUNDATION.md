@@ -16,7 +16,11 @@ CMS finalization uses the existing unique media record key for replay-safe compl
 
 The existing `site_settings` media records remain the compatible store for CMS uploads until Lovable accepts and applies a managed schema. The staff picker now pages results in batches of 50 and supports filename search. Existing device selection, previews, progress, cancellation, retry, private upload and publication-gated serving remain in place. When CMS usage scans reach their 500-record bound, the UI says usage verification is incomplete instead of implying an unused asset is safe to remove.
 
-The current library does not yet provide collections, bulk actions, archive/restore, replacement workflows, metadata editing, guaranteed exhaustive usage references, or safe deletion. These depend on transactional managed media records and usage references. The existing CMS editor continues to persist media references in its current content documents.
+The current transitional library supports grid/list views, paginated filename search, editable alt text and captions, and non-destructive archive/restore. Metadata writes use an `updated_at` compare-and-set so a stale editor cannot silently overwrite a concurrent change. Archived items are omitted from new CMS selections; their files and existing published references remain intact. The manager displays the uploader account ID and reports when the bounded usage scan is incomplete. Asset metadata edits do not rewrite alt text or captions already copied into content records.
+
+These mutations currently emit structured server log events through the existing security logger, which is not a durable audit ledger. Durable media audit history depends on the proposed managed `media_audit_events` table and remains unavailable until an approved schema migration is applied.
+
+Collections, bulk actions, replacement workflows, authoritative usage references, and safe deletion still depend on transactional managed media records and usage references. The existing CMS editor continues to persist media references in its current content documents. The transitional library is not a substitute for the proposed dedicated schema.
 
 ## Proposed indexed schema
 
@@ -48,5 +52,14 @@ At the point this document is added:
 
 - Signed-ticket policy unit tests cover actor/purpose mismatch, expiry, tampering, key rotation, invalid bucket scope and malformed tickets.
 - The disposable PostgreSQL suite loads the schema proposal only in its temporary database and checks RLS activation, lack of direct authenticated table grants, valid records, invalid constraints, unique object paths, unit/property scope and reference-protected deletion.
-- Full lint, TypeScript, unit, PostgreSQL, browser, build, and exact-head CI verification is pending for this change set.
+- Exact-head CI run [51874675720](https://github.com/geezlesocial/urban-staycation/actions/runs/51874675720) passed both jobs on commit `06b3ba3280305b90cd00ae51467e06448ef3889a`, covering the signed upload foundation and the then-current lint, TypeScript, unit, disposable PostgreSQL, isolated browser, build, native checks, secret scan and dependency audit.
+- The follow-up exact-head run must also cover metadata editing, archive/restore and persisted state through the synthetic CMS browser workflow. Local and exact-head verification for this follow-up is pending.
 - Hosted staging and native-device acceptance remain unverified.
+
+## Phase 8B.2C–8B.5 follow-up boundary
+
+The property editor still supports direct device upload to the existing property gallery after the property record exists, including multiple files, progress, cancellation, retry, alt text, ordering and cover selection. There is no managed room-media or unit-media relation in the approved schema, so room and unit uploads remain gated on a reviewed migration. Property draft uploads before the property row exists are not implemented.
+
+The current engineering shell does not have a server-only Supabase credential available to verify hosted bucket settings, Storage policies, quotas or backups. The operator-approved project remains classified as staging, but no hosted Storage configuration was changed and upload enablement was not broadened. The readiness decision remains NO-GO until the actual hosted project and its private bucket, credentials, policy, quota and restore path are independently verified.
+
+Image decoding/re-encoding, dimensions, orientation correction, derivative generation, EXIF removal, malware scanning, video transcoding, watermarking, audio and document handling are not implemented. The current checks are bounded metadata and file-signature checks; they do not claim complete image decoding or malware scanning. Direct video/audio/document upload remains disabled.

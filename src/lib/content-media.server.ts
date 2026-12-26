@@ -25,12 +25,17 @@ export const contentMediaRecordSchema = z.object({
   type: z.enum(["image/jpeg", "image/png", "image/webp"]),
   size: z.number().int().positive().max(maxImageSize),
   alt: z.string().trim().min(1).max(120),
+  caption: z.string().trim().max(240).optional(),
+  archivedAt: z.iso.datetime({ offset: true }).nullable().optional(),
   createdBy: z.uuid(),
   createdAt: z.iso.datetime({ offset: true }),
 });
 export type ContentMediaRecord = z.infer<typeof contentMediaRecordSchema>;
 
-export type ContentMediaItem = Omit<ContentMediaRecord, "objectPath" | "createdBy"> & {
+export type ContentMediaItem = Omit<ContentMediaRecord, "objectPath"> & {
+  caption: string;
+  archivedAt: string | null;
+  updatedAt: string;
   previewUrl: string;
   inUse: boolean;
   usageKnown: boolean;
@@ -153,6 +158,8 @@ export async function confirmContentMediaUpload(caller: Caller, input: unknown) 
     type: session.contentType,
     size: session.size,
     alt: request.alt,
+    caption: "",
+    archivedAt: null,
     createdBy: caller.userId,
     createdAt: new Date(session.issuedAt).toISOString(),
   };
@@ -202,8 +209,89 @@ export async function confirmContentMediaUpload(caller: Caller, input: unknown) 
 const listRequest = z.object({
   offset: z.number().int().min(0).max(100_000).default(0),
   search: z.string().trim().max(100).default(""),
+  includeArchived: z.boolean().default(false),
 });
 const mediaPageSize = 50;
+
+export const updateContentMediaMetadataSchema = z.object({
+  id: z.uuid(),
+  expectedUpdatedAt: z.iso.datetime({ offset: true }),
+  alt: z.string().trim().min(1).max(120),
+  caption: z.string().trim().max(240),
+});
+
+export const setContentMediaArchivedSchema = z.object({
+  id: z.uuid(),
+  expectedUpdatedAt: z.iso.datetime({ offset: true }),
+  archived: z.boolean(),
+});
+
+async function readMediaRecord(id: string) {
+  const result = await supabaseAdmin
+    .from("site_settings")
+    .select("value,updated_at")
+    .eq("key", recordKey(id))
+    .maybeSingle();
+  if (result.error) throw new Error("The media record could not be loaded. Refresh and retry.");
+  if (!result.data) throw new Error("This media record is no longer available.");
+  const parsed = contentMediaRecordSchema.safeParse(result.data.value);
+  if (!parsed.success || parsed.data.id !== id)
+    throw new Error("The media record is invalid or no longer available.");
+  return { record: parsed.data, updatedAt: result.data.updated_at };
+}
+
+async function saveMediaRecord(id: string, expectedUpdatedAt: string, record: ContentMediaRecord) {
+  const nextUpdatedAt = new Date(
+    Math.max(Date.now(), Date.parse(expectedUpdatedAt) + 1),
+  ).toISOString();
+  const result = await supabaseAdmin
+    .from("site_settings")
+    .update({ value: record as unknown as NonNullable<Json>, updated_at: nextUpdatedAt })
+    .eq("key", recordKey(id))
+    .eq("updated_at", expectedUpdatedAt)
+    .select("updated_at")
+    .maybeSingle();
+  if (result.error) throw new Error("Media details could not be saved. Refresh and retry.");
+  if (!result.data) throw new Error("This media record changed. Refresh and retry your edit.");
+  return result.data.updated_at;
+}
+
+export async function updateContentMediaMetadata(caller: Caller, input: unknown) {
+  await requireStaff(caller, "content");
+  limitActions("mutation", caller.userId, 30);
+  if (!(await privateBucketReady()))
+    throw new Error("CMS media management needs a verified private storage bucket on this server.");
+  const request = updateContentMediaMetadataSchema.parse(input);
+  const current = await readMediaRecord(request.id);
+  if (current.updatedAt !== request.expectedUpdatedAt)
+    throw new Error("This media record changed. Refresh and retry your edit.");
+  const record: ContentMediaRecord = {
+    ...current.record,
+    alt: request.alt,
+    caption: request.caption,
+  };
+  await saveMediaRecord(request.id, request.expectedUpdatedAt, record);
+  securityEvent("staff_write", "cms_media_metadata");
+  return { saved: true };
+}
+
+export async function setContentMediaArchived(caller: Caller, input: unknown) {
+  await requireStaff(caller, "content");
+  limitActions("mutation", caller.userId, 30);
+  if (!(await privateBucketReady()))
+    throw new Error("CMS media management needs a verified private storage bucket on this server.");
+  const request = setContentMediaArchivedSchema.parse(input);
+  const current = await readMediaRecord(request.id);
+  if (current.updatedAt !== request.expectedUpdatedAt)
+    throw new Error("This media record changed. Refresh and retry.");
+  const record: ContentMediaRecord = {
+    ...current.record,
+    archivedAt: request.archived ? new Date().toISOString() : null,
+  };
+  await saveMediaRecord(request.id, request.expectedUpdatedAt, record);
+  securityEvent("staff_write", request.archived ? "cms_media_archive" : "cms_media_restore");
+  return { archived: request.archived };
+}
 
 export async function listContentMedia(
   caller: Caller,
@@ -223,9 +311,10 @@ export async function listContentMedia(
     return { enabled: true, available: false, items: [], hasMore: false, nextOffset: 0 };
   let mediaQuery = supabaseAdmin
     .from("site_settings")
-    .select("key,value")
+    .select("key,value,updated_at")
     .like("key", "media:v1:%")
     .order("updated_at", { ascending: false });
+  if (!request.includeArchived) mediaQuery = mediaQuery.filter("value->>archivedAt", "is", "null");
   const search = request.search.replace(/[%*(),\\]/g, " ").trim();
   if (search) mediaQuery = mediaQuery.filter("value->>name", "ilike", `%${search}%`);
   const result = await mediaQuery.range(request.offset, request.offset + mediaPageSize - 1);
@@ -234,7 +323,9 @@ export async function listContentMedia(
   const records = result.data.flatMap((row) => {
     const match = recordKeyPattern.exec(row.key);
     const parsed = contentMediaRecordSchema.safeParse(row.value);
-    return match && parsed.success && parsed.data.id === match[1] ? [parsed.data] : [];
+    return match && parsed.success && parsed.data.id === match[1]
+      ? [{ record: parsed.data, updatedAt: row.updated_at }]
+      : [];
   });
   try {
     const [pages, posts, categories] = await Promise.all([
@@ -276,13 +367,17 @@ export async function listContentMedia(
           }
     }
     const items = await Promise.all(
-      records.map(async (record) => ({
+      records.map(async ({ record, updatedAt }) => ({
         id: record.id,
         name: record.name,
         type: record.type,
         size: record.size,
         alt: record.alt,
+        caption: record.caption ?? "",
+        archivedAt: record.archivedAt ?? null,
+        createdBy: record.createdBy,
         createdAt: record.createdAt,
+        updatedAt,
         previewUrl: await signedPreview(record),
         inUse: recordsInUse.has(record.id),
         usageKnown,
