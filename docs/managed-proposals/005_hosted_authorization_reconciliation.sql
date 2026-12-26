@@ -19,6 +19,7 @@ DECLARE
   v_command text;
   v_permissive text;
   v_expected_command text;
+  v_thread_definition text;
 BEGIN
   IF to_regclass('public.user_roles') IS NULL
      OR to_regclass('public.units') IS NULL
@@ -29,6 +30,16 @@ BEGIN
      OR to_regclass('public.conversations') IS NULL
      OR to_regclass('public.messages') IS NULL
      OR to_regclass('public.role_change_audit') IS NULL
+     OR NOT EXISTS (
+       SELECT 1 FROM information_schema.columns
+       WHERE table_schema='public' AND table_name='role_change_audit'
+         AND column_name='approved_by'
+     )
+     OR NOT EXISTS (
+       SELECT 1 FROM information_schema.columns
+       WHERE table_schema='public' AND table_name='role_change_audit'
+         AND column_name='change_reason'
+     )
      OR to_regclass('public.owner_bootstrap_authorizations') IS NULL
      OR to_regclass('public.conversation_operations_events') IS NULL
      OR to_regclass('public.support_assignment_notifications') IS NULL
@@ -107,8 +118,30 @@ BEGIN
   IF NOT has_function_privilege('authenticated',to_regprocedure('public.access_global_manager()'),'EXECUTE')
      OR NOT has_function_privilege('authenticated',to_regprocedure('public.access_property_manager(uuid)'),'EXECUTE')
      OR has_function_privilege('anon',to_regprocedure('public.access_global_manager()'),'EXECUTE')
-     OR has_function_privilege('anon',to_regprocedure('public.access_property_manager(uuid)'),'EXECUTE') THEN
+     OR has_function_privilege('anon',to_regprocedure('public.access_property_manager(uuid)'),'EXECUTE')
+     OR has_function_privilege('anon',to_regprocedure('public.access_thread(uuid)'),'EXECUTE')
+     OR has_function_privilege('authenticated',to_regprocedure('public.guard_role_change()'),'EXECUTE')
+     OR has_function_privilege('anon',to_regprocedure('public.guard_role_change()'),'EXECUTE') THEN
     RAISE EXCEPTION 'AUTHORIZATION_HELPER_EXECUTE_GRANTS_DRIFT';
+  END IF;
+
+  SELECT lower(pg_get_functiondef(to_regprocedure('public.access_thread(uuid)')))
+    INTO v_thread_definition;
+  IF position('assigned_to = auth.uid()' IN v_thread_definition) = 0
+     OR position('access_global_desk' IN v_thread_definition) = 0
+     OR position('access_global_manager' IN v_thread_definition) = 0
+     OR position('access_property_manager' IN v_thread_definition) = 0 THEN
+    RAISE EXCEPTION 'THREAD_ASSIGNMENT_AUTHORIZATION_DEFINITION_DRIFT';
+  END IF;
+
+  IF NOT has_table_privilege('authenticated','public.role_change_audit','SELECT')
+     OR has_table_privilege('anon','public.role_change_audit','SELECT')
+     OR NOT EXISTS (SELECT 1 FROM pg_policies
+       WHERE schemaname='public' AND tablename='role_change_audit'
+         AND policyname='Owners inspect role history' AND cmd='SELECT'
+         AND position('access_verified_staff_identity' IN lower(coalesce(qual,''))) > 0
+         AND position('owner' IN lower(coalesce(qual,''))) > 0) THEN
+    RAISE EXCEPTION 'ROLE_AUDIT_ACCESS_CONTRACT_DRIFT';
   END IF;
 
   -- An exact legacy name is accepted only when it is the broad predicate the
@@ -229,7 +262,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
     )
     AND EXISTS (
       SELECT 1 FROM auth.mfa_factors f
-      WHERE f.user_id=auth.uid() AND f.status='verified'
+      WHERE f.user_id=auth.uid() AND f.factor_type='totp' AND f.status='verified'
     )
 $$;
 REVOKE ALL ON FUNCTION public.access_verified_staff_identity() FROM PUBLIC,anon;

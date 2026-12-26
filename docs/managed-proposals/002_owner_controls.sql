@@ -41,7 +41,7 @@ create policy "Owners inspect role history" on public.role_change_audit
   for select to authenticated using (
     exists (select 1 from public.user_roles r
       where r.user_id = auth.uid() and r.role = 'owner' and r.property_id is null)
-    and (auth.jwt()->>'aal') = 'aal2'
+    and public.access_verified_staff_identity()
   );
 
 -- The operator authorization is intentionally separate from public signup and
@@ -89,7 +89,8 @@ begin
     if new.property_id is not null then raise exception 'OWNER_MUST_BE_GLOBAL'; end if;
     if not exists (select 1 from auth.users u
       where u.id = new.user_id and u.email_confirmed_at is not null
-        and coalesce(u.is_anonymous, false) = false)
+        and coalesce(u.is_anonymous, false) = false
+        and (u.banned_until is null or u.banned_until <= statement_timestamp()))
       or not exists (select 1 from auth.mfa_factors f
         where f.user_id = new.user_id and f.status = 'verified'
           and f.factor_type = 'totp') then
@@ -109,6 +110,9 @@ begin
   if tg_op = 'DELETE' then return old; end if;
   return new;
 end $$;
+-- This is a trigger-only function. Its trusted trigger can execute it without
+-- making the function directly callable through PostgREST.
+revoke all on function public.guard_role_change() from public, anon, authenticated, service_role;
 drop trigger if exists guard_role_change on public.user_roles;
 create trigger guard_role_change before insert or update or delete on public.user_roles
   for each row execute function public.guard_role_change();
@@ -124,6 +128,16 @@ declare
   v_anonymous boolean;
 begin
   if v_user is null then return 'sign_in_required'; end if;
+  if not exists (select 1 from auth.users u where u.id = v_user
+      and coalesce(u.is_anonymous,false) = false
+      and (u.banned_until is null or u.banned_until <= statement_timestamp())) then
+    return 'identity_unavailable';
+  end if;
+  if not exists (select 1 from auth.users u where u.id = v_user
+      and u.email_confirmed_at is not null) then return 'email_unverified'; end if;
+  if not exists (select 1 from auth.mfa_factors f where f.user_id = v_user
+      and f.factor_type = 'totp' and f.status = 'verified')
+      or (auth.jwt()->>'aal') is distinct from 'aal2' then return 'mfa_required'; end if;
   if exists (select 1 from public.user_roles r
     where r.user_id = v_user and r.role = 'owner' and r.property_id is null) then
     return 'owner_active';
@@ -172,7 +186,8 @@ begin
     raise exception 'BOOTSTRAP_NOT_AUTHORIZED';
   end if;
   if not exists (select 1 from auth.users u where u.id = v_user
-    and coalesce(u.is_anonymous,false) = false) then
+    and coalesce(u.is_anonymous,false) = false
+    and (u.banned_until is null or u.banned_until <= statement_timestamp())) then
     raise exception 'IDENTITY_UNAVAILABLE';
   end if;
   if not exists (select 1 from auth.users u where u.id = v_user
@@ -211,11 +226,7 @@ declare
   v_actor uuid := auth.uid();
   v_id uuid;
 begin
-  if v_actor is null or (auth.jwt()->>'aal') is distinct from 'aal2'
-    or not exists (select 1 from auth.users u where u.id = v_actor
-      and u.email_confirmed_at is not null and coalesce(u.is_anonymous,false) = false)
-    or not exists (select 1 from auth.mfa_factors f where f.user_id = v_actor
-      and f.status = 'verified' and f.factor_type = 'totp') then
+  if v_actor is null or not public.access_verified_staff_identity() then
     raise exception 'OWNER_MFA_REQUIRED';
   end if;
   if not exists (select 1 from public.user_roles r where r.user_id = v_actor
