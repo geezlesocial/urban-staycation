@@ -144,6 +144,7 @@ is not a prerequisite to enter the workspace.
   responsive browser acceptance and authenticated staging uploads remain
   unverified.
 
-The local code correction is ready for a reviewable commit. The incident is
-not considered resolved for the operator until exact-head CI, the external
-authorization gate and genuine owner-session acceptance pass.
+The code correction and CMS regression fix have been committed and pushed.
+The incident is not considered resolved for the operator until CI passes on
+the exact branch head, the external authorization gate passes, and genuine
+owner-session acceptance succeeds.
