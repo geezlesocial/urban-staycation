@@ -29,7 +29,7 @@ The UI uses the existing conversation query, message server functions, and Supab
 - constrains support escalation requests to the current assigned participant or a global manager;
 - locks target Auth, verified TOTP and global-role rows before the conversation lock, then compares the expected prior assignee to reject stale concurrent decisions;
 - rechecks current ban and verified-factor state in the shared staff identity predicate;
-- adds the routing/notification tables to the existing `supabase_realtime` publication, with RLS still applied to recipient data.
+- adds only the assignment-notification table to the existing `supabase_realtime` publication, with recipient RLS applied. It leaves `public.conversations` unpublished until proposal 005 installs the member-scoped conversation SELECT policy and proposal 013 validates that policy before adding the table.
 
 The application requires both a secure `URBAN_ENV=staging|production` policy and the server-only `MANAGED_SUPPORT_ROUTING_RPC_READY=true` switch before it calls the new RPCs. The switch must remain unset until the exact project, migration checksum, schema prerequisites, RLS, publication, and direct RPC denials have been verified. No `VITE_` setting enables this behavior.
 

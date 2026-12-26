@@ -47,9 +47,9 @@ run wholesale against this partially hardened baseline.
 | 0 | [`scripts/hosted-authorization-upgrade-preflight.sql`](../scripts/hosted-authorization-upgrade-preflight.sql) | Read-only, one JSON result. Continue only when `baseline_matches_reported_staging_state` is `true`, owner counts are both `1`, audit columns are both absent, and realtime policy count is `0`. |
 | 1 | [`docs/managed-proposals/012_hosted_access_helpers.sql`](managed-proposals/012_hosted_access_helpers.sql) | One committed transaction. Reconciles helper semantics and the three broader property/image/unit visibility policies. No application rows change. |
 | 2 | [`docs/managed-proposals/002_owner_controls.sql`](managed-proposals/002_owner_controls.sql) | One committed transaction. Adds nullable audit metadata columns, preserves historical rows, replaces the role guard and retires the obsolete service bootstrap. Does not add an owner authorization row or change a role. |
-| 3 | [`docs/managed-proposals/003_support_routing.sql`](managed-proposals/003_support_routing.sql) | One committed transaction. Creates scoped support routing operations, audit/notification objects and assignment-revocation behavior. Adds only its required notification table to the existing publication. |
-| 4 | [`docs/managed-proposals/005_hosted_authorization_reconciliation.sql`](managed-proposals/005_hosted_authorization_reconciliation.sql) | One committed transaction. Replaces the four identified broad policies with narrower policies, validates role-audit and helper grants, and installs private typing Broadcast policies. |
-| 5 | [`docs/managed-proposals/013_hosted_realtime_publication.sql`](managed-proposals/013_hosted_realtime_publication.sql) | One committed transaction. Adds `public.conversations` to the existing publication after RLS and notification prerequisites pass. |
+| 3 | [`docs/managed-proposals/003_support_routing.sql`](managed-proposals/003_support_routing.sql) | One committed transaction. Creates scoped support routing operations, audit/notification objects and assignment-revocation behavior. Adds only its required notification table to the existing publication. It leaves `public.conversations` unpublished. |
+| 4 | [`docs/managed-proposals/005_hosted_authorization_reconciliation.sql`](managed-proposals/005_hosted_authorization_reconciliation.sql) | One committed transaction. Replaces the four identified broad policies, reconciles the legacy conversation reader to the `access_thread` membership policy, validates role-audit/helper grants, and installs private typing Broadcast policies. It refuses unreviewed extra conversation readers. |
+| 5 | [`docs/managed-proposals/013_hosted_realtime_publication.sql`](managed-proposals/013_hosted_realtime_publication.sql) | One committed transaction. Requires the exact member-scoped conversation SELECT policy and no other applicable public/authenticated reader before adding `public.conversations`, whether or not the table is already published. |
 | 6 | [`scripts/hosted-authorization-upgrade-postflight.sql`](../scripts/hosted-authorization-upgrade-postflight.sql) | Read-only, one JSON result. Continue only when `database_postflight_pass` is `true`. |
 
 Every mutating file has its own `BEGIN`/`COMMIT`; the entire multi-file package
@@ -61,21 +61,37 @@ do not edit the guard or skip the file to force progress.
 
 ## Backup and recovery gate
 
-Before the first mutation, the staging owner must establish and record a
-recoverable point using a backup/export and restore mechanism actually
-available to this project. Confirm that the mechanism covers the application
-schema and the Auth identity/role state needed to preserve the existing owner;
-confirm who can perform a restore and how restoration is tested. Dashboard
-backup options vary by project plan and settings. If the dashboard does not
-provide a suitable recoverable point, stop and obtain an approved export and
-restore plan from the project owner/provider. A SQL Editor query result alone
-is not a database backup. Never put database passwords or connection secrets
-in this repository, command history, screenshots, or the exported report.
+The operator-designated project is on Supabase Free. Supabase documents that
+Free projects do not receive automatic daily backups; a manual logical export
+is required. Follow [the staging backup and recovery procedure](STAGING_BACKUP_AND_RECOVERY.md)
+and record its export/restore evidence before any mutation. Its present state
+is **NOT READY**: no encrypted destination has been approved, BitLocker status
+could not be read without elevation, no authenticated database connection was
+approved, and no restore rehearsal has been performed. Do not substitute a
+plain SQL Editor result or a CLI default dump for the required complete export.
 
-Retain the preflight JSON, backup/export identifier, UTC start time, project
-reference, each SQL Editor success result, and postflight JSON in a restricted
-operator record. Do not include user email, UUIDs, tokens, credentials, or
-message/payment contents in a public issue or PR.
+Retain the preflight JSON, backup/export identifier, SHA-256 manifest, UTC
+timestamps, exact project reference, each SQL Editor success result, and
+postflight JSON in a restricted operator record. Do not include user email,
+UUIDs, tokens, credentials, MFA secrets, or message/payment contents in GitHub
+or a general-purpose report. The authenticated owner must approve backup
+custody and the connection method before any export is started.
+
+## Change-freeze execution window
+
+Before opening SQL Editor, announce a short staging schema-change freeze to all
+operators. During the five mutating files, do not run another migration, deploy
+the staging app, change roles/assignments/policies/publication settings, or
+perform admin/customer acceptance writes. Keep the freeze until postflight is
+saved. Confirm the dashboard project reference again immediately before the
+first mutation. Do not set `STAFF_POLICY_VERIFIED` during or after this window.
+
+Run each file once and record its commit result before starting the next.
+Files 1–5 each commit independently. If file 4 fails, files 1–3 remain
+committed; if file 5 fails, files 1–4 remain committed. Stop at the first
+failure, preserve the last successful step and full error, and use the
+documented forward-recovery or approved restore process. Do not rerun earlier
+files as a rollback and do not open the freeze until the state is understood.
 
 If a file fails, stop. Save the complete error and identify the last committed
 step. A guard rejection is evidence of drift and requires a reviewed forward

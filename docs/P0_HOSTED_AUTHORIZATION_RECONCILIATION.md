@@ -1,39 +1,32 @@
 # P0 hosted authorization reconciliation
 
-**Repository baseline:** `b40531292b442280c6789a9b131a89ff7409d51e` on
-`feature/platform-foundation-admin`, draft PR #1 to `develop`; previously
-reported exact-head CI run `51909556024`. **Hosted changes: none.** The
-operator-supplied inventory is sufficient to prepare and locally test the
-upgrade; this session did not connect to Supabase.
+**Repository starting point:** `4e02268fd00a3f1d55049caa8a59eed3b656d5eb` on
+`feature/platform-foundation-admin`, draft PR #1 to `develop`. Exact-head
+GitHub Actions run [51917373915](https://github.com/geezlesocial/urban-staycation/actions/runs/51917373915)
+completed successfully on that starting point. **No hosted changes have been
+made.**
 
-## Operator-reported baseline
+## Operator-reported staging baseline
 
-The supplemental SQL export identifies staging project
-`rxxghbklppwbvnirzfzr` in `eu-central-1` and reports 203 catalog/status records.
-For `geezlesocial@gmail.com`, it reports one existing global owner account,
-confirmed, nonanonymous, not suspended, with verified TOTP. Current/fresh AAL2
-is still unverified. The account and existing role must remain unchanged.
+The operator supplied a read-only preflight for project `rxxghbklppwbvnirzfzr`
+in Frankfurt (`eu-central-1`) with `baseline_matches_reported_staging_state=true`,
+one global owner, one eligible global owner, one retained role-audit row, and
+zero existing `realtime.messages` policies. Expected legacy policy and missing
+prerequisite flags match the prepared upgrade baseline. This remains
+operator-supplied evidence; this repository session did not connect to
+Supabase.
 
-The export reports the partially hardened state described in
-[`HOSTED_AUTHORIZATION_UPGRADE_RUNBOOK.md`](HOSTED_AUTHORIZATION_UPGRADE_RUNBOOK.md):
-legacy role bootstrap and role-audit shape; absent owner-control/support
-objects; stale property/thread helpers; four broad policies; only
-`public.messages` published; and no private Realtime policies. Eleven named
-hardened policies and all historical role-audit/application records must be
-preserved. These are supplied operator findings, not independently observed
-hosted state.
+Preserve the current owner account and role, role audit history, customer and
+business records, MFA, existing services, and application configuration. No
+owner creation/promotion, MFA reset, live payment change, Lovable disconnect,
+production deployment, or destructive database operation is authorized.
 
-## Prepared upgrade
+## Final SQL package
 
-The exact preflight, five ordered transactional SQL proposals, postflight,
-operator steps, backup/recovery requirements, expected results, hosted
-acceptance matrix, and GO/NO-GO rules are in the
+The beginner steps, preflight/postflight, failure handling, acceptance matrix,
+and execution-window instructions are in the
 [hosted authorization upgrade runbook](HOSTED_AUTHORIZATION_UPGRADE_RUNBOOK.md).
-The upgrade does not run proposal 001 wholesale, create/promote an owner, call
-bootstrap, reset a password/MFA, modify customer or business records, touch
-Lovable credentials, or enable production payments.
-
-The ordered SQL is:
+The five mutating files run in this exact order, each in its own transaction:
 
 1. `docs/managed-proposals/012_hosted_access_helpers.sql`
 2. `docs/managed-proposals/002_owner_controls.sql`
@@ -41,51 +34,77 @@ The ordered SQL is:
 4. `docs/managed-proposals/005_hosted_authorization_reconciliation.sql`
 5. `docs/managed-proposals/013_hosted_realtime_publication.sql`
 
-Each file has an independent transaction. A verified backup/recovery point and
-separate operator approval are required before any hosted mutation. Preflight
-must match the recorded starting state, and postflight plus authenticated
-staging tests must pass. Never skip a drift guard to force deployment.
+Proposal 003 adds only the support-notification publication member. It does
+not publish conversations. Proposal 005 accepts only the known legacy
+conversation SELECT policy or its exact member-scoped target, rejects other
+applicable readers, enables/validates RLS, and replaces the legacy reader with
+`public.access_thread(id)`. Proposal 013 unconditionally checks that exact
+authenticated member policy and rejects any additional applicable public or
+authenticated reader before it adds conversations. The check applies whether
+conversations are currently unpublished or already published. Postflight
+independently requires the member policy and publication membership.
+
+The package preserves the owner and audit rows and does not write business
+records. Every mutating file commits separately. If a later file fails,
+earlier files remain committed. Stop on the first failure, retain the last
+successful step and error, and follow the runbook's forward-recovery or
+approved-restore procedure. Never bypass a drift guard. Keep
+`STAFF_POLICY_VERIFIED` unset.
 
 ## SHA-256 package checksums
 
-These checksums cover the exact files in this repository. Recompute them from
-the workspace before any future SQL Editor run; do not execute a different
-copy.
+The table below identifies exact repository file bytes; it is not permission to
+execute. Recompute before an operator's future SQL Editor window and stop if a
+value differs.
 
 | File | SHA-256 |
 | --- | --- |
 | `scripts/hosted-authorization-upgrade-preflight.sql` | `4989AB382EAC74268229A8F38077B1F72C9D5BC538E3F488F390C958E03C863C` |
-| `docs/managed-proposals/012_hosted_access_helpers.sql` | `5326CDA7BBE0E93E9AD693C53A1865EA85FE13CD376E72EE28BCDBBE20FB36A9` |
+| `docs/managed-proposals/012_hosted_access_helpers.sql` | `4E8B2EE75382AD56242C86B740512A6E2C11802D6018737CF624239B9E14B87F` |
 | `docs/managed-proposals/002_owner_controls.sql` | `6A86039011CC3780B3B2B8FECBB6321523BE2F54FE350E7B54F0AC200180D184` |
-| `docs/managed-proposals/003_support_routing.sql` | `34BF0ECA054D4AE3536555BAA20DDCBB580520A38432CA4EC5D38D0911520D10` |
-| `docs/managed-proposals/005_hosted_authorization_reconciliation.sql` | `7CFF90FB2ED94897807EA7ACF764C176D1A247C6E4756C58A16ADE6A6624EA97` |
-| `docs/managed-proposals/013_hosted_realtime_publication.sql` | `25A60BAE44D8DD8C22BB641F950D55CB16C183D1BC03EA7F43E0D8841D671A9B` |
-| `scripts/hosted-authorization-upgrade-postflight.sql` | `2B9DC9BEB99AAEA9E997C738237209753FAC4CD4535499B89FAF3198BF6966A2` |
+| `docs/managed-proposals/003_support_routing.sql` | `02A27F048205D1077C1F29BD1E5EE1875E1FF2451E284CFBCCA88CA80D50458A` |
+| `docs/managed-proposals/005_hosted_authorization_reconciliation.sql` | `1C256C6A40E7E94DA5145A05A36204E9AD4880562DA00D29E8864725B530FB52` |
+| `docs/managed-proposals/013_hosted_realtime_publication.sql` | `0FCEAD74E66A29B406A800168F0ADA2FB8CF312C9798068810861525A81FC0D2` |
+| `scripts/hosted-authorization-upgrade-postflight.sql` | `70E91E517800EFB37710701E377DCC0A8E35F409F4DB80C8828671A86D919CEB` |
 
-## Local validation boundary
+## Backup and recovery gate
 
-The disposable PostgreSQL test builds an actual-shaped starting baseline with
-the existing owner role and historical audit row, old bootstrap function,
-missing support/owner objects, legacy property/thread definitions, four broad
-policies, and only the messages publication. It runs preflight, applies the
-ordered package, verifies the postflight, reapplies for idempotency, checks
-drift rejection/rollback, and exercises owner preservation, audit history,
-customer/property/support/Realtime authorization and revocation behavior.
+The [staging backup and recovery assessment](STAGING_BACKUP_AND_RECOVERY.md)
+records the local tool and disk findings. PostgreSQL tools 17.6 are installed;
+the Supabase CLI is not on `PATH`. E: is FAT32 with about 10.78 GiB free, and
+its encryption state could not be read without elevation. No encrypted target
+or backup custodian has been approved; no authenticated export or restore
+rehearsal has occurred. **Hosted SQL remains NO-GO.**
 
-Passing disposable PostgreSQL, unit, lint, TypeScript, browser, or build checks
-does **not** prove that hosted project configuration or authenticated behavior
-passes. Record outcomes separately:
+The Supabase Free plan has no automatic daily backup. The CLI `db dump` default
+excludes managed Auth/Storage/extension schemas and data, so it is not a
+complete recovery artifact by itself. A full database archive must be checked
+for Auth identities, owner/audit data, schema/data, functions, triggers,
+grants, policies and migration history; actual Storage object bytes require a
+separate export. Use only an approved encrypted destination outside Git and
+perform restore rehearsals in a new authorized isolated target, never over
+staging. The operator must approve custody, connection method, and restore
+target before those steps.
 
-| Capability | Current classification |
+## Verification boundary
+
+The local disposable PostgreSQL baseline test runs the reported legacy
+conversation policy through proposal 005, proves proposal 003 leaves
+conversations unpublished, verifies proposal 013 rejects a missing member
+policy both before and after publication, checks that rejection preserves
+publication state, then runs postflight and idempotent reapplication. This is
+local simulation, not hosted acceptance.
+
+| Capability | Classification |
 | --- | --- |
-| Repository SQL package and baseline simulator | Implemented; disposable DB verification recorded in the current engineering checkpoint |
-| Reported hosted starting state | Operator-reported; not independently connected |
-| Hosted SQL upgrade | Not applied; approval and recoverable backup remain required |
-| Hosted RLS/RPC/Realtime acceptance | Not verified; synthetic account tests remain required |
-| Owner's fresh AAL2 and admin dashboard | Not verified; keep `STAFF_POLICY_VERIFIED` unset |
-| Production and live payments | NO-GO |
+| Operator-reported staging preflight | **COMPLETED AND VERIFIED as supplied by operator**; not independently connected |
+| Earlier exact-head CI run 51917373915 | **COMPLETED AND VERIFIED** for starting commit `4e02268...` |
+| Updated SQL guardrails and regression tests | **Implemented; local regression and current-head CI evidence recorded in the engineering checkpoint** |
+| Encrypted backup custody / full export | **BLOCKED BY OPERATOR APPROVAL** |
+| Restore rehearsal | **NOT PERFORMED** |
+| Hosted SQL upgrade / hosted auth and Realtime acceptance | **NOT APPLIED / NOT VERIFIED** |
+| Fresh owner AAL2, dashboard access, `STAFF_POLICY_VERIFIED` | **NOT VERIFIED; keep the flag unset** |
+| Production, live payments, and transport | **NO-GO / deferred** |
 
-Supabase's project-level Realtime **Allow public access** setting is outside
-these SQL scripts and must be checked separately. Existing websocket
-subscriptions must be tested after assignment, suspension, and role changes;
-new RLS policies alone do not prove active channels have disconnected.
+Supabase's project-level Realtime **Allow public access** setting and existing
+websocket revocation behavior remain separate hosted acceptance checks.

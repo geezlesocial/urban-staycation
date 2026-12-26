@@ -36,7 +36,7 @@ This is a proposed runbook. No cutover, provisioning or live export was performe
 | --- | --- | --- | --- |
 | Existing access contract | `docs/managed-proposals/001_access_contract.sql` | `b95392d42cb6a313685c8e0bc0644f70ba3df0663feafb3eeb8817af4b37f2b3` | Operator-reported apply; exact project/state unverified |
 | Existing owner controls | `docs/managed-proposals/002_owner_controls.sql` | `5420df1eb83fc7d3b17325f174c6798d5a7a93664ff955d809d7f5737d17b030` | Apply state unverified; do not rerun over an existing definition |
-| Support routing | `docs/managed-proposals/003_support_routing.sql` | `34bf0eca054d4ae3536555baaa20ddcbb580520a38432ca4ec5d38d0911520d10` | Proposal only; not applied |
+| Support routing | `docs/managed-proposals/003_support_routing.sql` | `02a27f048205d1077c1f29bd1e5ee1875e1ff2451e284cfbcca88ca80d50458a` | Proposal only; does not publish conversations before proposal 005 installs the member policy. |
 
 ### Preflight, execution, and recovery
 
@@ -48,7 +48,7 @@ This is a proposed runbook. No cutover, provisioning or live export was performe
 6. Verify the new identity helper, role grants, columns, indexes, RLS, trigger definitions, RPC signatures/execute grants, direct denial cases, manager AAL2, concurrent expected-assignee conflicts, assignment/revocation records, and Realtime publication membership using synthetic identities.
 7. Only after those checks pass, set server-only `MANAGED_SUPPORT_ROUTING_RPC_READY=true` in the matching staging deployment. Keep it unset in production until a separate release authorization.
 
-Proposal 003 changes the trusted staff identity predicate to reject currently banned identities and identities without a verified factor, adds constrained priority/escalation fields, append-only operational events and recipient notifications, and manager-only filtered/metrics/history/routing RPCs. Caller identity/MFA/role rows and target identity/MFA/role rows are locked before conversation writes; the expected prior assignee is compared after the conversation row lock to reject stale concurrent updates. Revoking the last global support/staff role atomically returns that user’s conversations to the supervisor queue and creates audit events.
+Proposal 003 changes the trusted staff identity predicate to reject currently banned identities and identities without a verified factor, adds constrained priority/escalation fields, append-only operational events and recipient notifications, and manager-only filtered/metrics/history/routing RPCs. Caller identity/MFA/role rows and target identity/MFA/role rows are locked before conversation writes; the expected prior assignee is compared after the conversation row lock to reject stale concurrent updates. Revoking the last global support/staff role atomically returns that user’s conversations to the supervisor queue and creates audit events. Proposal 003 publishes only the notification table; the final P0 package installs the `access_thread` conversation SELECT policy in proposal 005 and adds `public.conversations` in proposal 013 only after validating that policy.
 
 Do not roll back by dropping audit tables or deleting operational history after the feature has been used. A failure during the transaction is a full rollback. A post-commit defect requires disabling the server readiness switch, preserving evidence, and applying a reviewed forward correction or restoring the verified database recovery point under an approved incident plan. There is no hosted rollback claim until that recovery procedure is tested.
 
@@ -67,7 +67,7 @@ SHA-256 values below identify the exact repository bytes only. They do not estab
 | `001_access_contract.sql` | `b95392d42cb6a313685c8e0bc0644f70ba3df0663feafb3eeb8817af4b37f2b3` | Operator-reported apply; exact target and current definition unverified |
 | `002_owner_controls.sql` | `5420df1eb83fc7d3b17325f174c6798d5a7a93664ff955d809d7f5737d17b030` | Hosted state unverified |
 | `003_guest_arrival.sql` | `f906a63fc4bd09621e19901e7a01be0e7f2b56561101dca2b7a8395fa2a2e7bd` | No hosted application verified |
-| `003_support_routing.sql` | `34bf0eca054d4ae3536555baaa20ddcbb580520a38432ca4ec5d38d0911520d10` | Proposal only; no hosted application verified |
+| `003_support_routing.sql` | `02a27f048205d1077c1f29bd1e5ee1875e1ff2451e284cfbcca88ca80d50458a` | Proposal only; no hosted application verified |
 | `004_atomic_payment_settlement.sql` | `39023be031ad1e1c6aaca13e21f8de68a91b0bf0a0b3c1bc8bf239962012fcce` | Disposable acceptance only; no hosted application verified |
 | `005_transactional_booking_amendments.sql` | `efb1af47a9a58dfecd08f6a2a8c683d5f1fffa05599ccafbf68f45cd63309396` | Disposable acceptance only; no hosted application verified |
 | `006_multi_gateway_payment_contract.md` | `6466512d0a1c818d7bd0a5de52126b37b0645e796f80e4533b001cf79fe3dd8a` | Design contract only |
