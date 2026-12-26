@@ -105,6 +105,9 @@ export async function runHostedAuthorizationBaselineCheck({ port, password }) {
         (${ids.supportB},'support',null)`;
 
     const applyFile = (path) => staging.begin((tx) => tx.unsafe(sqlFile(path)));
+    const restoreConversationMemberPolicy = () =>
+      staging.unsafe(`create policy "Read member conversations" on public.conversations
+        for select to authenticated using ((select public.access_thread(id)))`);
     await applyFile("docs/managed-proposals/001_access_contract.sql");
 
     const [destination] = await staging`
@@ -313,7 +316,52 @@ export async function runHostedAuthorizationBaselineCheck({ port, password }) {
     await applyFile("docs/managed-proposals/012_hosted_access_helpers.sql");
     await applyFile("docs/managed-proposals/002_owner_controls.sql");
     await applyFile("docs/managed-proposals/003_support_routing.sql");
+
+    // Recreate the reported legacy conversation reader. Proposal 005 must
+    // replace it before proposal 013 is allowed to publish the table.
+    await staging.unsafe(`drop policy "Read member conversations" on public.conversations;
+      create policy "Read own conversations, staff all" on public.conversations
+        for select to authenticated using (
+          user_id=(select auth.uid()) or (select public.is_staff((select auth.uid())))
+        )`);
     await applyFile("docs/managed-proposals/005_hosted_authorization_reconciliation.sql");
+
+    assert.equal(
+      (
+        await staging`select count(*)::int as n from pg_policies where schemaname='public'
+        and tablename='conversations' and policyname='Read member conversations'
+        and cmd='SELECT' and roles=ARRAY['authenticated']::name[]
+        and position('access_thread' in lower(coalesce(qual,'')))>0`
+      )[0].n,
+      1,
+      "Proposal 005 installs member-scoped conversation SELECT before publication.",
+    );
+    assert.equal(
+      (
+        await staging`select count(*)::int as n from pg_publication_tables
+        where pubname='supabase_realtime' and schemaname='public'
+          and tablename='conversations'`
+      )[0].n,
+      0,
+      "Proposal 003 must not publish conversations before the member policy exists.",
+    );
+
+    await staging.unsafe(`drop policy "Read member conversations" on public.conversations`);
+    await assert.rejects(
+      applyFile("docs/managed-proposals/013_hosted_realtime_publication.sql"),
+      /CONVERSATION_PUBLICATION_WITHOUT_MEMBER_SELECT_POLICY/,
+      "Proposal 013 must reject an unpublished conversation table without its membership policy.",
+    );
+    assert.equal(
+      (
+        await staging`select count(*)::int as n from pg_publication_tables
+        where pubname='supabase_realtime' and schemaname='public'
+          and tablename='conversations'`
+      )[0].n,
+      0,
+      "A failed authorization guard must leave the unpublished table out of the publication.",
+    );
+    await restoreConversationMemberPolicy();
     await applyFile("docs/managed-proposals/013_hosted_realtime_publication.sql");
 
     const [postflight] = await staging.unsafe(
@@ -323,6 +371,25 @@ export async function runHostedAuthorizationBaselineCheck({ port, password }) {
     assert.equal(postflight.postflight.global_owner_count, 1);
     assert.equal(postflight.postflight.eligible_global_owner_count, 1);
     assert.equal(postflight.postflight.retained_role_audit_rows, 1);
+
+    // The same guard rejects an already-published table if its membership
+    // policy is absent, while the failed transaction preserves publication.
+    await staging.unsafe(`drop policy "Read member conversations" on public.conversations`);
+    await assert.rejects(
+      applyFile("docs/managed-proposals/013_hosted_realtime_publication.sql"),
+      /CONVERSATION_PUBLICATION_WITHOUT_MEMBER_SELECT_POLICY/,
+      "Proposal 013 must reject an already-published table without its membership policy.",
+    );
+    assert.equal(
+      (
+        await staging`select count(*)::int as n from pg_publication_tables
+        where pubname='supabase_realtime' and schemaname='public'
+          and tablename='conversations'`
+      )[0].n,
+      1,
+      "Guard rejection must preserve the pre-existing publication membership.",
+    );
+    await restoreConversationMemberPolicy();
     assert.deepEqual(
       (
         await staging`select id,user_id,role,property_id,created_at from public.user_roles

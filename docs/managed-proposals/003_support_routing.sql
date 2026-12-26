@@ -251,11 +251,6 @@ begin
   end if;
   if not exists (select 1 from pg_publication_tables
       where pubname = 'supabase_realtime' and schemaname = 'public'
-        and tablename = 'conversations') then
-    alter publication supabase_realtime add table public.conversations;
-  end if;
-  if not exists (select 1 from pg_publication_tables
-      where pubname = 'supabase_realtime' and schemaname = 'public'
         and tablename = 'support_assignment_notifications') then
     alter publication supabase_realtime add table public.support_assignment_notifications;
   end if;

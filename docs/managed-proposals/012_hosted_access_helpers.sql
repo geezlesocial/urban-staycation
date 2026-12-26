@@ -1,4 +1,4 @@
--- PROPOSAL ONLY. Apply only as step 2 of the documented hosted reconciliation
+-- PROPOSAL ONLY. Apply first (order 1) in the documented hosted reconciliation
 -- package, after its read-only preflight matches the reported staging baseline.
 -- It replaces authorization helper definitions only; no rows or policies change.
 -- The functions remain caller-bound and require confirmed, active, TOTP-verified

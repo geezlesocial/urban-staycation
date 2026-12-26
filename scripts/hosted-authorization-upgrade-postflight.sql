@@ -42,6 +42,21 @@ WITH state AS (
       AND schemaname='public' AND tablename='messages') AS messages_published,
     EXISTS (SELECT 1 FROM pg_publication_tables WHERE pubname='supabase_realtime'
       AND schemaname='public' AND tablename='conversations') AS conversations_published,
+    EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public'
+      AND tablename='conversations' AND policyname='Read member conversations'
+      AND cmd='SELECT' AND roles=ARRAY['authenticated']::name[]
+      AND permissive='PERMISSIVE' AND with_check IS NULL
+      AND regexp_replace(lower(coalesce(qual,'')),
+        '[[:space:]]','','g') IN (
+          '(selectpublic.access_thread(conversations.id)asaccess_thread)',
+          '(selectaccess_thread(conversations.id)asaccess_thread)',
+          '(selectpublic.access_thread(conversations.id))',
+          '(selectaccess_thread(conversations.id))'
+        ))
+      AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public'
+        AND tablename='conversations' AND cmd IN ('ALL','SELECT')
+        AND (roles @> ARRAY['authenticated']::name[] OR roles @> ARRAY['public']::name[])
+        AND policyname <> 'Read member conversations') AS conversation_member_policy_ready,
     EXISTS (SELECT 1 FROM pg_publication_tables WHERE pubname='supabase_realtime'
       AND schemaname='public' AND tablename='support_assignment_notifications')
       AS support_notifications_published,
@@ -80,6 +95,7 @@ SELECT jsonb_build_object(
   'support_notifications_present', support_notifications_present,
   'messages_published', messages_published,
   'conversations_published', conversations_published,
+  'conversation_member_policy_ready', conversation_member_policy_ready,
   'support_notifications_published', support_notifications_published,
   'private_typing_policies_present', private_typing_policies_present,
   'realtime_policy_count', realtime_policy_count,
@@ -95,6 +111,7 @@ SELECT jsonb_build_object(
     AND four_narrow_policies_present AND four_legacy_policies_absent
     AND support_events_present AND support_notifications_present
     AND messages_published AND conversations_published AND support_notifications_published
+    AND conversation_member_policy_ready
     AND private_typing_policies_present AND realtime_policy_count=2 AND realtime_rls_enabled
     AND role_audit_trigger_enabled AND support_operations_trigger_enabled
     AND support_revocation_trigger_enabled

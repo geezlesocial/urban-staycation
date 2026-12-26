@@ -2,8 +2,9 @@
 -- schema inventory, recovery readiness, and this file checksum are reviewed.
 -- Target: the confirmed staging project only. This transaction never assigns a
 -- role or changes application rows. Unexpected schema/policy drift aborts it.
--- Requires the reviewed 001/002/003 contracts to already exist. If any owner or
--- support-routing prerequisite is missing, this script aborts before changes.
+-- Requires the reviewed 001/002/003 contracts to already exist. It also
+-- replaces the legacy conversation reader with member-scoped access before
+-- proposal 013 publishes conversations. Missing prerequisites abort this file.
 -- Supabase owns realtime.messages; RLS is expected to already be enabled.
 -- Never ALTER realtime.messages or change its owner in a managed SQL workflow.
 
@@ -20,6 +21,7 @@ DECLARE
   v_permissive text;
   v_expected_command text;
   v_thread_definition text;
+  v_conversation_qual_normalized text;
 BEGIN
   IF to_regclass('public.user_roles') IS NULL
      OR to_regclass('public.units') IS NULL
@@ -90,6 +92,7 @@ BEGIN
       'public.reviews'::regclass,
       'public.newsletter_subscribers'::regclass,
       'public.site_settings'::regclass,
+      'public.conversations'::regclass,
       'public.role_change_audit'::regclass,
       'public.owner_bootstrap_authorizations'::regclass,
       'public.conversation_operations_events'::regclass,
@@ -132,6 +135,54 @@ BEGIN
      OR position('access_global_manager' IN v_thread_definition) = 0
      OR position('access_property_manager' IN v_thread_definition) = 0 THEN
     RAISE EXCEPTION 'THREAD_ASSIGNMENT_AUTHORIZATION_DEFINITION_DRIFT';
+  END IF;
+
+  -- There must be exactly one applicable conversation reader. Accept only the
+  -- reported legacy rule or this package's member-scoped target. PostgreSQL ORs
+  -- permissive policies, so another public/authenticated reader could bypass it.
+  IF EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname='public' AND tablename='conversations'
+      AND cmd IN ('ALL','SELECT')
+      AND (roles @> ARRAY['authenticated']::name[] OR roles @> ARRAY['public']::name[])
+      AND policyname NOT IN ('Read own conversations, staff all','Read member conversations')
+  ) THEN
+    RAISE EXCEPTION 'CONVERSATION_SELECT_POLICY_DRIFT';
+  END IF;
+
+  SELECT qual,with_check,roles,cmd,permissive
+    INTO v_qual,v_with_check,v_roles,v_command,v_permissive
+    FROM pg_policies WHERE schemaname='public' AND tablename='conversations'
+      AND policyname='Read member conversations';
+  IF FOUND THEN
+    v_conversation_qual_normalized := regexp_replace(
+      lower(coalesce(v_qual,'')),
+      '[[:space:]]','','g'
+    );
+    IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public'
+        AND tablename='conversations' AND policyname='Read own conversations, staff all')
+       OR v_command <> 'SELECT' OR v_roles <> ARRAY['authenticated']::name[]
+       OR v_permissive <> 'PERMISSIVE' OR v_with_check IS NOT NULL
+       OR v_conversation_qual_normalized NOT IN (
+         '(selectpublic.access_thread(conversations.id)asaccess_thread)',
+         '(selectaccess_thread(conversations.id)asaccess_thread)',
+         '(selectpublic.access_thread(conversations.id))',
+         '(selectaccess_thread(conversations.id))'
+       ) THEN
+      RAISE EXCEPTION 'CONVERSATION_MEMBER_POLICY_DEFINITION_DRIFT';
+    END IF;
+  ELSE
+    SELECT qual,with_check,roles,cmd,permissive
+      INTO v_qual,v_with_check,v_roles,v_command,v_permissive
+      FROM pg_policies WHERE schemaname='public' AND tablename='conversations'
+        AND policyname='Read own conversations, staff all';
+    IF NOT FOUND OR v_command <> 'SELECT'
+       OR v_roles <> ARRAY['authenticated']::name[] OR v_permissive <> 'PERMISSIVE'
+       OR v_with_check IS NOT NULL
+       OR position('user_id' IN lower(coalesce(v_qual,'')))=0
+       OR position('is_staff' IN lower(coalesce(v_qual,'')))=0 THEN
+      RAISE EXCEPTION 'CONVERSATION_SELECT_POLICY_BASELINE_DRIFT';
+    END IF;
   END IF;
 
   IF NOT has_table_privilege('authenticated','public.role_change_audit','SELECT')
@@ -305,6 +356,13 @@ BEGIN
       AND tablename='site_settings' AND policyname='Managers read settings') THEN
     CREATE POLICY "Managers read settings" ON public.site_settings
       FOR SELECT TO authenticated USING ((SELECT public.access_global_manager()));
+  END IF;
+
+  DROP POLICY IF EXISTS "Read own conversations, staff all" ON public.conversations;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public'
+      AND tablename='conversations' AND policyname='Read member conversations') THEN
+    CREATE POLICY "Read member conversations" ON public.conversations
+      FOR SELECT TO authenticated USING ((SELECT public.access_thread(id)));
   END IF;
 END $$;
 
