@@ -234,9 +234,15 @@ is not a prerequisite to enter the workspace.
   diagnostic found zero matching disposable DB rows, zero invalid form
   controls, and no messages still visible at timeout. That does not distinguish
   a submit handler that never ran from a rejected request whose notice expired.
-  The next diagnostic records whether the form submit event fired and the
-  status/path of same-origin POST responses. No request body or record contents
-  are logged.
+  CI run
+  [51895231224](https://github.com/geezlesocial/urban-staycation/actions/runs/51895231224)
+  on `9ac70fa7641e97f1282bf7a834000257db19f2d7` then confirmed that the submit
+  event fired and same-origin mutation/list requests returned HTTP 200, while
+  the matching row count remained zero. A 200 from the framework server
+  function is not proof that the mutation succeeded. The next diagnostic
+  retains only the short-lived Sonner toast text so a safe application error
+  can be distinguished from a swallowed or serialized server-function error.
+  It does not capture request bodies or record contents.
 - The PR remains open and draft. No owner was created or promoted; no hosted
   SQL, migration, policy attestation, secret, deployment, live payment, or
   running-server state was changed.

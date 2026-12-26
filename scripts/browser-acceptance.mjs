@@ -1277,6 +1277,26 @@ try {
           if (requestUrl.origin === baseURL && response.request().method() === "POST")
             pageWriteResponses.push({ path: requestUrl.pathname, status: response.status() });
         };
+        const toastObserver = await panel.evaluateHandle(() => {
+          const state = { messages: [], observer: null };
+          state.observer = new MutationObserver((mutations) => {
+            for (const mutation of mutations) {
+              for (const node of mutation.addedNodes) {
+                if (!(node instanceof Element)) continue;
+                const toasts = [
+                  ...(node.matches("[data-sonner-toast]") ? [node] : []),
+                  ...node.querySelectorAll("[data-sonner-toast]"),
+                ];
+                for (const toast of toasts) {
+                  const message = toast.textContent?.trim();
+                  if (message) state.messages.push(message.slice(0, 240));
+                }
+              }
+            }
+          });
+          state.observer.observe(document.body, { childList: true, subtree: true });
+          return state;
+        });
         panel.on("response", capturePageWriteResponse);
         step = "CMS page creation: submit form";
         await pageEditor.getByRole("button", { name: "Create page" }).click();
@@ -1286,8 +1306,15 @@ try {
             .getByRole("heading", { name: pageTitle, exact: true })
             .waitFor({ timeout: 10000 });
           panel.off("response", capturePageWriteResponse);
+          await toastObserver.evaluate((state) => state.observer.disconnect());
         } catch (error) {
           panel.off("response", capturePageWriteResponse);
+          const capturedToasts = await toastObserver
+            .evaluate((state) => {
+              state.observer.disconnect();
+              return state.messages.slice(-10);
+            })
+            .catch(() => []);
           let persistedRecordCount = -1;
           try {
             const rows = await database`
@@ -1319,6 +1346,8 @@ try {
               submitObserved +
               ", same-origin POST responses=" +
               JSON.stringify(pageWriteResponses) +
+              ", captured toast history=" +
+              JSON.stringify(capturedToasts) +
               ", visible messages=" +
               JSON.stringify(visibleMessages.map((message) => message.slice(0, 240))) +
               "; original wait: " +
