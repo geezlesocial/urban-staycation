@@ -32,6 +32,48 @@ an application coupling bug and a real external security gate. A profile page,
 two-factor status message, HTTP 200 or synthetic CI role is not proof of the
 server-verified user identity, AAL2 claim, owner grant or hosted policy result.
 
+## P0 recheck on 2026-12-26
+
+The current redirect was traced end to end. `/admin` calls `getStaff()` in
+`src/routes/_authenticated/admin/route.tsx`; that calls `staffRole()` and
+`staffAccessStatus()` in `src/lib/access.server.ts`. `staffAccessStatus()`
+calls `currentPolicy()` before `auth.getUser()`, MFA assurance checks, or the
+`is_staff` / `has_role` queries. The current policy rejects secure staging
+unless `STAFF_POLICY_VERIFIED` is exactly `true`.
+
+`Start-Dev.ps1 -CheckConfiguration` loaded the project `.env.local` and
+reported the approved staging project/host binding and matching browser/server
+publishable keys. Its sole core administrator prerequisite was
+`STAFF_POLICY_VERIFIED: managed-authorization-verification-required`. That
+setting is absent from `.env.local`. The optional stored CMS credential also
+failed its local format check, but it is not part of the current core access
+policy and must only disable CMS/media features.
+
+The guard was introduced by commit `06025c226d16b569afccd09f4bba10cb1c7d069b`
+on 2026-12-21. `1b2d6a2` later hardened local CMS credential loading and
+exposed the separate service-key coupling; `bae6942` removed that coupling.
+The remaining redirect is caused by the deliberate managed-policy attestation,
+not by the optional CMS key. The cited successful CI run used a synthetic
+`STAFF_POLICY_VERIFIED=true` fixture and did not read `.env.local` or verify
+the hosted schema.
+
+The running app returned the launcher readiness marker on port 8082; port
+8081 did not respond. The listener was left untouched. Its Node process start
+time was observable, but its executable path and command line were not
+available to this engineering shell, so the working directory and inherited
+process environment could not be independently inspected. The readiness
+marker ties the responding 8082 app to this launcher's development check, but
+does not prove authenticated owner access.
+
+No identity, email-confirmation timestamp, AAL2 claim, owner role, or managed
+RLS behavior was queried because the policy gate stops first. Do not set the
+attestation until the operator reviews the exact staging schema and completes
+the direct denial tests in the approved managed workflow. A read-only catalog
+inventory aid is available at
+[`scripts/hosted-admin-access-inventory.sql`](../scripts/hosted-admin-access-inventory.sql);
+it reports policy/function metadata and effective API-role grants, not
+application rows, and is not itself sufficient acceptance evidence.
+
 ## Regression origin and why earlier checks missed it
 
 - `06025c2` introduced the shared runtime policy and required the service key
@@ -135,11 +177,14 @@ is not a prerequisite to enter the workspace.
 - Prettier check for changed TypeScript, JavaScript and Markdown files: passed.
 - PowerShell parser and the existing synthetic CMS credential test (19 checks):
   passed; neither validates hosted authentication.
-- The most recent published CI at investigation start failed its browser
-  acceptance assertion because the CMS media “in use” status did not refresh
-  after publish. This source checkpoint adds a content refresh key and a
-  server-backed MIME filter regression assertion. Exact-head CI must still run
-  before those changes count as hosted CI acceptance.
+- Exact-head CI run `51885270843` on `d2e6dde50b84134e39a876caaf66dc8631cff6d5`
+  failed the isolated browser assertion because a published CMS image did not
+  reach the media library's “In use” state. The current source awaits a
+  successful CMS mutation and then refreshes media usage; content archive uses
+  the same explicit refresh. This change preserves the assertion and awaits a
+  new exact-head CI result.
+- A read-only hosted administrator-access catalog inventory was added. It has
+  not been run against Supabase; no hosted schema or data was changed.
 - Local owner authentication, hosted admin acceptance, real-time messaging,
   responsive browser acceptance and authenticated staging uploads remain
   unverified.
