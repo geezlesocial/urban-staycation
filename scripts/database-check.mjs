@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import postgres from "postgres";
+import { runHostedAuthorizationBaselineCheck } from "./hosted-authorization-baseline-check.mjs";
 
 const root = realpathSync(tmpdir());
 const work = mkdtempSync(join(root, "urban-isolated-"));
@@ -1923,6 +1924,7 @@ try {
   console.log(
     "PASS P0 hosted authorization reconciliation proposal on disposable PostgreSQL: four legacy policies narrowed, suspension enforced, private typing channel membership enforced, idempotent reapply, supplemental inventory returns one result set",
   );
+  await runHostedAuthorizationBaselineCheck({ port, password });
 
   const manifest = async (client) => {
     const tables =
