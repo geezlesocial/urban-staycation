@@ -1,8 +1,8 @@
 # Phase 8B P0 administrator access incident
 
-**Status:** Code correction prepared; genuine owner acceptance remains blocked by
-managed authorization verification. **No hosted configuration or database was
-changed.**
+**Status:** Optional service-credential coupling is corrected; genuine owner
+acceptance remains blocked by managed authorization verification. **No hosted
+configuration or database was changed.**
 
 ## Root cause
 
@@ -189,7 +189,45 @@ is not a prerequisite to enter the workspace.
   responsive browser acceptance and authenticated staging uploads remain
   unverified.
 
-The code correction and CMS regression fix have been committed and pushed.
-The incident is not considered resolved for the operator until CI passes on
-the exact branch head, the external authorization gate passes, and genuine
-owner-session acceptance succeeds.
+## Follow-up evidence from the P0 instruction
+
+- The new instruction's requested root-cause checks confirm the exact current
+  fail-closed condition: `runtimePolicy()` in `src/lib/policy.server.ts`
+  rejects secure staging when `STAFF_POLICY_VERIFIED` is not exactly `true`.
+  `staffAccessStatus()` returns `environment_not_ready` before calling
+  `auth.getUser()`, reading MFA assurance, or checking `is_staff` / `has_role`.
+- A fresh `Start-Dev.ps1 -CheckConfiguration` again confirmed the Frankfurt
+  project binding and matching browser/server publishable-key configuration.
+  It reported the policy attestation as the only core administrator
+  prerequisite. The optional DPAPI CMS credential still fails its format
+  check; it remains a separate CMS/media readiness issue.
+- The development readiness endpoint
+  `http://127.0.0.1:8082/__urban-staycation-dev-ready` returned the expected
+  marker. Port 8081 did not respond. The existing server was not restarted or
+  stopped. Its effective process environment, working directory and command
+  line were not available for independent inspection, so authenticated
+  acceptance against the current source is still unproven.
+- Exact-head CI run
+  [51891574806](https://github.com/geezlesocial/urban-staycation/actions/runs/51891574806)
+  on `4c7c18bde070b42183c719e6e09f07ae3a03313b` failed only in isolated browser
+  acceptance; Windows credential validation passed. The failure annotation
+  reports a 45-second locator timeout during CMS page creation/public
+  rendering. It does not identify the specific locator. Downloading the
+  detailed Actions log failed because the runner log endpoint could not be
+  reached from this shell. This is not evidence of an administrator-access
+  failure or a confirmed CMS product defect.
+- The browser acceptance script now labels the page workflow at each boundary:
+  opening the editor, filling, submission, saved-record visibility, public
+  navigation and body rendering. This diagnostic-only change is intended to
+  make the next exact-head result identify the failing operation; it does not
+  change application behavior or authorization.
+- The PR remains open and draft. No owner was created or promoted; no hosted
+  SQL, migration, policy attestation, secret, deployment, live payment, or
+  running-server state was changed.
+
+The incident is not resolved for the operator until managed authorization
+verification is complete, the required policy attestation is set through the
+approved configuration path, and the existing owner session passes server-side
+identity, verified-factor/AAL2 and role checks. Exact-head CI must also pass;
+the CMS browser timeout is separately under investigation. No bypass or
+privilege change is authorized by this diagnosis.

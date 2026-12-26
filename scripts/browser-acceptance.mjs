@@ -1248,19 +1248,25 @@ try {
         await panel.goto("/blog/" + postSlug);
         await panel.getByText("Story not found.", { exact: true }).waitFor();
 
-        step = "CMS page create and public rendering";
+        step = "CMS page creation: open content manager";
         await panel.goto("/admin/content");
         const pageTitle = "Browser page " + suffix;
         const pageSlug = "browser-page-" + suffix;
         const pageEditor = panel.locator("details").filter({ hasText: "Create page" }).first();
+        step = "CMS page creation: open page form";
         await pageEditor.locator(":scope > summary").click();
+        step = "CMS page creation: fill page fields";
         await pageEditor.getByLabel("Title", { exact: true }).fill(pageTitle);
         await pageEditor.getByLabel("URL slug").fill(pageSlug);
         await pageEditor.getByLabel("Page or article text").fill("Public page acceptance body.");
         await pageEditor.getByLabel("Visibility").selectOption("published");
+        step = "CMS page creation: submit form";
         await pageEditor.getByRole("button", { name: "Create page" }).click();
+        step = "CMS page creation: wait for saved record in admin list";
         await panel.getByRole("heading", { name: pageTitle, exact: true }).waitFor();
+        step = "CMS public page: navigate to published page";
         await panel.goto("/pages/" + pageSlug);
+        step = "CMS public page: wait for published body";
         await panel.getByText("Public page acceptance body.", { exact: true }).waitFor();
 
         step = "CMS scheduled post hidden until publication time";
