@@ -13,7 +13,7 @@ const hosted = {
   URBAN_EXPECTED_DATABASE_HOST: "isolated.example.invalid",
   STAFF_POLICY_VERIFIED: "true",
   STRIPE_SECRET_KEY: "",
-  SUPABASE_SERVICE_ROLE_KEY: "sb_secret_synthetic-policy-fixture",
+  SUPABASE_SERVICE_ROLE_KEY: `sb_secret_${"P".repeat(40)}`,
   SUPABASE_PUBLISHABLE_KEY: crypto.randomUUID(),
   VITE_SUPABASE_PUBLISHABLE_KEY: "",
 };
@@ -79,7 +79,6 @@ describe("Privileged deployment boundaries", () => {
       { VITE_SUPABASE_PUBLISHABLE_KEY: "" },
       { SUPABASE_PUBLISHABLE_KEY: "sb_publishable_other_fixture" },
       { VITE_SUPABASE_URL: "https://dev-project.supabase.co/path" },
-      { SUPABASE_SERVICE_ROLE_KEY: "sb_publishable_wrong_role_fixture" },
       { SUPABASE_PUBLISHABLE_KEY: "sb_secret_wrong_role_fixture" },
     ]) {
       const result = runtimePolicy({ ...developmentBinding, ...change }, false);
@@ -94,13 +93,8 @@ describe("Privileged deployment boundaries", () => {
     ).toBe(false);
   });
 
-  it("blocks known live payment keys and privileged values in browser or mobile variables", () => {
+  it("separates optional payment readiness and blocks privileged browser or mobile values", () => {
     for (const change of [
-      { PAYMONGO_SECRET_KEY: "sk_live_synthetic_fixture" },
-      { STRIPE_SECRET_KEY: "sk_live_synthetic_fixture" },
-      { XENDIT_SECRET_KEY: "xnd_production_synthetic_fixture" },
-      { FLUTTERWAVE_SECRET_KEY: "FLWSECK-synthetic_fixture" },
-      { PAYPAL_ENVIRONMENT: "production" },
       { VITE_SUPABASE_SERVICE_ROLE_KEY: "sb_secret_synthetic_fixture" },
       { EXPO_PUBLIC_SUPABASE_SERVICE_ROLE_KEY: "sb_secret_synthetic_fixture" },
       { EXPO_PUBLIC_PAYPAL_CLIENT_SECRET: "synthetic_fixture" },
@@ -109,8 +103,22 @@ describe("Privileged deployment boundaries", () => {
       expect(runtimePolicy({ ...developmentBinding, ...change }, false).allowed).toBe(false);
     }
     expect(
+      runtimePolicy(
+        {
+          ...developmentBinding,
+          PAYMONGO_SECRET_KEY: "sk_live_synthetic_fixture",
+          STRIPE_SECRET_KEY: "sk_live_synthetic_fixture",
+          XENDIT_SECRET_KEY: "xnd_production_synthetic_fixture",
+          FLUTTERWAVE_SECRET_KEY: "FLWSECK-synthetic_fixture",
+          PAYPAL_ENVIRONMENT: "production",
+          PAYMENT_LIVE_PROCESSING_ENABLED: "true",
+        },
+        false,
+      ).allowed,
+    ).toBe(true);
+    expect(
       runtimePolicy({ ...hosted, STRIPE_SECRET_KEY: "sk_live_synthetic_fixture" }, true).allowed,
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it("rejects a legacy service-role JWT in the browser-visible publishable-key setting", () => {
@@ -131,7 +139,7 @@ describe("Privileged deployment boundaries", () => {
     ).toBe(false);
   });
 
-  it("requires an explicitly verified environment and refuses sandbox or mixed projects", () => {
+  it("requires an explicitly verified environment and rejects mismatched project bindings", () => {
     expect(runtimePolicy(hosted, true)).toMatchObject({ allowed: true, requireMfa: true });
     expect(runtimePolicy({}, true).allowed).toBe(false);
     expect(
@@ -158,24 +166,48 @@ describe("Privileged deployment boundaries", () => {
       { URBAN_ENV: "development" },
       { URBAN_ENV: "test" },
       { STAFF_POLICY_VERIFIED: "false" },
-      { PAYMONGO_SANDBOX_ENABLED: "true" },
       { VITE_SUPABASE_URL: "https://other.invalid" },
       { URBAN_EXPECTED_DATABASE_HOST: "wrong.invalid" },
-      { SUPABASE_SERVICE_ROLE_KEY: "" },
       { URBAN_EXPECTED_DATABASE_PROJECT_ID: "other-project" },
-      { PAYMENT_LIVE_PROCESSING_ENABLED: "true" },
     ]) {
       expect(runtimePolicy({ ...hosted, ...change }, true).allowed).toBe(false);
     }
-    for (const provider of ["PAYMONGO", "PAYPAL", "XENDIT", "STRIPE", "PAYSTACK", "FLUTTERWAVE"]) {
+    expect(runtimePolicy({ ...hosted, STAFF_POLICY_VERIFIED: "false" }, true).errors).toContain(
+      "STAFF_POLICY_VERIFIED",
+    );
+    expect(
+      runtimePolicy(
+        {
+          ...hosted,
+          SUPABASE_SERVICE_ROLE_KEY: "",
+          STRIPE_SECRET_KEY: "sk_live_synthetic_fixture",
+          PAYPAL_ENVIRONMENT: "production",
+          PAYMENT_LIVE_PROCESSING_ENABLED: "true",
+          STRIPE_SANDBOX_ENABLED: "true",
+        },
+        true,
+      ),
+    ).toMatchObject({ allowed: true, requireMfa: true });
+    expect(
+      runtimePolicy({ ...hosted, SUPABASE_SERVICE_ROLE_KEY: "malformed-synthetic-fixture" }, true),
+    ).toMatchObject({ allowed: true, requireMfa: true });
+    expect(
+      runtimePolicy(
+        {
+          ...hosted,
+          CMS_MEDIA_UPLOADS_ENABLED: "false",
+          PROPERTY_UPLOADS_ENABLED: "false",
+          STRIPE_SANDBOX_ENABLED: "false",
+          PAYMONGO_SANDBOX_ENABLED: "false",
+          VIDEO_PROCESSING_ENABLED: "false",
+        },
+        true,
+      ).allowed,
+    ).toBe(true);
+    for (const provider of ["PAYMONGO", "PAYPAL", "XENDIT", "STRIPE", "PAYSTACK", "FLUTTERWAVE"])
       expect(
         runtimePolicy({ ...hosted, [`${provider}_SANDBOX_ENABLED`]: "true" }, true).allowed,
-      ).toBe(false);
-    }
-    expect(
-      runtimePolicy({ ...hosted, URBAN_ENV: "staging", PAYPAL_SANDBOX_ENABLED: "true" }, true)
-        .allowed,
-    ).toBe(true);
+      ).toBe(true);
     expect(runtimePolicy({ ...hosted, URBAN_ENV: "test" }, false).allowed).toBe(false);
     expect(runtimePolicy({ ...hosted, URBAN_ENV: "staging" }, true).requireMfa).toBe(true);
   });

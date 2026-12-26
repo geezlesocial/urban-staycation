@@ -1,0 +1,149 @@
+# Phase 8B P0 administrator access incident
+
+**Status:** Code correction prepared; genuine owner acceptance remains blocked by
+managed authorization verification. **No hosted configuration or database was
+changed.**
+
+## Root cause
+
+The administrator status request reaches `staffAccessStatus` in
+`src/lib/access.server.ts`. Before it asks Supabase for the authenticated user,
+MFA claims or role, it calls `currentPolicy()` and returns
+`environment_not_ready` when any shared runtime-policy error exists.
+
+That shared policy incorrectly made `SUPABASE_SERVICE_ROLE_KEY` a required
+condition for the whole secure runtime. The local launcher intentionally clears
+inherited privileged values and does not load the encrypted server credential
+unless explicitly asked. The service key is used by CMS, private media and
+selected trusted mutations; it is not used by the staff identity, MFA or
+caller-bound `is_staff` / `has_role` checks. The mismatch therefore denied the
+entire administrator workspace when a separate feature credential was absent.
+
+The local read-only preflight also found a second, independent fail-closed
+condition: the managed authorization attestation `STAFF_POLICY_VERIFIED` is not
+set to `true`. The stored local DPAPI credential could not be accepted because
+its format check returned `malformed-secret-key-format`. The key was not
+printed, loaded or sent to Supabase. Fixing the first condition must not bypass
+the second: the managed authorization policies have not been independently
+verified in this session.
+
+The route's public generic error consequently concealed two different things:
+an application coupling bug and a real external security gate. A profile page,
+two-factor status message, HTTP 200 or synthetic CI role is not proof of the
+server-verified user identity, AAL2 claim, owner grant or hosted policy result.
+
+## Regression origin and why earlier checks missed it
+
+- `06025c2` introduced the shared runtime policy and required the service key
+  in that policy.
+- `1b2d6a2` hardened the local credential path and changed ordinary startup to
+  leave that key unloaded unless explicitly requested. The policy contract was
+  not separated into core authorization and optional trusted-service readiness.
+- The media/CMS commits after the cited `e8b045e` checkpoint did not change the
+  staff route guard. They did not introduce a new staff-role rule.
+- CI uses synthetic hosted settings that include a service-key fixture and a
+  verified-policy fixture. It does not read this operator's `.env.local`, DPAPI
+  file, running process environment, hosted Auth session or real managed
+  authorization policies, so it could not detect this local configuration
+  mismatch.
+
+## Corrective implementation
+
+The shared core policy no longer treats a missing or malformed server service
+key, payment-provider configuration, or payment feature flag as a reason to
+deny administrator login. It still requires a secure environment, exact
+Supabase project/host binding, matched nonprivileged publishable keys, the
+managed-policy attestation in staging/production, verified identity, confirmed
+email, required TOTP and AAL2, and caller-bound database role checks.
+
+The server credential is now checked where the dependent operation runs:
+CMS reads/writes, property/CMS media and selected trusted admin writes return a
+feature-level unavailable result. A missing credential cannot make an
+unauthorized user staff, and the service credential is not sent to the browser.
+The launcher diagnostic reports the core admin gate separately from optional
+credential readiness. It does not start, stop or restart an application.
+
+Regression coverage checks that a valid MFA owner can pass the core access
+check without optional service/payment credentials, while secure staging still
+rejects access until `STAFF_POLICY_VERIFIED=true`. Existing wrong-project,
+browser-secret, customer-role and MFA-denial tests remain in place.
+
+## Operator and hosted evidence
+
+- Workspace: `E:\Development\urban-staycation`
+- Branch: `feature/platform-foundation-admin`; PR #1 remains draft, targeting
+  `develop`.
+- Last pushed head at investigation start: `e64e84738c612b3c77a973678544aabb9cea0083`.
+- The local launcher confirmed matching browser/server publishable-key
+  configuration and Frankfurt project binding. This is preflight evidence,
+  not a successful authenticated Supabase authorization query.
+- A read-only request to the approved project's REST endpoint selected only
+  `id` with `limit=0`; Supabase returned HTTP 200 and the response body was
+  discarded. This confirms REST/database API reachability, not a user role,
+  owner access, row visibility or managed-policy correctness.
+- Port 8082 was listened to by the existing Vite/Node process. It was left
+  running and untouched. No listener was found on 8081 during that check.
+- The already-running Vite process was left untouched. No authenticated owner
+  route acceptance was performed against it, so HMR or the running server is
+  not counted as evidence that the correction is active.
+- No live Auth identity, confirmed-email timestamp, AAL2 claim, `user_roles`
+  row, `is_staff`/`has_role` result, owner permission scope or direct managed
+  RLS/Realtime denial was independently inspected.
+- No hosted SQL, migration, owner assignment, secret-store update, deployment,
+  payment transaction or Lovable disconnection was performed.
+
+## Required external security gate
+
+Keep `STAFF_POLICY_VERIFIED` unset/false until the managed database operator
+has applied and independently tested the approved authorization changes. At
+minimum, verify user-role and `has_role`/`is_staff` behavior, property-scoped
+data isolation, customer/support/finance separation, conversation membership,
+read receipts, private Realtime authorization and audited role changes against
+the actual staging project. Use the managed schema workflow documented in
+`PHASE_4_BLOCKERS.md`; do not add a local migration or set the attestation from
+this machine merely to make the route render.
+
+After that gate is satisfied, use the existing owner session privately, confirm
+email and TOTP/AAL2 server-side, and verify the owner role against the approved
+project. Do not create or promote another account. The optional DPAPI CMS key
+can be repaired separately if CMS or trusted server operations are needed; it
+is not a prerequisite to enter the workspace.
+
+## Acceptance decision
+
+| Capability                   | Decision                  | Evidence / remaining work                                                                         |
+| ---------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------- |
+| Local server process         | **GO, preserved**         | Existing process remained untouched; this does not validate the new source.                       |
+| Core environment binding     | **GO for preflight only** | Project reference and public key pairing matched; remote auth request not verified.               |
+| Administrator authentication | **PENDING**               | Must inspect existing operator session's verified user/email through the app.                     |
+| Administrator MFA            | **PENDING**               | UI says 2FA active; server-side verified factor and AAL2 were not observed here.                  |
+| Administrator authorization  | **NO-GO**                 | Managed policy attestation remains unverified; no role query was accepted as evidence.            |
+| Administrator dashboard      | **NO-GO / not accepted**  | The external gate remains and no authenticated owner route acceptance was performed.              |
+| CMS                          | **PARTIAL**               | CMS content path needs a valid server credential; local encrypted value failed format validation. |
+| Hosted media uploads         | **NOT VERIFIED**          | Bucket, private access policies and real staging upload were not tested.                          |
+| Hosted staging               | **NO-GO**                 | No authenticated hosted role/RLS/realtime or backup-restore acceptance.                           |
+| Production                   | **NO-GO**                 | No production authorization, recovery, operational, payment or release acceptance.                |
+
+## Local validation checkpoint
+
+- `bun run lint`: passed.
+- `bun x tsc --noEmit`: passed.
+- `bun run test`: 34 files and 202 tests passed.
+- `bun run build`: passed. The process-only `STRIPE_SECRET_KEY` and
+  `STRIPE_WEBHOOK_SECRET` variables were unset for this build; no payment
+  credentials were loaded or used.
+- Prettier check for changed TypeScript, JavaScript and Markdown files: passed.
+- PowerShell parser and the existing synthetic CMS credential test (19 checks):
+  passed; neither validates hosted authentication.
+- The most recent published CI at investigation start failed its browser
+  acceptance assertion because the CMS media “in use” status did not refresh
+  after publish. This source checkpoint adds a content refresh key and a
+  server-backed MIME filter regression assertion. Exact-head CI must still run
+  before those changes count as hosted CI acceptance.
+- Local owner authentication, hosted admin acceptance, real-time messaging,
+  responsive browser acceptance and authenticated staging uploads remain
+  unverified.
+
+The local code correction is ready for a reviewable commit. The incident is
+not considered resolved for the operator until exact-head CI, the external
+authorization gate and genuine owner-session acceptance pass.

@@ -20,7 +20,10 @@ export type StaffAccessStatus =
 
 export async function staffAccessStatus({ supabase, userId, claims }: Caller) {
   const policy = currentPolicy();
-  if (!policy.allowed) return { status: "environment_not_ready" as const };
+  if (!policy.allowed) {
+    securityEvent("denied", `staff_environment_not_ready:${policy.errors.join(",")}`);
+    return { status: "environment_not_ready" as const };
+  }
   const {
     data: { user },
     error,

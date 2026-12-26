@@ -281,6 +281,45 @@ describe("Staff authorisation", () => {
     await expect(requireStaff(caller("staff"), "properties")).rejects.toThrow("Forbidden");
     expect(await requireStaff(caller("admin"), "properties")).toBe("admin");
   });
+  it("keeps core staff authorization available without optional service or payment credentials", async () => {
+    for (const [key, value] of Object.entries({
+      URBAN_ENV: "staging",
+      SUPABASE_URL: "https://staging-project.supabase.co",
+      VITE_SUPABASE_URL: "https://staging-project.supabase.co",
+      SUPABASE_PROJECT_ID: "staging-project",
+      VITE_SUPABASE_PROJECT_ID: "staging-project",
+      URBAN_EXPECTED_DATABASE_PROJECT_ID: "staging-project",
+      URBAN_EXPECTED_DATABASE_HOST: "staging-project.supabase.co",
+      SUPABASE_PUBLISHABLE_KEY: "sb_publishable_admin-fixture",
+      VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_admin-fixture",
+      SUPABASE_SERVICE_ROLE_KEY: "",
+      STAFF_POLICY_VERIFIED: "true",
+      PAYMENT_LIVE_PROCESSING_ENABLED: "true",
+      STRIPE_SECRET_KEY: "sk_live_synthetic-fixture",
+      STRIPE_SANDBOX_ENABLED: "true",
+    }))
+      vi.stubEnv(key, value);
+    const owner = { ...caller("owner", true, true), claims: { aal: "aal2" } } as Caller;
+    expect(await staffAccessStatus(owner)).toMatchObject({ status: "authorized", role: "owner" });
+  });
+  it("continues to deny staff access until managed authorization verification is attested", async () => {
+    for (const [key, value] of Object.entries({
+      URBAN_ENV: "staging",
+      SUPABASE_URL: "https://staging-project.supabase.co",
+      VITE_SUPABASE_URL: "https://staging-project.supabase.co",
+      SUPABASE_PROJECT_ID: "staging-project",
+      VITE_SUPABASE_PROJECT_ID: "staging-project",
+      URBAN_EXPECTED_DATABASE_PROJECT_ID: "staging-project",
+      URBAN_EXPECTED_DATABASE_HOST: "staging-project.supabase.co",
+      SUPABASE_PUBLISHABLE_KEY: "sb_publishable_admin-fixture",
+      VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_admin-fixture",
+      SUPABASE_SERVICE_ROLE_KEY: "",
+      STAFF_POLICY_VERIFIED: "false",
+    }))
+      vi.stubEnv(key, value);
+    const owner = { ...caller("owner", true, true), claims: { aal: "aal2" } } as Caller;
+    expect(await staffAccessStatus(owner)).toEqual({ status: "environment_not_ready" });
+  });
   it("limits support and verifies every desk path", () => {
     expect(sections.filter((section) => canOpen("support", section))).toEqual([
       "dashboard",

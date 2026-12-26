@@ -4,6 +4,7 @@ import { currentPolicy, limitActions, securityEvent } from "./policy.server";
 import { unread, attachmentName, canHandle, type HistoryCursor, type Send } from "./messages";
 import { storeImage } from "./media.server";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { isServiceRoleSupabaseKey } from "./supabase-key";
 import {
   assignmentEventSchema,
   assignmentNotificationSchema,
@@ -397,6 +398,8 @@ export async function uploadChat(caller: Caller, id: string, staff: boolean, fil
 }
 export async function getAttachment(caller: Caller, id: string, staff: boolean, messageId: string) {
   if (process.env["VITE_CHAT_ATTACHMENTS"] !== "true") throw new Error("Attachments disabled");
+  if (!isServiceRoleSupabaseKey(process.env["SUPABASE_SERVICE_ROLE_KEY"]))
+    throw new Error("Attachments are temporarily unavailable.");
   await member(caller, staff, id);
   const message = checked(
     await caller.supabase

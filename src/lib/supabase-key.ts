@@ -13,3 +13,10 @@ export function isPrivilegedSupabaseKey(key: string | undefined): boolean {
     return false;
   }
 }
+
+/** True only for a recognized service-role format accepted for trusted server operations. */
+export function isServiceRoleSupabaseKey(key: string | undefined): boolean {
+  if (!key) return false;
+  if (key.startsWith("sb_secret_")) return /^sb_secret_[A-Za-z0-9_-]{32,}$/.test(key);
+  return isPrivilegedSupabaseKey(key);
+}

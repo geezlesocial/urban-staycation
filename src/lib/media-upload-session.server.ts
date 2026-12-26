@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { isServiceRoleSupabaseKey } from "./supabase-key";
 
 export const mediaUploadMaxBytes = 5 * 1024 * 1024;
 const sessionLifetimeMs = 30 * 60 * 1000;
@@ -45,7 +46,8 @@ export type MediaUploadPurpose = MediaUploadSession["purpose"];
 
 function signingKey() {
   const key = process.env["SUPABASE_SERVICE_ROLE_KEY"];
-  if (!key) throw new Error("Media upload signing is not configured.");
+  if (typeof key !== "string" || !isServiceRoleSupabaseKey(key))
+    throw new Error("Media upload signing is not configured.");
   return key;
 }
 
@@ -102,7 +104,7 @@ export function verifyMediaUploadTicket(
 }
 
 export async function privateImageBucketReady(bucket: "cms-media" | "property-images") {
-  if (!process.env["SUPABASE_SERVICE_ROLE_KEY"]) return false;
+  if (!isServiceRoleSupabaseKey(process.env["SUPABASE_SERVICE_ROLE_KEY"])) return false;
   try {
     const { data, error } = await supabaseAdmin.storage.getBucket(bucket);
     const requiredTypes = ["image/jpeg", "image/png", "image/webp"];

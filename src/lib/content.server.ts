@@ -6,6 +6,7 @@ import { limitActions, securityEvent } from "./policy.server";
 import { contentBlocksSchema, type DeskFilter, type Edit } from "./admin";
 import { isPublicContent } from "./content.policy";
 import { contentMediaPublicUrl, contentMediaUrl } from "./content-media-policy";
+import { isServiceRoleSupabaseKey } from "./supabase-key";
 
 export const contentKinds = ["page", "post", "category"] as const;
 export type ContentKind = (typeof contentKinds)[number];
@@ -76,7 +77,10 @@ const recordSchema = fieldsSchema.omit({ status: true }).extend({
 
 const keyFor = (kind: ContentKind, slug: string) => `cms:v1:${kind}:${slug}`;
 const storageAvailable = () =>
-  Boolean(process.env["SUPABASE_URL"] && process.env["SUPABASE_SERVICE_ROLE_KEY"]);
+  Boolean(
+    process.env["SUPABASE_URL"] &&
+    isServiceRoleSupabaseKey(process.env["SUPABASE_SERVICE_ROLE_KEY"]),
+  );
 
 export class PublishedContentUnavailableError extends Error {
   readonly statusCode = 503;

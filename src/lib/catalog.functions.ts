@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { isServiceRoleSupabaseKey } from "./supabase-key";
 import { z } from "zod";
 import {
   buildQuote,
@@ -54,6 +55,8 @@ export const subscribeNewsletter = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data }) => {
+    if (!isServiceRoleSupabaseKey(process.env["SUPABASE_SERVICE_ROLE_KEY"]))
+      return { ok: false as const };
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { error } = await supabaseAdmin.from("newsletter_subscribers").upsert(
       {

@@ -5,6 +5,7 @@ import type { Caller } from "@/lib/access.server";
 import type { Snapshot } from "@/lib/booking.server";
 import type { Quote } from "@/lib/pricing";
 import { currentPolicy, limitActions } from "@/lib/policy.server";
+import { isServiceRoleSupabaseKey } from "@/lib/supabase-key";
 
 type AmendmentQuote = {
   ok: true;
@@ -19,7 +20,9 @@ type AmendmentFailure = { ok: false; message: string };
 
 const admin = async () => (await import("@/integrations/supabase/client.server")).supabaseAdmin;
 const managedReady = () =>
-  currentPolicy().allowed && process.env["MANAGED_BOOKING_AMENDMENT_RPC_READY"] === "true";
+  currentPolicy().allowed &&
+  isServiceRoleSupabaseKey(process.env["SUPABASE_SERVICE_ROLE_KEY"]) &&
+  process.env["MANAGED_BOOKING_AMENDMENT_RPC_READY"] === "true";
 
 async function quoteAmendment(caller: Caller, input: BookingAmendmentInput) {
   if (!managedReady())

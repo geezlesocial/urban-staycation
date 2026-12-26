@@ -12,8 +12,13 @@ import { createPaymongoCheckout, paymongoConfigured } from "@/lib/payments/paymo
 import { optionalUser, verifiedOptionalUser } from "@/lib/supabase-public.server";
 import type { Quote } from "@/lib/pricing";
 import { currentPolicy } from "./policy.server";
+import { isServiceRoleSupabaseKey } from "./supabase-key";
 
-const admin = async () => (await import("@/integrations/supabase/client.server")).supabaseAdmin;
+const admin = async () => {
+  if (!isServiceRoleSupabaseKey(process.env["SUPABASE_SERVICE_ROLE_KEY"]))
+    throw new Error("Booking services are temporarily unavailable.");
+  return (await import("@/integrations/supabase/client.server")).supabaseAdmin;
+};
 
 export async function sha256Hex(value: string): Promise<string> {
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));

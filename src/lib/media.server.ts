@@ -6,6 +6,7 @@ import { publicClient } from "./supabase-public.server";
 import { imageType } from "./messages";
 import { propertyImageMetadataError } from "./property-upload-policy";
 import { limitActions } from "./policy.server";
+import { isServiceRoleSupabaseKey } from "./supabase-key";
 import {
   issueMediaUploadTicket,
   mediaUploadMaxBytes,
@@ -37,7 +38,7 @@ export async function storeImage(
 export function uploadsEnabled() {
   return (
     process.env["PROPERTY_UPLOADS_ENABLED"] === "true" &&
-    Boolean(process.env["SUPABASE_SERVICE_ROLE_KEY"])
+    isServiceRoleSupabaseKey(process.env["SUPABASE_SERVICE_ROLE_KEY"])
   );
 }
 
@@ -197,7 +198,8 @@ export async function draftPreviews(
         paths.push(`${row.id}/${name}`);
     }
   }
-  if (!paths.length || !process.env["SUPABASE_SERVICE_ROLE_KEY"]) return previews;
+  if (!paths.length || !isServiceRoleSupabaseKey(process.env["SUPABASE_SERVICE_ROLE_KEY"]))
+    return previews;
   const { data } = await supabaseAdmin.storage.from("property-images").createSignedUrls(paths, 600);
   for (const item of data ?? [])
     if (item.path && item.signedUrl) previews[`/api/public/photos/${item.path}`] = item.signedUrl;
@@ -207,7 +209,8 @@ export async function draftPreviews(
 export async function publicPhoto(params: unknown) {
   const invalid = () => new Response(null, { status: 404 });
   const parsed = photoPath.safeParse(params);
-  if (!parsed.success || !process.env["SUPABASE_SERVICE_ROLE_KEY"]) return invalid();
+  if (!parsed.success || !isServiceRoleSupabaseKey(process.env["SUPABASE_SERVICE_ROLE_KEY"]))
+    return invalid();
   const { propertyId, name } = parsed.data;
   const { data } = await publicClient()
     .from("property_images")

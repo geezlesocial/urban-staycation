@@ -8,6 +8,7 @@ param(
     [int]$StartupTimeoutSeconds = 180,
     [switch]$Install,
     [switch]$EnvironmentOnly,
+    [switch]$CheckConfiguration,
     [switch]$ConfigureCmsCredential,
     [switch]$UseCmsCredentialForStaging,
     [switch]$RemoveCmsCredential
@@ -281,11 +282,6 @@ function Assert-SupabaseEnvironment {
         throw 'Server/browser Supabase project IDs do not match URBAN_EXPECTED_DATABASE_PROJECT_ID. No connection was attempted.'
     }
 
-    if (![string]::IsNullOrWhiteSpace($env:SUPABASE_SERVICE_ROLE_KEY) -and
-        (Get-SupabaseCredentialRole -Credential $env:SUPABASE_SERVICE_ROLE_KEY) -ne 'service_role') {
-        throw 'The server-only CMS credential is invalid or is not a service-role key. Values are not printed.'
-    }
-
     $serverUri = $null
     $browserUri = $null
     if (![Uri]::TryCreate($serverUrl, [UriKind]::Absolute, [ref]$serverUri) -or
@@ -332,12 +328,58 @@ function Assert-SupabaseEnvironment {
     Write-Host "Supabase environment: verified project binding $expectedRef; browser/server publishable keys match (values hidden)."
 }
 
+function Get-AdminReadinessIssues {
+    $issues = @()
+    if ($env:URBAN_ENV -notin @('staging', 'production')) {
+        return $issues
+    }
+    if ($env:STAFF_POLICY_VERIFIED -cne 'true') {
+        $issues += 'STAFF_POLICY_VERIFIED: managed-authorization-verification-required'
+    }
+    return $issues
+}
+
+function Get-OptionalServiceCredentialStatus {
+    if (![string]::IsNullOrWhiteSpace($env:SUPABASE_SERVICE_ROLE_KEY)) {
+        if ((Get-SupabaseCredentialRole -Credential $env:SUPABASE_SERVICE_ROLE_KEY) -eq 'service_role') {
+            return 'loaded; format accepted locally (remote service access not verified)'
+        }
+        return 'loaded credential type invalid; CMS/media/trusted service actions unavailable'
+    }
+
+    if ($env:URBAN_ENV -notin @('staging', 'production')) {
+        return 'not loaded; privileged CMS/media operations disabled'
+    }
+    $paths = Get-CmsCredentialStorePaths -ProjectRoot $PSScriptRoot
+    foreach ($candidate in @($paths.Primary, $paths.Legacy)) {
+        if (!(Test-Path -LiteralPath $candidate -PathType Leaf)) { continue }
+        try {
+            $stored = Read-CmsCredentialFile `
+                -CredentialFile $candidate `
+                -ExpectedProjectId $env:URBAN_EXPECTED_DATABASE_PROJECT_ID `
+                -ExpectedHost $env:URBAN_EXPECTED_DATABASE_HOST
+            if ($stored.Role -eq 'service_role') {
+                return 'encrypted credential present but not loaded; optional CMS/media operations disabled'
+            }
+            return 'stored credential type invalid; optional CMS/media operations disabled'
+        } catch {
+            $category = $_.Exception.Message
+            if ($category -notmatch '^(missing-credential-file|unreadable-credential-file|invalid-credential-envelope|unsupported-credential-envelope-version|credential-project-mismatch|credential-host-mismatch|dpapi-decryption-failed|invalid-credential-type|incorrect-credential-role|malformed-secret-key-format|malformed-credential-format|malformed-legacy-jwt|publishable-key-not-allowed|personal-access-token-not-allowed|anonymous-jwt-not-allowed|credential-whitespace|expired-legacy-jwt|credential-storage-acl-unavailable|credential-storage-acl-missing|credential-storage-acl-inherited|credential-storage-acl-not-restricted|credential-storage-acl-failed|dpapi-unavailable)$') {
+                $category = 'credential-load-failed'
+            }
+            return "stored credential unavailable ($category); optional CMS/media operations disabled"
+        }
+    }
+    return 'not configured; optional CMS/media operations disabled'
+}
+
 $resolvedBindAddress = $null
 $url = $null
 
 try {
     if (($ConfigureCmsCredential -and $RemoveCmsCredential) -or
-        ($UseCmsCredentialForStaging -and ($ConfigureCmsCredential -or $RemoveCmsCredential))) {
+        ($UseCmsCredentialForStaging -and ($ConfigureCmsCredential -or $RemoveCmsCredential)) -or
+        ($CheckConfiguration -and ($UseCmsCredentialForStaging -or $ConfigureCmsCredential -or $RemoveCmsCredential))) {
         throw 'Choose only one CMS credential action: configure, use-for-staging, or remove.'
     }
 
@@ -404,6 +446,21 @@ try {
         Assert-SupabaseEnvironment
     } else {
         Write-Host 'Privileged CMS credential remains unloaded. Use -UseCmsCredentialForStaging only with URBAN_ENV=staging after confirming the target is non-production.'
+    }
+
+    $adminReadinessIssues = @(Get-AdminReadinessIssues)
+    if ($adminReadinessIssues.Count -eq 0) {
+        Write-Host 'Administrator environment prerequisites: passed. Authentication, MFA, role and database access still require runtime verification.' -ForegroundColor Green
+    } else {
+        Write-Host 'Administrator core authorization prerequisites: blocked (safe reason codes; no values shown).' -ForegroundColor Yellow
+        foreach ($issue in $adminReadinessIssues) { Write-Host " - $issue" -ForegroundColor Yellow }
+    }
+    Write-Host "Optional server credential readiness: $(Get-OptionalServiceCredentialStatus)."
+
+    if ($CheckConfiguration) {
+        if ($adminReadinessIssues.Count -gt 0) { throw 'configuration-check-failed: administrator environment prerequisites are incomplete.' }
+        Write-Host 'Read-only configuration check passed. No server was started, stopped, or changed.' -ForegroundColor Green
+        return
     }
 
     if ($EnvironmentOnly) {

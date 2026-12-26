@@ -3,21 +3,27 @@ import { supabaseEnvironmentErrors } from "./supabase-environment";
 
 type Settings = Record<string, string | undefined>;
 const loopback = (hostname: string) => ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
-const sandboxProviders = [
-  "PAYMONGO",
-  "PAYPAL",
-  "XENDIT",
-  "STRIPE",
-  "PAYSTACK",
-  "FLUTTERWAVE",
-] as const;
+const optionalPaymentErrors = new Set([
+  "PAYMONGO_SECRET_KEY",
+  "STRIPE_SECRET_KEY",
+  "PAYSTACK_SECRET_KEY",
+  "XENDIT_SECRET_KEY",
+  "FLUTTERWAVE_SECRET_KEY",
+  "PAYPAL_ENVIRONMENT",
+]);
 
 export function runtimePolicy(env: Settings, published: boolean) {
   const mode = env["URBAN_ENV"] ?? (published ? "unconfigured" : "development");
   const endpoint = env["SUPABASE_URL"];
   const browser = env["VITE_SUPABASE_URL"];
   const secure = mode === "production" || mode === "staging";
-  const errors: string[] = supabaseEnvironmentErrors(env, mode);
+  // The service-role credential powers selected trusted backend features, but
+  // it is not part of staff identity or role verification. Keep its readiness
+  // at the feature boundary so an unavailable CMS/media credential cannot
+  // prevent an otherwise verified owner from entering the admin workspace.
+  const errors: string[] = supabaseEnvironmentErrors(env, mode).filter(
+    (error) => error !== "SUPABASE_SERVICE_ROLE_KEY" && !optionalPaymentErrors.has(error),
+  );
   if (!["test", "development", "production", "staging"].includes(mode) || (published && !secure))
     errors.push("URBAN_ENV");
   if (secure || mode === "test") {
@@ -55,27 +61,15 @@ export function runtimePolicy(env: Settings, published: boolean) {
         }
       }
     }
-    for (const key of ["SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SERVICE_ROLE_KEY"])
-      if (!env[key]) errors.push(key);
+    if (!env["SUPABASE_PUBLISHABLE_KEY"]) errors.push("SUPABASE_PUBLISHABLE_KEY");
     if (
       !env["VITE_SUPABASE_PUBLISHABLE_KEY"] ||
       env["VITE_SUPABASE_PUBLISHABLE_KEY"] !== env["SUPABASE_PUBLISHABLE_KEY"] ||
-      isPrivilegedSupabaseKey(env["VITE_SUPABASE_PUBLISHABLE_KEY"]) ||
-      env["SUPABASE_SERVICE_ROLE_KEY"] === env["SUPABASE_PUBLISHABLE_KEY"]
+      isPrivilegedSupabaseKey(env["VITE_SUPABASE_PUBLISHABLE_KEY"])
     )
       errors.push("VITE_SUPABASE_PUBLISHABLE_KEY");
   }
   if (secure && env["STAFF_POLICY_VERIFIED"] !== "true") errors.push("STAFF_POLICY_VERIFIED");
-  if (mode === "production") {
-    for (const provider of sandboxProviders) {
-      const key = `${provider}_SANDBOX_ENABLED`;
-      if (env[key] === "true") errors.push(key);
-    }
-  }
-  if (env["PAYMENT_LIVE_PROCESSING_ENABLED"] === "true")
-    errors.push("PAYMENT_LIVE_PROCESSING_ENABLED");
-  if (secure && env["PAYPAL_ENVIRONMENT"] && env["PAYPAL_ENVIRONMENT"] !== "sandbox")
-    errors.push("PAYPAL_ENVIRONMENT");
   return {
     mode,
     errors: [...new Set(errors)],

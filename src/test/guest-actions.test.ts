@@ -37,7 +37,7 @@ describe("Account stay actions", () => {
       URBAN_EXPECTED_DATABASE_PROJECT_ID: "project",
       SUPABASE_PUBLISHABLE_KEY: "public-test-key",
       VITE_SUPABASE_PUBLISHABLE_KEY: "public-test-key",
-      SUPABASE_SERVICE_ROLE_KEY: "sb_secret_synthetic-fixture",
+      SUPABASE_SERVICE_ROLE_KEY: `sb_secret_${"G".repeat(40)}`,
       STRIPE_SECRET_KEY: "",
       STAFF_POLICY_VERIFIED: "true",
       MANAGED_GUEST_ARRIVAL_RPC_READY: undefined,

@@ -1,4 +1,5 @@
 import { localDate } from "./stay-date";
+import { isServiceRoleSupabaseKey } from "./supabase-key";
 import { includeDemoData } from "@/lib/env.server";
 import { availableAmendmentUnitIds } from "@/lib/amendment-availability";
 import { occupiedNights, type Nights } from "./availability";
@@ -249,7 +250,8 @@ async function loadPropertyFull(slug: string) {
 }
 
 async function calendarNights(unitIds: string[], today: string) {
-  if (!unitIds.length || !process.env["SUPABASE_SERVICE_ROLE_KEY"]) return null;
+  if (!unitIds.length || !isServiceRoleSupabaseKey(process.env["SUPABASE_SERVICE_ROLE_KEY"]))
+    return null;
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const until = new Date(today);
   until.setUTCDate(until.getUTCDate() + 366);
@@ -461,6 +463,8 @@ export async function buildQuote(
     return fail("INVALID_DATES", "Choose a check-out date after check-in.");
   let availableUnitIds: string[];
   if (options?.excludeBookingId) {
+    if (!isServiceRoleSupabaseKey(process.env["SUPABASE_SERVICE_ROLE_KEY"]))
+      return fail("ERROR", "Reservation availability cannot be verified right now.");
     const activeUnitIds = p.units.filter((unit) => unit.is_active).map((unit) => unit.id);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: allocations, error } = await supabaseAdmin
@@ -517,6 +521,8 @@ export async function buildQuote(
   let promotionContext: AmendmentPricingContext["promotion"] = null;
   const code = req.promoCode?.trim().toUpperCase();
   if (code) {
+    if (!isServiceRoleSupabaseKey(process.env["SUPABASE_SERVICE_ROLE_KEY"]))
+      return fail("ERROR", "Promotion codes are temporarily unavailable.", availableUnitIds);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: pr } = await supabaseAdmin
       .from("promotions")

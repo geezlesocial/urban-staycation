@@ -17,6 +17,14 @@ import { paymentGatewayReadiness } from "./payments/payment-registry.server";
 import { draftPreviews, uploadsEnabled } from "./media.server";
 import { archiveContent, loadContentAdmin, saveContent } from "./content.server";
 import type { z } from "zod";
+import { isServiceRoleSupabaseKey } from "./supabase-key";
+
+function requireServerServiceCredential(capability: string) {
+  if (!isServiceRoleSupabaseKey(process.env["SUPABASE_SERVICE_ROLE_KEY"]))
+    throw new Error(
+      `${capability} is unavailable because its server credential is not configured.`,
+    );
+}
 
 async function reservation(caller: Caller, id: string) {
   const booking = checked(
@@ -39,6 +47,7 @@ async function reservation(caller: Caller, id: string) {
 
 export async function decide(caller: Caller, command: z.infer<typeof decisionSchema>) {
   await requireStaff(caller, "bookings");
+  requireServerServiceCredential("Booking decisions");
   limitActions("mutation", caller.userId, 60);
   const { actions } = await reservation(caller, command.bookingId);
   if (!actions.includes(command.next))
@@ -56,6 +65,12 @@ export async function decide(caller: Caller, command: z.infer<typeof decisionSch
 
 export async function edit(caller: Caller, command: Edit) {
   await requireStaff(caller, permission[command.kind]);
+  if (
+    ["block", "release", "customer", "reservation", "check_in", "review", "settings"].includes(
+      command.kind,
+    )
+  )
+    requireServerServiceCredential("This administrative operation");
   limitActions("mutation", caller.userId, 60);
   const db = caller.supabase;
   switch (command.kind) {
@@ -739,7 +754,9 @@ export async function loadAdmin(
         section,
         rows: rows.map((row) => ({
           ...row,
-          editable: !staff.has(row.id) && Boolean(process.env["SUPABASE_SERVICE_ROLE_KEY"]),
+          editable:
+            !staff.has(row.id) &&
+            isServiceRoleSupabaseKey(process.env["SUPABASE_SERVICE_ROLE_KEY"]),
         })),
       } as const;
     }
@@ -857,7 +874,7 @@ export async function loadAdmin(
         role,
         userId: caller.userId,
         sandbox: paymongoConfigured(),
-        service: Boolean(process.env["SUPABASE_SERVICE_ROLE_KEY"]),
+        service: isServiceRoleSupabaseKey(process.env["SUPABASE_SERVICE_ROLE_KEY"]),
       } as const;
     }
     case "reports":
