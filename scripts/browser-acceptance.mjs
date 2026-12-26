@@ -1126,6 +1126,22 @@ try {
         const inUseMedia = mediaManager
           .locator("article")
           .filter({ hasText: "browser-cms-guide-cover.png" });
+        const persistedCategory = await database`
+          select value->'gallery' as gallery
+          from public.site_settings
+          where key = ${"cms:v1:category:" + categorySlug}
+          limit 1
+        `;
+        const galleryReferencesUploadedImage = persistedCategory[0]?.gallery?.some(
+          (item) => item?.url === cmsImageUrl,
+        );
+        const visibleMediaStatus = await inUseMedia.locator("p").allTextContents();
+        log(
+          "CMS media usage diagnostics | category reference=" +
+            Boolean(galleryReferencesUploadedImage) +
+            " | library status=" +
+            JSON.stringify(visibleMediaStatus),
+        );
         await inUseMedia.getByText("In use", { exact: true }).waitFor();
         panel.once("dialog", (dialog) => void dialog.accept());
         await inUseMedia.getByRole("button", { name: "Archive asset" }).click();
