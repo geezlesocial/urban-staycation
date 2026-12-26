@@ -1260,6 +1260,24 @@ try {
         await pageEditor.getByLabel("URL slug").fill(pageSlug);
         await pageEditor.getByLabel("Page or article text").fill("Public page acceptance body.");
         await pageEditor.getByLabel("Visibility").selectOption("published");
+        const pageForm = pageEditor.locator("form");
+        await pageForm.evaluate((form) => {
+          form.dataset.browserAcceptanceSubmitObserved = "false";
+          form.addEventListener(
+            "submit",
+            () => {
+              form.dataset.browserAcceptanceSubmitObserved = "true";
+            },
+            { capture: true, once: true },
+          );
+        });
+        const pageWriteResponses = [];
+        const capturePageWriteResponse = (response) => {
+          const requestUrl = new URL(response.url());
+          if (requestUrl.origin === baseURL && response.request().method() === "POST")
+            pageWriteResponses.push({ path: requestUrl.pathname, status: response.status() });
+        };
+        panel.on("response", capturePageWriteResponse);
         step = "CMS page creation: submit form";
         await pageEditor.getByRole("button", { name: "Create page" }).click();
         step = "CMS page creation: wait for saved record in admin list";
@@ -1267,7 +1285,9 @@ try {
           await panel
             .getByRole("heading", { name: pageTitle, exact: true })
             .waitFor({ timeout: 10000 });
+          panel.off("response", capturePageWriteResponse);
         } catch (error) {
+          panel.off("response", capturePageWriteResponse);
           let persistedRecordCount = -1;
           try {
             const rows = await database`
@@ -1287,11 +1307,18 @@ try {
             .locator('[role="alert"], [data-sonner-toast]')
             .allTextContents()
             .catch(() => []);
+          const submitObserved = await pageForm
+            .evaluate((form) => form.dataset.browserAcceptanceSubmitObserved === "true")
+            .catch(() => false);
           throw new Error(
             "Saved page did not appear in the admin list; disposable database row count=" +
               persistedRecordCount +
               ", invalid form control count=" +
               validationErrors +
+              ", form submit observed=" +
+              submitObserved +
+              ", same-origin POST responses=" +
+              JSON.stringify(pageWriteResponses) +
               ", visible messages=" +
               JSON.stringify(visibleMessages.map((message) => message.slice(0, 240))) +
               "; original wait: " +

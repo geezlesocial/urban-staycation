@@ -226,6 +226,17 @@ is not a prerequisite to enter the workspace.
   and the required repository-level staging variable/secret names were absent
   in a read-only GitHub metadata check. No attempt was made to create an
   environment, add values or deploy. Hosted staging remains unconfigured.
+- CI run
+  [51894202846](https://github.com/geezlesocial/urban-staycation/actions/runs/51894202846)
+  on `50c8d85e81a15f4e031352fdc1a397a46c965ffd` passed its security, type,
+  lint, unit/authorization, disposable PostgreSQL, production build and native
+  app checks, then failed the browser CMS page-list assertion. Its bounded
+  diagnostic found zero matching disposable DB rows, zero invalid form
+  controls, and no messages still visible at timeout. That does not distinguish
+  a submit handler that never ran from a rejected request whose notice expired.
+  The next diagnostic records whether the form submit event fired and the
+  status/path of same-origin POST responses. No request body or record contents
+  are logged.
 - The PR remains open and draft. No owner was created or promoted; no hosted
   SQL, migration, policy attestation, secret, deployment, live payment, or
   running-server state was changed.
