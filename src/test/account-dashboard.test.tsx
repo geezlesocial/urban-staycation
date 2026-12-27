@@ -21,6 +21,10 @@ describe("AccountDashboard", () => {
       "href",
       "/account/bookings",
     );
+    expect(screen.getByRole("link", { name: /Stay activity/ })).toHaveAttribute(
+      "href",
+      "/account/updates",
+    );
     expect(screen.getByRole("link", { name: /Messages/ })).toHaveAttribute(
       "href",
       "/account/messages",

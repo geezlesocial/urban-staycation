@@ -28,6 +28,7 @@ import { Route as AuthenticatedAccountBookingsRouteImport } from './routes/_auth
 import { Route as AuthenticatedAccountMessagesRouteImport } from './routes/_authenticated/account/messages'
 import { Route as AuthenticatedAccountPaymentsRouteImport } from './routes/_authenticated/account/payments'
 import { Route as AuthenticatedAccountProfileRouteImport } from './routes/_authenticated/account/profile'
+import { Route as AuthenticatedAccountUpdatesRouteImport } from './routes/_authenticated/account/updates'
 import { Route as AuthenticatedAccountWishlistRouteImport } from './routes/_authenticated/account/wishlist'
 import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin/index'
 import { Route as AuthenticatedAdminSectionRouteImport } from './routes/_authenticated/admin/$section'
@@ -134,6 +135,12 @@ const AuthenticatedAccountProfileRoute =
     path: '/account/profile',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedAccountUpdatesRoute =
+  AuthenticatedAccountUpdatesRouteImport.update({
+    id: '/account/updates',
+    path: '/account/updates',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedAccountWishlistRoute =
   AuthenticatedAccountWishlistRouteImport.update({
     id: '/account/wishlist',
@@ -187,6 +194,7 @@ export interface FileRoutesByFullPath {
   '/account/messages': typeof AuthenticatedAccountMessagesRoute
   '/account/payments': typeof AuthenticatedAccountPaymentsRoute
   '/account/profile': typeof AuthenticatedAccountProfileRoute
+  '/account/updates': typeof AuthenticatedAccountUpdatesRoute
   '/account/wishlist': typeof AuthenticatedAccountWishlistRoute
   '/admin/$section': typeof AuthenticatedAdminSectionRoute
   '/account/': typeof AuthenticatedAccountIndexRoute
@@ -212,6 +220,7 @@ export interface FileRoutesByTo {
   '/account/messages': typeof AuthenticatedAccountMessagesRoute
   '/account/payments': typeof AuthenticatedAccountPaymentsRoute
   '/account/profile': typeof AuthenticatedAccountProfileRoute
+  '/account/updates': typeof AuthenticatedAccountUpdatesRoute
   '/account/wishlist': typeof AuthenticatedAccountWishlistRoute
   '/admin/$section': typeof AuthenticatedAdminSectionRoute
   '/account': typeof AuthenticatedAccountIndexRoute
@@ -240,6 +249,7 @@ export interface FileRoutesById {
   '/_authenticated/account/messages': typeof AuthenticatedAccountMessagesRoute
   '/_authenticated/account/payments': typeof AuthenticatedAccountPaymentsRoute
   '/_authenticated/account/profile': typeof AuthenticatedAccountProfileRoute
+  '/_authenticated/account/updates': typeof AuthenticatedAccountUpdatesRoute
   '/_authenticated/account/wishlist': typeof AuthenticatedAccountWishlistRoute
   '/_authenticated/admin/$section': typeof AuthenticatedAdminSectionRoute
   '/_authenticated/account/': typeof AuthenticatedAccountIndexRoute
@@ -268,6 +278,7 @@ export interface FileRouteTypes {
     | '/account/messages'
     | '/account/payments'
     | '/account/profile'
+    | '/account/updates'
     | '/account/wishlist'
     | '/admin/$section'
     | '/account/'
@@ -293,6 +304,7 @@ export interface FileRouteTypes {
     | '/account/messages'
     | '/account/payments'
     | '/account/profile'
+    | '/account/updates'
     | '/account/wishlist'
     | '/admin/$section'
     | '/account'
@@ -320,6 +332,7 @@ export interface FileRouteTypes {
     | '/_authenticated/account/messages'
     | '/_authenticated/account/payments'
     | '/_authenticated/account/profile'
+    | '/_authenticated/account/updates'
     | '/_authenticated/account/wishlist'
     | '/_authenticated/admin/$section'
     | '/_authenticated/account/'
@@ -482,6 +495,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAccountProfileRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/account/updates': {
+      id: '/_authenticated/account/updates'
+      path: '/account/updates'
+      fullPath: '/account/updates'
+      preLoaderRoute: typeof AuthenticatedAccountUpdatesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/account/wishlist': {
       id: '/_authenticated/account/wishlist'
       path: '/account/wishlist'
@@ -549,6 +569,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedAccountMessagesRoute: typeof AuthenticatedAccountMessagesRoute
   AuthenticatedAccountPaymentsRoute: typeof AuthenticatedAccountPaymentsRoute
   AuthenticatedAccountProfileRoute: typeof AuthenticatedAccountProfileRoute
+  AuthenticatedAccountUpdatesRoute: typeof AuthenticatedAccountUpdatesRoute
   AuthenticatedAccountWishlistRoute: typeof AuthenticatedAccountWishlistRoute
   AuthenticatedAccountIndexRoute: typeof AuthenticatedAccountIndexRoute
 }
@@ -559,6 +580,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAccountMessagesRoute: AuthenticatedAccountMessagesRoute,
   AuthenticatedAccountPaymentsRoute: AuthenticatedAccountPaymentsRoute,
   AuthenticatedAccountProfileRoute: AuthenticatedAccountProfileRoute,
+  AuthenticatedAccountUpdatesRoute: AuthenticatedAccountUpdatesRoute,
   AuthenticatedAccountWishlistRoute: AuthenticatedAccountWishlistRoute,
   AuthenticatedAccountIndexRoute: AuthenticatedAccountIndexRoute,
 }

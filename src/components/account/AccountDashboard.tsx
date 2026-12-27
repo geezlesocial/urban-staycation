@@ -4,6 +4,7 @@ import {
   CreditCard,
   Heart,
   MessageCircle,
+  BellRing,
   Search,
   ShieldCheck,
   UserRound,
@@ -16,6 +17,12 @@ const accountLinks = [
     title: "Bookings",
     description: "Review your upcoming and past stays.",
     icon: CalendarDays,
+  },
+  {
+    to: "/account/updates",
+    title: "Stay activity",
+    description: "Review booking and check-in updates recorded for your stays.",
+    icon: BellRing,
   },
   {
     to: "/account/messages",

@@ -27,8 +27,10 @@ const NAV = [
 const ACCOUNT = [
   { to: "/account", label: "Account overview" },
   { to: "/account/bookings", label: "Bookings" },
+  { to: "/account/updates", label: "Stay activity" },
   { to: "/account/messages", label: "Messages" },
   { to: "/account/wishlist", label: "Wishlist" },
+  { to: "/account/payments", label: "Payment activity" },
   { to: "/account/profile", label: "Profile" },
 ] as const;
 
