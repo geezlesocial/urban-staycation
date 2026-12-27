@@ -30,6 +30,37 @@ describe("P0 source-pinned public catalog comparison", () => {
     });
   });
 
+  it("ignores only PostgreSQL-generated pg_attver markers and still detects schema changes", () => {
+    const expected =
+      header("properties", "TABLE") +
+      "CREATE TABLE public.properties (id uuid NOT NULL);\n" +
+      "ALTER TABLE ONLY public.properties ALTER COLUMN id SET (pg_attver=202904776);\n" +
+      header("rls_auto_enable()", "FUNCTION") +
+      "CREATE FUNCTION public.rls_auto_enable() RETURNS event_trigger;\n";
+    const sameSchemaDifferentMarker =
+      header("properties", "TABLE") +
+      "CREATE TABLE public.properties (id uuid NOT NULL);\n" +
+      "ALTER TABLE ONLY public.properties ALTER COLUMN id SET (pg_attver=940880864);\n" +
+      header("rls_auto_enable()", "FUNCTION") +
+      "CREATE FUNCTION public.rls_auto_enable() RETURNS event_trigger;\n";
+    const changedColumnType = sameSchemaDifferentMarker.replace(
+      "id uuid NOT NULL",
+      "id text NOT NULL",
+    );
+    const changedColumnOption = sameSchemaDifferentMarker.replace(
+      "pg_attver=940880864",
+      "n_distinct=0",
+    );
+
+    expect(comparePublicDumps(expected, sameSchemaDifferentMarker).matches).toBe(true);
+    expect(comparePublicDumps(expected, changedColumnType).changed).toEqual([
+      expect.objectContaining({ key: "TABLE properties" }),
+    ]);
+    expect(comparePublicDumps(expected, changedColumnOption).changed).toEqual([
+      expect.objectContaining({ key: "TABLE properties" }),
+    ]);
+  });
+
   it("reports changed, missing and unexpected definitions without printing SQL bodies", () => {
     const expected =
       header("properties", "TABLE") +

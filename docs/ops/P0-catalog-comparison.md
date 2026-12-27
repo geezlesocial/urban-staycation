@@ -31,6 +31,16 @@ membership, and effective permissions. The 188 `btree_gist` functions are
 verified by exact signatures, extension membership, ownership, direct ACLs,
 and effective execution privileges.
 
+PostgreSQL 17.12 introduced the internal `pg_attver` attribute-version marker.
+When an older `pg_dump` reads a newer server, the dump can contain one
+`ALTER TABLE ONLY public.<table> ALTER COLUMN <column> SET (pg_attver=<number>)`
+statement per column. The server ignores attempts to set this reserved marker,
+and target-generated values can differ from values in the approved candidate.
+The normalizer therefore removes only that exact public-table statement. It
+continues comparing the table definition and every other option, constraint,
+index, policy, trigger, and object definition. Regression coverage confirms
+that real column-type and non-`pg_attver` option changes still fail.
+
 The consolidated hosted SQL uses one repeatable-read, read-only transaction
 for catalog assertions. `pg_dump` uses its own consistent read-only snapshot;
 the operator must confirm a schema/security freeze for the short interval

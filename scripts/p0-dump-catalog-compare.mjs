@@ -22,19 +22,30 @@ const PINNED_SOURCE_INVENTORY = Object.freeze({
 const headerPattern = /^-- Name: (.*?); Type: (.*?); Schema: (.*?); Owner: (.*?)\r?$/gm;
 
 export function normalizeDumpSection(section) {
-  return section
-    .replace(/\r\n/g, "\n")
-    .replace(/^-- Name: .*\n--\n/, "")
-    .replace(/^SET (?:default_tablespace|default_table_access_method)\s*=.*;\s*$/gim, "")
-    .replace(
-      /^ALTER (?:TABLE|SEQUENCE|FUNCTION|TYPE|VIEW|MATERIALIZED VIEW|SCHEMA)\b.*? OWNER TO [^;]+;\s*$/gim,
-      "",
-    )
-    .replace(/^\\(?:un)?restrict\b.*$/gim, "")
-    .replace(/\n-- PostgreSQL database dump complete[\s\S]*$/i, "")
-    .replace(/[\t ]+$/gm, "")
-    .replace(/\n{2,}/g, "\n")
-    .trim();
+  return (
+    section
+      .replace(/\r\n/g, "\n")
+      .replace(/^-- Name: .*\n--\n/, "")
+      .replace(/^SET (?:default_tablespace|default_table_access_method)\s*=.*;\s*$/gim, "")
+      // PostgreSQL 17.12 adds a server-generated attribute-version marker.
+      // pg_dump clients predating that change serialize its per-column value,
+      // while a restored target can have a different value. The server ignores
+      // attempts to set pg_attver, so compare the actual column definition and
+      // discard only this exact public-table ALTER COLUMN metadata statement.
+      .replace(
+        /^ALTER TABLE ONLY public\.(?:"(?:[^"]|"")*"|[A-Za-z_][A-Za-z_0-9$]*) ALTER COLUMN (?:"(?:[^"]|"")*"|[A-Za-z_][A-Za-z_0-9$]*) SET \([ \t]*pg_attver[ \t]*=[ \t]*[0-9]+[ \t]*\);[ \t]*$/gim,
+        "",
+      )
+      .replace(
+        /^ALTER (?:TABLE|SEQUENCE|FUNCTION|TYPE|VIEW|MATERIALIZED VIEW|SCHEMA)\b.*? OWNER TO [^;]+;\s*$/gim,
+        "",
+      )
+      .replace(/^\\(?:un)?restrict\b.*$/gim, "")
+      .replace(/\n-- PostgreSQL database dump complete[\s\S]*$/i, "")
+      .replace(/[\t ]+$/gm, "")
+      .replace(/\n{2,}/g, "\n")
+      .trim()
+  );
 }
 
 export function parsePublicDefinitions(sql) {
