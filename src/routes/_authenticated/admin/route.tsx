@@ -102,8 +102,12 @@ function AdminLinks({
 }) {
   const normalized = search.trim();
   const groups = useMemo(() => visibleNavigation(role, normalized), [role, normalized]);
+  const showVendorApplications =
+    (role === "owner" || role === "admin") &&
+    (!normalized || "vendor applications".includes(normalized.toLocaleLowerCase()));
 
-  if (!groups.length) return <p className="px-3 py-2 text-sm">No sections match that search.</p>;
+  if (!groups.length && !showVendorApplications)
+    return <p className="px-3 py-2 text-sm">No sections match that search.</p>;
 
   return (
     <nav aria-label="Staff desk" className="grid gap-1 text-sm">
@@ -116,7 +120,7 @@ function AdminLinks({
           {...(onNavigate ? { onNavigate } : {})}
         />
       ))}
-      {(role === "owner" || role === "admin") && (
+      {showVendorApplications && (
         <Link
           to="/admin/vendor-applications"
           title={collapsed ? "Vendor applications" : undefined}

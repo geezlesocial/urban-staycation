@@ -807,18 +807,30 @@ try {
     await sectionSearch.fill("website content");
     await nav.getByRole("link", { name: "Website content" }).waitFor();
     assert.equal(await nav.locator("a").count(), 1);
+    await sectionSearch.fill("vendor applications");
+    const vendorReviewLink = nav.getByRole("link", { name: "Vendor applications" });
+    await vendorReviewLink.waitFor();
+    assert.equal(await nav.locator("a").count(), 1);
+    assert.equal(await vendorReviewLink.getAttribute("href"), "/admin/vendor-applications");
     await sectionSearch.fill("");
     if (width >= 768) {
       await panel.getByRole("button", { name: "Collapse admin sidebar" }).click();
-      assert.equal(await nav.locator("a").count(), 19);
+      assert.equal(await nav.locator("a").count(), 20);
       await panel.getByRole("button", { name: "Expand admin sidebar" }).click();
     }
     const paths = await nav.locator("a").evaluateAll((links) => links.map((link) => link.pathname));
-    assert.equal(new Set(paths).size, 19);
+    assert.equal(new Set(paths).size, 20);
     for (const path of paths) {
       step = "staff desk " + path + " at " + width;
       assert(/^\/admin\/[a-z-]+$/.test(path));
       await panel.goto(path);
+      if (path === "/admin/vendor-applications") {
+        await panel.getByRole("heading", { name: "Application review" }).waitFor();
+        await panel
+          .getByText(/Review is unavailable until the managed application schema/)
+          .waitFor();
+        continue;
+      }
       await panel.locator("section:has(> header h1) > fieldset").first().waitFor();
       assert.equal(new URL(panel.url()).pathname, path);
       if (path === "/admin/reports") {
@@ -1574,7 +1586,8 @@ try {
       log("dashboard, bookings and settings responsive layout passed at 9 viewport widths");
     }
     log(
-      width + " admin index and 19 sections, promotion creation, activation, pause and CSV passed",
+      width +
+        " admin index and 20 owner entries (19 sections plus vendor review), promotion lifecycle and CSV passed",
     );
     const guest = customer.page,
       desk = manager.page;
