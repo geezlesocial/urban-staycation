@@ -16,6 +16,7 @@ import { paymongoConfigured, comparePayment } from "./payments/paymongo.server";
 import { paymentGatewayReadiness } from "./payments/payment-registry.server";
 import { draftPreviews, uploadsEnabled } from "./media.server";
 import { archiveContent, loadContentAdmin, saveContent } from "./content.server";
+import { emailDeliveryReadiness } from "./email-delivery-readiness.server";
 import type { z } from "zod";
 import { isServiceRoleSupabaseKey } from "./supabase-key";
 
@@ -848,6 +849,7 @@ export async function loadAdmin(
         section,
         minutes: setting.value,
         updatedAt: setting.updated_at,
+        emailDelivery: emailDeliveryReadiness(),
         announcements: checked(
           await db
             .from("announcements")

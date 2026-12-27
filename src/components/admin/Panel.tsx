@@ -711,6 +711,39 @@ function Content({ data, save, decide, role }: { data: DeskData; role: StaffRole
           <section aria-label="Currency display settings" className="space-y-3">
             <CurrencyRates />
           </section>
+          <section aria-labelledby="email-delivery-settings" className={card}>
+            <h2 id="email-delivery-settings" className="text-xl font-semibold">
+              Email delivery configuration
+            </h2>
+            <p className="text-muted-foreground">
+              Provider credentials are read on the server and are never returned to this page. Email
+              delivery stays inactive until the notification outbox and provider adapter pass their
+              security checks.
+            </p>
+            <dl className="grid gap-3 sm:grid-cols-2">
+              <div className="rounded-xl border p-3">
+                <dt className="font-semibold">Secure SMTP</dt>
+                <dd className="mt-1 text-muted-foreground">
+                  {data.emailDelivery.smtp.configured
+                    ? `Server credentials present · ${data.emailDelivery.smtp.tlsMode === "implicit" ? "implicit TLS" : "STARTTLS"}`
+                    : "Not configured · requires host, port, username, password, TLS mode, and sender address"}
+                </dd>
+              </div>
+              <div className="rounded-xl border p-3">
+                <dt className="font-semibold">External email API</dt>
+                <dd className="mt-1 text-muted-foreground">
+                  {data.emailDelivery.api.configured
+                    ? `${data.emailDelivery.api.provider} server credential present`
+                    : "Not configured · supported provider credentials and sender address are required"}
+                </dd>
+              </div>
+            </dl>
+            <p className="text-xs text-muted-foreground">
+              Selected provider: {data.emailDelivery.selectedProvider ?? "none"}. Delivery status:
+              not active. Configure secrets in the hosting secret manager; never enter them in this
+              dashboard or save them in website settings.
+            </p>
+          </section>
           <section aria-labelledby="site-announcements" className={card}>
             <h2 id="site-announcements" className="text-xl font-semibold">
               Public website announcements
