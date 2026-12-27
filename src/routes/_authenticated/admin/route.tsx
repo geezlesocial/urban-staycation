@@ -22,6 +22,7 @@ import {
   Tag,
   Users,
   Wallet,
+  Store,
   type LucideIcon,
 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
@@ -115,6 +116,19 @@ function AdminLinks({
           {...(onNavigate ? { onNavigate } : {})}
         />
       ))}
+      {(role === "owner" || role === "admin") && (
+        <Link
+          to="/admin/vendor-applications"
+          title={collapsed ? "Vendor applications" : undefined}
+          aria-label="Vendor applications"
+          className={`flex min-h-10 items-center gap-3 rounded-lg py-2.5 font-semibold hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-champagne ${collapsed ? "justify-center px-2" : "px-3"}`}
+          activeProps={{ className: "bg-primary text-primary-foreground hover:bg-primary" }}
+          onClick={onNavigate}
+        >
+          <Store aria-hidden="true" className="h-4 w-4 shrink-0" />
+          <span className={collapsed ? "sr-only" : ""}>Vendor applications</span>
+        </Link>
+      )}
     </nav>
   );
 }

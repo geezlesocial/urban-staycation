@@ -41,6 +41,10 @@ describe("AccountDashboard", () => {
       "href",
       "/account/profile",
     );
+    expect(screen.getByRole("link", { name: /Become a host/ })).toHaveAttribute(
+      "href",
+      "/account/vendor-application",
+    );
     expect(screen.getByRole("link", { name: /Find a stay/ })).toHaveAttribute("href", "/search");
   });
 });

@@ -7,6 +7,7 @@ import {
   BellRing,
   Search,
   ShieldCheck,
+  Store,
   UserRound,
 } from "lucide-react";
 import { Link } from "@tanstack/react-router";
@@ -47,6 +48,13 @@ const accountLinks = [
     title: "Profile and security",
     description: "Update your contact details and sign-in security.",
     icon: ShieldCheck,
+  },
+  {
+    to: "/account/vendor-application",
+    title: "Become a host",
+    description:
+      "Apply to offer a stay; approval is reviewed separately from marketplace activation.",
+    icon: Store,
   },
 ] as const;
 

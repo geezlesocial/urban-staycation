@@ -29,9 +29,11 @@ import { Route as AuthenticatedAccountMessagesRouteImport } from './routes/_auth
 import { Route as AuthenticatedAccountPaymentsRouteImport } from './routes/_authenticated/account/payments'
 import { Route as AuthenticatedAccountProfileRouteImport } from './routes/_authenticated/account/profile'
 import { Route as AuthenticatedAccountUpdatesRouteImport } from './routes/_authenticated/account/updates'
+import { Route as AuthenticatedAccountVendorApplicationRouteImport } from './routes/_authenticated/account/vendor-application'
 import { Route as AuthenticatedAccountWishlistRouteImport } from './routes/_authenticated/account/wishlist'
 import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin/index'
 import { Route as AuthenticatedAdminSectionRouteImport } from './routes/_authenticated/admin/$section'
+import { Route as AuthenticatedAdminVendorApplicationsRouteImport } from './routes/_authenticated/admin/vendor-applications'
 import { Route as ApiPublicCmsMediaIdRouteImport } from './routes/api/public/cms-media/$id'
 import { Route as ApiPublicWebhooksPaymongoRouteImport } from './routes/api/public/webhooks/paymongo'
 import { Route as ApiPublicPhotosPropertyIdNameRouteImport } from './routes/api/public/photos/$propertyId/$name'
@@ -141,6 +143,12 @@ const AuthenticatedAccountUpdatesRoute =
     path: '/account/updates',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedAccountVendorApplicationRoute =
+  AuthenticatedAccountVendorApplicationRouteImport.update({
+    id: '/account/vendor-application',
+    path: '/account/vendor-application',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedAccountWishlistRoute =
   AuthenticatedAccountWishlistRouteImport.update({
     id: '/account/wishlist',
@@ -156,6 +164,12 @@ const AuthenticatedAdminSectionRoute =
   AuthenticatedAdminSectionRouteImport.update({
     id: '/$section',
     path: '/$section',
+    getParentRoute: () => AuthenticatedAdminRouteRoute,
+  } as any)
+const AuthenticatedAdminVendorApplicationsRoute =
+  AuthenticatedAdminVendorApplicationsRouteImport.update({
+    id: '/vendor-applications',
+    path: '/vendor-applications',
     getParentRoute: () => AuthenticatedAdminRouteRoute,
   } as any)
 const ApiPublicCmsMediaIdRoute = ApiPublicCmsMediaIdRouteImport.update({
@@ -195,8 +209,10 @@ export interface FileRoutesByFullPath {
   '/account/payments': typeof AuthenticatedAccountPaymentsRoute
   '/account/profile': typeof AuthenticatedAccountProfileRoute
   '/account/updates': typeof AuthenticatedAccountUpdatesRoute
+  '/account/vendor-application': typeof AuthenticatedAccountVendorApplicationRoute
   '/account/wishlist': typeof AuthenticatedAccountWishlistRoute
   '/admin/$section': typeof AuthenticatedAdminSectionRoute
+  '/admin/vendor-applications': typeof AuthenticatedAdminVendorApplicationsRoute
   '/account/': typeof AuthenticatedAccountIndexRoute
   '/admin/': typeof AuthenticatedAdminIndexRoute
   '/api/public/cms-media/$id': typeof ApiPublicCmsMediaIdRoute
@@ -221,8 +237,10 @@ export interface FileRoutesByTo {
   '/account/payments': typeof AuthenticatedAccountPaymentsRoute
   '/account/profile': typeof AuthenticatedAccountProfileRoute
   '/account/updates': typeof AuthenticatedAccountUpdatesRoute
+  '/account/vendor-application': typeof AuthenticatedAccountVendorApplicationRoute
   '/account/wishlist': typeof AuthenticatedAccountWishlistRoute
   '/admin/$section': typeof AuthenticatedAdminSectionRoute
+  '/admin/vendor-applications': typeof AuthenticatedAdminVendorApplicationsRoute
   '/account': typeof AuthenticatedAccountIndexRoute
   '/admin': typeof AuthenticatedAdminIndexRoute
   '/api/public/cms-media/$id': typeof ApiPublicCmsMediaIdRoute
@@ -250,8 +268,10 @@ export interface FileRoutesById {
   '/_authenticated/account/payments': typeof AuthenticatedAccountPaymentsRoute
   '/_authenticated/account/profile': typeof AuthenticatedAccountProfileRoute
   '/_authenticated/account/updates': typeof AuthenticatedAccountUpdatesRoute
+  '/_authenticated/account/vendor-application': typeof AuthenticatedAccountVendorApplicationRoute
   '/_authenticated/account/wishlist': typeof AuthenticatedAccountWishlistRoute
   '/_authenticated/admin/$section': typeof AuthenticatedAdminSectionRoute
+  '/_authenticated/admin/vendor-applications': typeof AuthenticatedAdminVendorApplicationsRoute
   '/_authenticated/account/': typeof AuthenticatedAccountIndexRoute
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
   '/api/public/cms-media/$id': typeof ApiPublicCmsMediaIdRoute
@@ -279,8 +299,10 @@ export interface FileRouteTypes {
     | '/account/payments'
     | '/account/profile'
     | '/account/updates'
+    | '/account/vendor-application'
     | '/account/wishlist'
     | '/admin/$section'
+    | '/admin/vendor-applications'
     | '/account/'
     | '/admin/'
     | '/api/public/cms-media/$id'
@@ -305,8 +327,10 @@ export interface FileRouteTypes {
     | '/account/payments'
     | '/account/profile'
     | '/account/updates'
+    | '/account/vendor-application'
     | '/account/wishlist'
     | '/admin/$section'
+    | '/admin/vendor-applications'
     | '/account'
     | '/admin'
     | '/api/public/cms-media/$id'
@@ -333,8 +357,10 @@ export interface FileRouteTypes {
     | '/_authenticated/account/payments'
     | '/_authenticated/account/profile'
     | '/_authenticated/account/updates'
+    | '/_authenticated/account/vendor-application'
     | '/_authenticated/account/wishlist'
     | '/_authenticated/admin/$section'
+    | '/_authenticated/admin/vendor-applications'
     | '/_authenticated/account/'
     | '/_authenticated/admin/'
     | '/api/public/cms-media/$id'
@@ -502,6 +528,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAccountUpdatesRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/account/vendor-application': {
+      id: '/_authenticated/account/vendor-application'
+      path: '/account/vendor-application'
+      fullPath: '/account/vendor-application'
+      preLoaderRoute: typeof AuthenticatedAccountVendorApplicationRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/account/wishlist': {
       id: '/_authenticated/account/wishlist'
       path: '/account/wishlist'
@@ -521,6 +554,13 @@ declare module '@tanstack/react-router' {
       path: '/$section'
       fullPath: '/admin/$section'
       preLoaderRoute: typeof AuthenticatedAdminSectionRouteImport
+      parentRoute: typeof AuthenticatedAdminRouteRoute
+    }
+    '/_authenticated/admin/vendor-applications': {
+      id: '/_authenticated/admin/vendor-applications'
+      path: '/vendor-applications'
+      fullPath: '/admin/vendor-applications'
+      preLoaderRoute: typeof AuthenticatedAdminVendorApplicationsRouteImport
       parentRoute: typeof AuthenticatedAdminRouteRoute
     }
     '/api/public/cms-media/$id': {
@@ -549,12 +589,15 @@ declare module '@tanstack/react-router' {
 
 interface AuthenticatedAdminRouteRouteChildren {
   AuthenticatedAdminSectionRoute: typeof AuthenticatedAdminSectionRoute
+  AuthenticatedAdminVendorApplicationsRoute: typeof AuthenticatedAdminVendorApplicationsRoute
   AuthenticatedAdminIndexRoute: typeof AuthenticatedAdminIndexRoute
 }
 
 const AuthenticatedAdminRouteRouteChildren: AuthenticatedAdminRouteRouteChildren =
   {
     AuthenticatedAdminSectionRoute: AuthenticatedAdminSectionRoute,
+    AuthenticatedAdminVendorApplicationsRoute:
+      AuthenticatedAdminVendorApplicationsRoute,
     AuthenticatedAdminIndexRoute: AuthenticatedAdminIndexRoute,
   }
 
@@ -570,6 +613,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedAccountPaymentsRoute: typeof AuthenticatedAccountPaymentsRoute
   AuthenticatedAccountProfileRoute: typeof AuthenticatedAccountProfileRoute
   AuthenticatedAccountUpdatesRoute: typeof AuthenticatedAccountUpdatesRoute
+  AuthenticatedAccountVendorApplicationRoute: typeof AuthenticatedAccountVendorApplicationRoute
   AuthenticatedAccountWishlistRoute: typeof AuthenticatedAccountWishlistRoute
   AuthenticatedAccountIndexRoute: typeof AuthenticatedAccountIndexRoute
 }
@@ -581,6 +625,8 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAccountPaymentsRoute: AuthenticatedAccountPaymentsRoute,
   AuthenticatedAccountProfileRoute: AuthenticatedAccountProfileRoute,
   AuthenticatedAccountUpdatesRoute: AuthenticatedAccountUpdatesRoute,
+  AuthenticatedAccountVendorApplicationRoute:
+    AuthenticatedAccountVendorApplicationRoute,
   AuthenticatedAccountWishlistRoute: AuthenticatedAccountWishlistRoute,
   AuthenticatedAccountIndexRoute: AuthenticatedAccountIndexRoute,
 }
