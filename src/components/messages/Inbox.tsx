@@ -11,6 +11,8 @@ import {
   type HistoryCursor,
   pageSize,
   messageAfter,
+  bookingSupportNotice,
+  bookingSupportQuickReplies,
 } from "@/lib/messages";
 import {
   listMessages,
@@ -1033,19 +1035,9 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
             >
               {!staff && !id && (
                 <div className="flex flex-wrap gap-2">
-                  {reference && (
-                    <p className="w-full">
-                      Send your request to the host. Your reservation stays unchanged until
-                      confirmed.
-                    </p>
-                  )}
+                  {reference && <p className="w-full">{bookingSupportNotice}</p>}
                   {(reference
-                    ? [
-                        "I would like to request early check-in.",
-                        "I would like to request late check-out.",
-                        "Please review a change to my dates, unit or guests.",
-                        "Please advise on cancellation terms for this booking.",
-                      ]
+                    ? bookingSupportQuickReplies
                     : [
                         "Which dates are available?",
                         "I need booking help.",

@@ -1,5 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-import { imageType, sendSchema, unread, canHandle, historySchema } from "@/lib/messages";
+import {
+  imageType,
+  sendSchema,
+  unread,
+  canHandle,
+  historySchema,
+  bookingSupportNotice,
+  bookingSupportQuickReplies,
+} from "@/lib/messages";
 import { history, updateThread, send } from "@/lib/messages.server";
 import type { Caller } from "@/lib/access.server";
 import { photoPath, publicPhoto } from "@/lib/media.server";
@@ -14,6 +22,17 @@ function member(userId: string) {
   return { userId, supabase: { from: () => query } } as unknown as Caller;
 }
 describe("Private inbox", () => {
+  it("offers booking-linked change, cancellation and refund requests without claiming execution", () => {
+    expect(bookingSupportQuickReplies).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/change to my dates, unit or guests/i),
+        expect.stringMatching(/request cancellation/i),
+        expect.stringMatching(/eligible for a full or partial refund/i),
+      ]),
+    );
+    expect(bookingSupportNotice).toMatch(/booking stays unchanged/i);
+    expect(bookingSupportNotice).toMatch(/no refund is issued/i);
+  });
   it("keeps property files in the validated property namespace", async () => {
     expect(photoPath.safeParse({ propertyId: id, name: id + ".webp" }).success).toBe(true);
     for (const name of ["../" + id + ".png", id + ".svg", id + ".png.html", "/other.jpg"]) {

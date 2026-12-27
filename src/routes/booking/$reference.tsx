@@ -130,7 +130,7 @@ function BookingPage() {
           search={{ reference }}
           className="mt-4 inline-block font-semibold text-primary underline"
         >
-          Message the host about this booking
+          Ask the reservations team about a change, cancellation or refund
         </Link>
       )}
       {b.canAmend && <BookingAmendmentPanel key={b.updatedAt} booking={b} onSaved={refresh} />}

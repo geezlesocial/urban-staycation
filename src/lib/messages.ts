@@ -8,6 +8,15 @@ export const historySchema = threadSchema.extend({
 });
 export type HistoryCursor = z.infer<typeof historySchema>["cursor"];
 export const pageSize = 50;
+export const bookingSupportNotice =
+  "This sends a request to the reservations team. Your booking stays unchanged, and no refund is issued, until the team confirms the next step.";
+export const bookingSupportQuickReplies = [
+  "Please review a change to my dates, unit or guests.",
+  "I would like to request cancellation of this booking. Please confirm the applicable terms before processing.",
+  "Please review whether this booking is eligible for a full or partial refund.",
+  "I would like to request early check-in.",
+  "I would like to request late check-out.",
+] as const;
 export function messageAfter(timestamp: string, receipt: string) {
   const micros = (value: string) =>
     Number((value.match(/\.(\d+)/)?.[1] ?? "").padEnd(6, "0").slice(3, 6));
