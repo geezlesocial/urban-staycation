@@ -26,6 +26,7 @@ import { Route as StaysSlugRouteImport } from './routes/stays/$slug'
 import { Route as AuthenticatedAccountIndexRouteImport } from './routes/_authenticated/account/index'
 import { Route as AuthenticatedAccountBookingsRouteImport } from './routes/_authenticated/account/bookings'
 import { Route as AuthenticatedAccountMessagesRouteImport } from './routes/_authenticated/account/messages'
+import { Route as AuthenticatedAccountPaymentsRouteImport } from './routes/_authenticated/account/payments'
 import { Route as AuthenticatedAccountProfileRouteImport } from './routes/_authenticated/account/profile'
 import { Route as AuthenticatedAccountWishlistRouteImport } from './routes/_authenticated/account/wishlist'
 import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin/index'
@@ -121,6 +122,12 @@ const AuthenticatedAccountMessagesRoute =
     path: '/account/messages',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedAccountPaymentsRoute =
+  AuthenticatedAccountPaymentsRouteImport.update({
+    id: '/account/payments',
+    path: '/account/payments',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedAccountProfileRoute =
   AuthenticatedAccountProfileRouteImport.update({
     id: '/account/profile',
@@ -178,6 +185,7 @@ export interface FileRoutesByFullPath {
   '/stays/$slug': typeof StaysSlugRoute
   '/account/bookings': typeof AuthenticatedAccountBookingsRoute
   '/account/messages': typeof AuthenticatedAccountMessagesRoute
+  '/account/payments': typeof AuthenticatedAccountPaymentsRoute
   '/account/profile': typeof AuthenticatedAccountProfileRoute
   '/account/wishlist': typeof AuthenticatedAccountWishlistRoute
   '/admin/$section': typeof AuthenticatedAdminSectionRoute
@@ -202,6 +210,7 @@ export interface FileRoutesByTo {
   '/stays/$slug': typeof StaysSlugRoute
   '/account/bookings': typeof AuthenticatedAccountBookingsRoute
   '/account/messages': typeof AuthenticatedAccountMessagesRoute
+  '/account/payments': typeof AuthenticatedAccountPaymentsRoute
   '/account/profile': typeof AuthenticatedAccountProfileRoute
   '/account/wishlist': typeof AuthenticatedAccountWishlistRoute
   '/admin/$section': typeof AuthenticatedAdminSectionRoute
@@ -229,6 +238,7 @@ export interface FileRoutesById {
   '/stays/$slug': typeof StaysSlugRoute
   '/_authenticated/account/bookings': typeof AuthenticatedAccountBookingsRoute
   '/_authenticated/account/messages': typeof AuthenticatedAccountMessagesRoute
+  '/_authenticated/account/payments': typeof AuthenticatedAccountPaymentsRoute
   '/_authenticated/account/profile': typeof AuthenticatedAccountProfileRoute
   '/_authenticated/account/wishlist': typeof AuthenticatedAccountWishlistRoute
   '/_authenticated/admin/$section': typeof AuthenticatedAdminSectionRoute
@@ -256,6 +266,7 @@ export interface FileRouteTypes {
     | '/stays/$slug'
     | '/account/bookings'
     | '/account/messages'
+    | '/account/payments'
     | '/account/profile'
     | '/account/wishlist'
     | '/admin/$section'
@@ -280,6 +291,7 @@ export interface FileRouteTypes {
     | '/stays/$slug'
     | '/account/bookings'
     | '/account/messages'
+    | '/account/payments'
     | '/account/profile'
     | '/account/wishlist'
     | '/admin/$section'
@@ -306,6 +318,7 @@ export interface FileRouteTypes {
     | '/stays/$slug'
     | '/_authenticated/account/bookings'
     | '/_authenticated/account/messages'
+    | '/_authenticated/account/payments'
     | '/_authenticated/account/profile'
     | '/_authenticated/account/wishlist'
     | '/_authenticated/admin/$section'
@@ -455,6 +468,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAccountMessagesRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/account/payments': {
+      id: '/_authenticated/account/payments'
+      path: '/account/payments'
+      fullPath: '/account/payments'
+      preLoaderRoute: typeof AuthenticatedAccountPaymentsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/account/profile': {
       id: '/_authenticated/account/profile'
       path: '/account/profile'
@@ -527,6 +547,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedAdminRouteRoute: typeof AuthenticatedAdminRouteRouteWithChildren
   AuthenticatedAccountBookingsRoute: typeof AuthenticatedAccountBookingsRoute
   AuthenticatedAccountMessagesRoute: typeof AuthenticatedAccountMessagesRoute
+  AuthenticatedAccountPaymentsRoute: typeof AuthenticatedAccountPaymentsRoute
   AuthenticatedAccountProfileRoute: typeof AuthenticatedAccountProfileRoute
   AuthenticatedAccountWishlistRoute: typeof AuthenticatedAccountWishlistRoute
   AuthenticatedAccountIndexRoute: typeof AuthenticatedAccountIndexRoute
@@ -536,6 +557,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAdminRouteRoute: AuthenticatedAdminRouteRouteWithChildren,
   AuthenticatedAccountBookingsRoute: AuthenticatedAccountBookingsRoute,
   AuthenticatedAccountMessagesRoute: AuthenticatedAccountMessagesRoute,
+  AuthenticatedAccountPaymentsRoute: AuthenticatedAccountPaymentsRoute,
   AuthenticatedAccountProfileRoute: AuthenticatedAccountProfileRoute,
   AuthenticatedAccountWishlistRoute: AuthenticatedAccountWishlistRoute,
   AuthenticatedAccountIndexRoute: AuthenticatedAccountIndexRoute,

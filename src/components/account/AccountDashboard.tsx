@@ -1,6 +1,7 @@
 import {
   ArrowRight,
   CalendarDays,
+  CreditCard,
   Heart,
   MessageCircle,
   Search,
@@ -27,6 +28,12 @@ const accountLinks = [
     title: "Saved stays",
     description: "Return to the homes you want to remember.",
     icon: Heart,
+  },
+  {
+    to: "/account/payments",
+    title: "Payment activity",
+    description: "Review payment entries recorded against your bookings.",
+    icon: CreditCard,
   },
   {
     to: "/account/profile",

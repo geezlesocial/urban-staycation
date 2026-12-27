@@ -29,6 +29,10 @@ describe("AccountDashboard", () => {
       "href",
       "/account/wishlist",
     );
+    expect(screen.getByRole("link", { name: /Payment activity/ })).toHaveAttribute(
+      "href",
+      "/account/payments",
+    );
     expect(screen.getByRole("link", { name: /Profile and security/ })).toHaveAttribute(
       "href",
       "/account/profile",
