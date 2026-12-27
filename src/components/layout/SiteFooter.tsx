@@ -29,6 +29,9 @@ export function SiteFooter() {
         </nav>
         <nav aria-label="Your account" className="flex flex-col gap-3 text-sm">
           <p className="eyebrow text-champagne">Your account</p>
+          <Link to="/account" className="opacity-85 hover:opacity-100">
+            Account overview
+          </Link>
           <Link to="/account/bookings" className="opacity-85 hover:opacity-100">
             Bookings
           </Link>

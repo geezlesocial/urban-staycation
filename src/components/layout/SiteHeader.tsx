@@ -25,6 +25,7 @@ const NAV = [
   { to: "/help", label: "Help" },
 ] as const;
 const ACCOUNT = [
+  { to: "/account", label: "Account overview" },
   { to: "/account/bookings", label: "Bookings" },
   { to: "/account/messages", label: "Messages" },
   { to: "/account/wishlist", label: "Wishlist" },
