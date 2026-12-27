@@ -113,7 +113,7 @@ function AuthPage() {
     setVerificationEmail(null);
   }, [activeMode]);
   useEffect(() => {
-    if (user) void navigate({ to: redirect ?? "/account", replace: true });
+    if (user) void navigate({ to: redirect ?? "/account/bookings", replace: true });
   }, [user, redirect, navigate]);
   useEffect(() => {
     const panel = authPanel.current;
