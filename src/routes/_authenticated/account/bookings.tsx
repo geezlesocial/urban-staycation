@@ -5,7 +5,12 @@ import { useRef, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
-import { formatDate, formatMoney, label, STATUS_LABELS } from "@/lib/format";
+import { formatDate, formatMoney, label, STATUS_LABELS, toISODate } from "@/lib/format";
+import {
+  BOOKING_HISTORY_FILTERS,
+  bookingHistoryCriteria,
+  type BookingHistoryFilter,
+} from "@/lib/booking-history";
 
 export const Route = createFileRoute("/_authenticated/account/bookings")({
   head: () => ({
@@ -21,19 +26,27 @@ export const Route = createFileRoute("/_authenticated/account/bookings")({
 function Bookings() {
   const { userId } = Route.useRouteContext();
   const [page, setPage] = useState(0);
+  const [filter, setFilter] = useState<BookingHistoryFilter>("all");
   const size = 20;
   const q = useQuery({
-    queryKey: ["my-bookings", userId, page],
+    queryKey: ["my-bookings", userId, filter, page],
     refetchInterval: 30000,
     gcTime: 0,
     queryFn: async () => {
-      const { data, error } = await supabase
+      const criteria = bookingHistoryCriteria(filter, toISODate(new Date()));
+      let query = supabase
         .from("bookings")
         .select("reference,status,arrival,departure,total_minor,currency,property:properties(name)")
         .eq("user_id", userId)
-        .order("arrival", { ascending: false })
-        .order("id")
-        .range(page * size, (page + 1) * size);
+        .order("arrival", { ascending: filter === "upcoming" || filter === "active" })
+        .order("id");
+      if (criteria.statuses) query = query.in("status", [...criteria.statuses]);
+      if (criteria.confirmedArrivalAfter) {
+        query = query.or(`status.neq.confirmed,arrival.gt.${criteria.confirmedArrivalAfter}`);
+      }
+      if (criteria.arrivalOnOrBefore) query = query.lte("arrival", criteria.arrivalOnOrBefore);
+      if (criteria.departureAfter) query = query.gt("departure", criteria.departureAfter);
+      const { data, error } = await query.range(page * size, (page + 1) * size);
       if (error) throw error;
       return data;
     },
@@ -53,6 +66,22 @@ function Bookings() {
     <div className="container-page py-10 pb-28">
       <p className="eyebrow">Your account</p>
       <h1 className="mt-2 text-4xl font-semibold">Bookings</h1>
+      <div className="mt-6 flex flex-wrap gap-2" role="group" aria-label="Filter bookings">
+        {BOOKING_HISTORY_FILTERS.map((option) => (
+          <Button
+            key={option.id}
+            type="button"
+            variant={filter === option.id ? "default" : "outline"}
+            aria-pressed={filter === option.id}
+            onClick={() => {
+              setFilter(option.id);
+              setPage(0);
+            }}
+          >
+            {option.label}
+          </Button>
+        ))}
+      </div>
       {q.isPending ? (
         <p className="mt-8 text-muted-foreground">Loading your bookings…</p>
       ) : q.isError ? (
@@ -62,13 +91,26 @@ function Bookings() {
             Try again
           </button>
         </p>
-      ) : !page && q.data.length === 0 ? (
+      ) : q.data.length === 0 ? (
         <div className="mt-8 rounded-2xl bg-card p-12 text-center shadow-soft">
-          <h2 className="text-2xl font-semibold">No bookings yet</h2>
-          <p className="mt-2 text-muted-foreground">Stays you book while signed in appear here.</p>
-          <Button asChild className="mt-6 rounded-full">
-            <Link to="/search">Find a stay</Link>
-          </Button>
+          <h2 className="text-2xl font-semibold">
+            {filter === "all" ? "No bookings yet" : `No ${filter} bookings`}
+          </h2>
+          <p className="mt-2 text-muted-foreground">
+            {filter === "all"
+              ? "Stays you book while signed in appear here."
+              : "Try another booking filter to see a different part of your stay history."}
+          </p>
+          {filter === "all" && (
+            <Button asChild className="mt-6 rounded-full">
+              <Link to="/search">Find a stay</Link>
+            </Button>
+          )}
+          {page > 0 && (
+            <Button className="mt-6" variant="outline" onClick={() => setPage(page - 1)}>
+              Previous page
+            </Button>
+          )}
         </div>
       ) : (
         <>
