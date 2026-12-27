@@ -1,3 +1,5 @@
+import { formatMinorAmount } from "@/lib/currency";
+
 export type PaymentActivityRecord = {
   reference: string;
   kind: string;
@@ -15,7 +17,7 @@ export function paymentActivityDocument(record: PaymentActivityRecord): string {
     `Booking reference: ${record.reference}`,
     `Activity: ${record.kind.replace(/_/g, " ")}`,
     `Ledger status: ${record.status.replace(/_/g, " ")}`,
-    `Amount: ${record.currency} ${record.amountMinor}`,
+    `Amount: ${formatMinorAmount(record.amountMinor, record.currency)}`,
     `Provider: ${record.provider}`,
     `Recorded at: ${record.createdAt}`,
     "",
