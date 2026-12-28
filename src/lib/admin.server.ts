@@ -97,6 +97,66 @@ function requireServerServiceCredential(capability: string) {
     );
 }
 
+function bookingOperationsReady() {
+  return process.env["MANAGED_BOOKING_OPERATIONS_RPC_READY"] === "true" && currentPolicy().allowed;
+}
+
+type BookingOperationResult = {
+  data: unknown;
+  error: { message?: string } | null;
+};
+type BookingOperationRpc = (
+  name: "perform_staff_booking_operation",
+  args: Record<string, unknown>,
+) => Promise<BookingOperationResult>;
+
+async function performBookingOperation(
+  caller: Caller,
+  command: Extract<Edit, { kind: "booking_operation" }>,
+) {
+  if (!bookingOperationsReady())
+    throw new Error(
+      "Stay operations are unavailable until the managed security contract is accepted.",
+    );
+  const client = caller.supabase as unknown as { rpc: BookingOperationRpc };
+  const result = await client.rpc("perform_staff_booking_operation", {
+    p_booking: command.id,
+    p_operation: command.operation,
+    p_idempotency_key: command.idempotencyKey,
+    p_guest_verified: command.guestVerified,
+  });
+  if (
+    result.error ||
+    result.data !==
+      (
+        {
+          check_in: "checked_in",
+          check_out: "checked_out",
+          complete: "completed",
+          no_show: "no_show",
+        } as const
+      )[command.operation]
+  ) {
+    const message = result.error?.message ?? "";
+    if (message.includes("MFA_REQUIRED"))
+      throw new Error("Complete an authenticator MFA step-up before processing this stay.");
+    if (message.includes("FINANCIAL_RECONCILIATION_REQUIRED"))
+      throw new Error("Resolve the outstanding payment ledger before checking out.");
+    if (message.includes("LEDGER_AMBIGUOUS"))
+      throw new Error("The payment ledger needs finance review before checkout.");
+    if (message.includes("OPEN_GUEST_REQUEST"))
+      throw new Error("Resolve the guest's open stay request before check-out.");
+    if (message.includes("INVENTORY_NOT_ALLOCATED"))
+      throw new Error("The reservation's unit allocation is not valid. Review inventory first.");
+    if (message.includes("IDEMPOTENCY_CONFLICT"))
+      throw new Error("This operation key was already used for a different stay action.");
+    throw new Error(
+      "The stay operation was not recorded. Refresh and check the reservation history.",
+    );
+  }
+  securityEvent("staff_write", command.operation);
+}
+
 async function reservation(caller: Caller, id: string) {
   const booking = checked(
     await caller.supabase
@@ -112,6 +172,7 @@ async function reservation(caller: Caller, id: string) {
     booking.arrival,
     booking.departure,
     localToday(booking.properties.timezone),
+    bookingOperationsReady(),
   );
   return { booking, actions };
 }
@@ -136,11 +197,7 @@ export async function decide(caller: Caller, command: z.infer<typeof decisionSch
 
 export async function edit(caller: Caller, command: Edit) {
   await requireStaff(caller, permission[command.kind]);
-  if (
-    ["block", "release", "customer", "reservation", "check_in", "review", "settings"].includes(
-      command.kind,
-    )
-  )
+  if (["block", "release", "customer", "reservation", "review", "settings"].includes(command.kind))
     requireServerServiceCredential("This administrative operation");
   limitActions("mutation", caller.userId, 60);
   const db = caller.supabase;
@@ -438,23 +495,8 @@ export async function edit(caller: Caller, command: Edit) {
           .single(),
       );
       break;
-    case "check_in": {
-      const { actions } = await reservation(caller, command.id);
-      if (!actions.includes("check_in"))
-        throw new Error("Check-in is only available during a confirmed stay.");
-      checked(
-        await supabaseAdmin
-          .from("booking_events")
-          .insert({
-            booking_id: command.id,
-            actor_id: caller.userId,
-            from_status: "confirmed",
-            to_status: "checked_in",
-            note: "Checked in by host",
-          })
-          .select("id")
-          .single(),
-      );
+    case "booking_operation": {
+      await performBookingOperation(caller, command);
       break;
     }
     case "offer": {
@@ -766,6 +808,7 @@ export async function loadAdmin(
     }
     case "bookings":
     case "notifications": {
+      const operationsReady = bookingOperationsReady();
       const fields =
         "id,reference,status,arrival,departure,guest_name,guest_email,guest_phone,special_requests,adults,children,infants,updated_at,properties(name,timezone,is_demo),booking_units(unit_name),booking_events(to_status,note,created_at)";
       let query = (
@@ -828,6 +871,14 @@ export async function loadAdmin(
               ? { payments: row.payments, total: row.total_minor, currency: row.currency }
               : null,
           today: localToday(row.properties.timezone),
+          booking_operations_ready: operationsReady,
+          check_in_guest_verified:
+            operationsReady &&
+            row.booking_events.some(
+              (event) =>
+                event.to_status === "checked_in" &&
+                /guest identity verified/i.test(event.note ?? ""),
+            ),
         })),
       } as const;
     }

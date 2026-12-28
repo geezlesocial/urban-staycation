@@ -333,8 +333,8 @@ describe("Staff authorisation", () => {
     expect(router.matchRoutes("/admin").at(-1)?.routeId).toBe("/_authenticated/admin/");
   });
   it("never treats a hold, payment or terminal state as a request", () => {
-    const actions = (state: string, checked = false) =>
-      eligibleActions(state, checked, "2026-12-01", "2026-12-03", "2026-12-01");
+    const actions = (state: string, checked = false, today = "2026-12-01", ready = false) =>
+      eligibleActions(state, checked, "2026-12-01", "2026-12-03", today, ready);
     for (const state of [
       "hold",
       "awaiting_payment",
@@ -345,8 +345,14 @@ describe("Staff authorisation", () => {
     ])
       expect(actions(state)).toEqual([]);
     expect(actions("pending_request")).toEqual(["confirmed", "declined"]);
-    expect(actions("confirmed")).toEqual(["check_in", "cancelled"]);
-    expect(actions("confirmed", true)).toEqual(["completed"]);
+    expect(actions("confirmed")).toEqual(["cancelled"]);
+    expect(actions("confirmed", false, "2026-12-01", true)).toEqual(["check_in", "cancelled"]);
+    expect(actions("confirmed", false, "2026-12-03", true)).toEqual(["no_show", "cancelled"]);
+    expect(actions("confirmed", true, "2026-12-01", true)).toEqual(["cancelled"]);
+    expect(actions("checked_in", false, "2026-12-02", true)).toEqual([]);
+    expect(actions("checked_in", false, "2026-12-03", true)).toEqual(["check_out"]);
+    expect(actions("checked_out", false, "2026-12-03", true)).toEqual(["complete"]);
+    expect(actions("no_show", false, "2026-12-03", true)).toEqual([]);
   });
   it("rejects invalid dates, unsafe links and unbounded rates", () => {
     const contact = {

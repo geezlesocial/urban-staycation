@@ -171,7 +171,7 @@ begin
   if not found or v_booking.user_id is distinct from v_user then
     raise exception 'GUEST_STAY_REQUEST_FORBIDDEN';
   end if;
-  if v_booking.status<>'confirmed' or exists (
+  if v_booking.status not in ('confirmed','checked_in') or exists (
     select 1 from public.booking_events e where e.booking_id=p_booking
       and e.to_status in ('completed','no_show')
   ) then raise exception 'GUEST_STAY_REQUEST_STAY_NOT_OPEN'; end if;
@@ -211,7 +211,7 @@ begin
   select booking_id into v_booking_id from public.guest_stay_requests where id=p_request;
   if not found then raise exception 'GUEST_STAY_REQUEST_NOT_FOUND'; end if;
   select * into v_booking from public.bookings where id=v_booking_id for update;
-  if not found or v_booking.status<>'confirmed' then
+  if not found or v_booking.status not in ('confirmed','checked_in') then
     raise exception 'GUEST_STAY_REQUEST_STAY_NOT_OPEN';
   end if;
   select * into v_request from public.guest_stay_requests where id=p_request for update;

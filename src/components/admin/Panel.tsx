@@ -61,8 +61,10 @@ const actionLabels = {
   confirmed: "Approve request",
   declined: "Decline request",
   cancelled: "Cancel reservation",
-  completed: "Check out",
   check_in: "Check in",
+  check_out: "Check out",
+  complete: "Complete stay",
+  no_show: "Mark no-show",
 };
 
 function EmailTemplatePreview({
@@ -262,15 +264,15 @@ function Reservations({
           row.arrival,
           row.departure,
           row.today,
+          row.booking_operations_ready,
         );
         return (
           <details key={row.id} className={card}>
             <summary className="cursor-pointer font-bold">
               {row.reference} · {row.guest_name} ·{" "}
               <span className="text-primary">
-                {checkedIn && row.status === "confirmed"
-                  ? "Checked in"
-                  : label(STATUS_LABELS, row.status)}
+                {label(STATUS_LABELS, row.status)}
+                {row.status === "checked_in" && row.check_in_guest_verified && " · Guest verified"}
               </span>
               <span className="mt-2 block font-normal">
                 {row.properties.name}
@@ -415,8 +417,24 @@ function Reservations({
                     )
                   )
                     return;
-                  if (button.value === "check_in") save({ kind: "check_in", id: row.id });
-                  else
+                  if (["check_in", "check_out", "complete", "no_show"].includes(button.value)) {
+                    const operation = button.value as
+                      "check_in" | "check_out" | "complete" | "no_show";
+                    const guestVerified =
+                      operation === "check_in" &&
+                      new FormData(event.currentTarget).get("guestVerified") === "on";
+                    if (operation === "check_in" && !guestVerified) {
+                      toast.error("Confirm guest identity verification before checking them in.");
+                      return;
+                    }
+                    void save({
+                      kind: "booking_operation",
+                      id: row.id,
+                      operation,
+                      idempotencyKey: crypto.randomUUID(),
+                      guestVerified,
+                    });
+                  } else
                     decide({
                       bookingId: row.id,
                       next: button.value as Decision["next"],
@@ -424,11 +442,18 @@ function Reservations({
                     });
                 }}
               >
-                <Field
-                  name="note"
-                  label="Decision note visible to guest (except check-in)"
-                  optional
-                />
+                {actions.includes("check_in") && (
+                  <label className="flex items-start gap-2 text-sm">
+                    <input name="guestVerified" type="checkbox" className="mt-1" />
+                    <span>
+                      I checked the guest’s identity in person or through the approved arrival
+                      process.
+                    </span>
+                  </label>
+                )}
+                {actions.some((action) =>
+                  ["confirmed", "declined", "cancelled"].includes(action),
+                ) && <Field name="note" label="Decision note visible to the guest" optional />}
                 <div className="flex flex-wrap gap-2">
                   {actions.map((action) => (
                     <Button

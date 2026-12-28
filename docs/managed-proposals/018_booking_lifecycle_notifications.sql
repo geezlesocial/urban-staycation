@@ -306,29 +306,28 @@ begin
       and new.note like 'Reservation amended:%' then 'booking.amended'
     when new.to_status='confirmed' then 'booking.confirmed'
     when new.to_status='checked_in' then 'booking.checked_in'
-    when new.to_status='completed' then 'booking.checked_out'
+    when new.to_status='checked_out' then 'booking.checked_out'
     else null
   end;
-  if v_event_type is null then return new; end if;
-
-  if v_event_type='booking.amended' then
-    insert into public.notification_outbox(event_key,event_type,booking_id,payload)
-    select 'booking-amended:' || new.id::text,'booking.amended',b.id,jsonb_build_object(
-      'arrival',b.arrival::text,'departure',b.departure::text,
-      'totalMinor',b.total_minor,'currency',b.currency)
-    from public.bookings b join public.properties p on p.id=b.property_id
-    where b.id=new.booking_id and not b.is_demo and not p.is_demo
-    on conflict (event_key) do nothing;
-  else
-    select case v_event_type
-        when 'booking.confirmed' then 'booking-confirmed:'
-        when 'booking.checked_in' then 'booking-checked-in:'
-        else 'booking-checked-out:' end || b.id::text
-      into v_event_key
-    from public.bookings b
-    join public.properties p on p.id=b.property_id
-    where b.id=new.booking_id and not b.is_demo and not p.is_demo;
-    if v_event_key is null then return new; end if;
+  if v_event_type is not null then
+    if v_event_type='booking.amended' then
+      insert into public.notification_outbox(event_key,event_type,booking_id,payload)
+      select 'booking-amended:' || new.id::text,'booking.amended',b.id,jsonb_build_object(
+        'arrival',b.arrival::text,'departure',b.departure::text,
+        'totalMinor',b.total_minor,'currency',b.currency)
+      from public.bookings b join public.properties p on p.id=b.property_id
+      where b.id=new.booking_id and not b.is_demo and not p.is_demo
+      on conflict (event_key) do nothing;
+    else
+      select case v_event_type
+          when 'booking.confirmed' then 'booking-confirmed:'
+          when 'booking.checked_in' then 'booking-checked-in:'
+          else 'booking-checked-out:' end || b.id::text
+        into v_event_key
+      from public.bookings b
+      join public.properties p on p.id=b.property_id
+      where b.id=new.booking_id and not b.is_demo and not p.is_demo;
+      if v_event_key is null then return new; end if;
 
     insert into public.notification_outbox(event_key,event_type,booking_id,payload)
     select v_event_key,v_event_type,b.id,jsonb_build_object(
@@ -338,6 +337,7 @@ begin
     from public.bookings b join public.properties p on p.id=b.property_id
     where b.id=new.booking_id and not b.is_demo and not p.is_demo
     on conflict (event_key) do nothing;
+    end if;
   end if;
 
   if new.to_status='completed' and not exists (

@@ -1865,6 +1865,264 @@ try {
   console.log(
     "PASS guest stay requests: verified owner, strict payloads, sequential/concurrent idempotency, cross-guest RLS, MFA-protected staff review, information round-trip, optimistic versions, withdrawal, concurrent review conflict, closed-stay review denial, append-only events, and no reservation/inventory/financial mutation on approval",
   );
+  await db.unsafe(
+    readFileSync(
+      new URL(
+        "../docs/managed-proposals/023_transactional_staff_stay_operations.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  assert.deepEqual(
+    Array.from(
+      await db`select
+        has_function_privilege('anon','public.perform_staff_booking_operation(uuid,text,uuid,boolean)','EXECUTE') as anon_execute,
+        has_function_privilege('authenticated','public.perform_staff_booking_operation(uuid,text,uuid,boolean)','EXECUTE') as authenticated_execute,
+        has_function_privilege('service_role','public.perform_staff_booking_operation(uuid,text,uuid,boolean)','EXECUTE') as service_execute`,
+    ),
+    [{ anon_execute: false, authenticated_execute: true, service_execute: false }],
+  );
+  const [{ operationsToday }] = await db`select
+    (clock_timestamp() at time zone p.timezone)::date as "operationsToday"
+    from properties p where p.id=${property}`;
+  const operationsUnit = randomUUID();
+  const operationsBooking = randomUUID();
+  await db`insert into units(id,property_id,name,base_price_minor)
+    values(${operationsUnit},${property},'Staff operations test unit',10000)`;
+  await db`insert into bookings(id,reference,property_id,user_id,guest_name,guest_email,
+    guest_token_hash,status,arrival,departure,adults,currency,total_minor,deposit_minor,quote)
+    values(${operationsBooking},'MUS-OPS0001',${property},${guest},'Operations Guest',
+    'guest@example.invalid','synthetic-operations','confirmed',${operationsToday}::date,
+    ${operationsToday}::date+2,1,'PHP',20000,10000,'{}')`;
+  await db`insert into booking_units(booking_id,unit_id,unit_name)
+    values(${operationsBooking},${operationsUnit},'Staff operations test unit')`;
+  await db`insert into unit_allocations(unit_id,booking_id,stay,kind)
+    values(${operationsUnit},${operationsBooking},
+      daterange(${operationsToday}::date,${operationsToday}::date+2,'[)'),'booking')`;
+  const checkInKey = randomUUID();
+  await assert.rejects(
+    asUser(
+      manager,
+      (sql) => sql`select public.perform_staff_booking_operation(
+      ${operationsBooking},'check_in',${randomUUID()}::uuid,true)`,
+    ),
+    /STAFF_STAY_OPERATION_FORBIDDEN/,
+  );
+  await assert.rejects(
+    db.begin(async (sql) => {
+      await sql`set local role authenticated`;
+      await sql`select set_config('request.jwt.claim.sub',${propertyStaff},true)`;
+      await sql`select set_config('request.jwt.claim.aal','aal1',true)`;
+      await sql`select public.perform_staff_booking_operation(
+        ${operationsBooking},'check_in',${randomUUID()}::uuid,true)`;
+    }),
+    /STAFF_STAY_OPERATION_MFA_REQUIRED/,
+  );
+  await assert.rejects(
+    asUser(
+      propertyStaff,
+      (sql) => sql`select public.perform_staff_booking_operation(
+      ${operationsBooking},'check_in',${checkInKey}::uuid,false)`,
+    ),
+    /STAFF_STAY_OPERATION_GUEST_VERIFICATION_REQUIRED/,
+  );
+  const concurrentCheckIns = await Promise.all([
+    asUser(
+      propertyStaff,
+      async (sql) =>
+        (
+          await sql`select public.perform_staff_booking_operation(
+        ${operationsBooking},'check_in',${checkInKey}::uuid,true) as status`
+        )[0].status,
+    ),
+    asUser(
+      propertyStaff,
+      async (sql) =>
+        (
+          await sql`select public.perform_staff_booking_operation(
+        ${operationsBooking},'check_in',${checkInKey}::uuid,true) as status`
+        )[0].status,
+    ),
+  ]);
+  assert.deepEqual(concurrentCheckIns, ["checked_in", "checked_in"]);
+  assert.deepEqual(
+    Array.from(
+      await db`select status,check_in_guest_verified from bookings where id=${operationsBooking}`,
+    ),
+    [{ status: "checked_in", check_in_guest_verified: true }],
+  );
+  assert.equal(
+    (
+      await db`select count(*)::int as count from booking_events
+      where booking_id=${operationsBooking} and operation_key=${checkInKey}::uuid`
+    )[0].count,
+    1,
+  );
+  await assert.rejects(
+    asUser(
+      owner,
+      (sql) => sql`select public.perform_staff_booking_operation(
+      ${operationsBooking},'check_out',${checkInKey}::uuid,false)`,
+    ),
+    /STAFF_STAY_OPERATION_IDEMPOTENCY_CONFLICT/,
+  );
+  const stayOperationRequest = await asUser(
+    guest,
+    async (sql) =>
+      (
+        await sql`select public.submit_guest_stay_request(
+        ${operationsBooking},${randomUUID()}::uuid,'late_check_out',
+        '{"requested_time":"12:30","note":"Please allow a later departure."}'::jsonb) as id`
+      )[0].id,
+  );
+  await db`update bookings set arrival=${operationsToday}::date-1,
+    departure=${operationsToday}::date where id=${operationsBooking}`;
+  await db`update unit_allocations set stay=daterange(
+    ${operationsToday}::date-1,${operationsToday}::date,'[)') where booking_id=${operationsBooking}`;
+  await assert.rejects(
+    asUser(
+      propertyStaff,
+      (sql) => sql`select public.perform_staff_booking_operation(
+      ${operationsBooking},'check_out',${randomUUID()}::uuid,false)`,
+    ),
+    /STAFF_STAY_OPERATION_OPEN_GUEST_REQUEST/,
+  );
+  await asUser(
+    guest,
+    (sql) => sql`select public.withdraw_guest_stay_request(${stayOperationRequest},1)`,
+  );
+  const checkOutKey = randomUUID();
+  await assert.rejects(
+    asUser(
+      propertyStaff,
+      (sql) => sql`select public.perform_staff_booking_operation(
+      ${operationsBooking},'check_out',${checkOutKey}::uuid,false)`,
+    ),
+    /STAFF_STAY_OPERATION_FINANCIAL_RECONCILIATION_REQUIRED/,
+  );
+  assert.equal(
+    (await db`select status from bookings where id=${operationsBooking}`)[0].status,
+    "checked_in",
+  );
+  assert.equal(
+    (
+      await db`select count(*)::int as count from booking_events
+        where booking_id=${operationsBooking} and operation_key=${checkOutKey}::uuid`
+    )[0].count,
+    0,
+  );
+  const paymentRef = `ops-${randomUUID()}`;
+  await db`insert into payments(booking_id,provider,provider_ref,kind,status,amount_minor,
+    currency,idempotency_key) values(${operationsBooking},'test',${paymentRef},'full','paid',
+    20000,'PHP',${paymentRef})`;
+  const checkOutResults = await Promise.all([
+    asUser(
+      propertyStaff,
+      async (sql) =>
+        (
+          await sql`select public.perform_staff_booking_operation(
+        ${operationsBooking},'check_out',${checkOutKey}::uuid,false) as status`
+        )[0].status,
+    ),
+    asUser(
+      propertyStaff,
+      async (sql) =>
+        (
+          await sql`select public.perform_staff_booking_operation(
+        ${operationsBooking},'check_out',${checkOutKey}::uuid,false) as status`
+        )[0].status,
+    ),
+  ]);
+  assert.deepEqual(checkOutResults, ["checked_out", "checked_out"]);
+  const completeKey = randomUUID();
+  await db`update payments set status='review' where provider_ref=${paymentRef}`;
+  await assert.rejects(
+    asUser(
+      propertyStaff,
+      (sql) => sql`select public.perform_staff_booking_operation(
+      ${operationsBooking},'complete',${completeKey}::uuid,false)`,
+    ),
+    /STAFF_STAY_OPERATION_LEDGER_AMBIGUOUS/,
+  );
+  await db`update payments set status='paid' where provider_ref=${paymentRef}`;
+  assert.equal(
+    (
+      await asUser(
+        propertyStaff,
+        (sql) => sql`select public.perform_staff_booking_operation(
+      ${operationsBooking},'complete',${completeKey}::uuid,false) as status`,
+      )
+    )[0].status,
+    "completed",
+  );
+  assert.equal(
+    (await db`select status from bookings where id=${operationsBooking}`)[0].status,
+    "completed",
+  );
+  const noShowUnit = randomUUID();
+  const noShowBooking = randomUUID();
+  await db`insert into units(id,property_id,name,base_price_minor)
+    values(${noShowUnit},${property},'No-show test unit',10000)`;
+  await db`insert into bookings(id,reference,property_id,user_id,guest_name,guest_email,
+    guest_token_hash,status,arrival,departure,adults,currency,total_minor,deposit_minor,quote)
+    values(${noShowBooking},'MUS-OPS0002',${property},${guest},'No-show Guest',
+    'guest@example.invalid','synthetic-no-show','confirmed',${operationsToday}::date+1,
+    ${operationsToday}::date+3,1,'PHP',0,0,'{}')`;
+  await db`insert into booking_units(booking_id,unit_id,unit_name)
+    values(${noShowBooking},${noShowUnit},'No-show test unit')`;
+  await db`insert into unit_allocations(unit_id,booking_id,stay,kind)
+    values(${noShowUnit},${noShowBooking},
+      daterange(${operationsToday}::date+1,${operationsToday}::date+3,'[)'),'booking')`;
+  await assert.rejects(
+    db`update bookings set status='completed' where id=${noShowBooking}`,
+    /INVALID_TRANSITION confirmed -> completed/,
+  );
+  await assert.rejects(
+    asUser(
+      propertyStaff,
+      (sql) => sql`select public.perform_staff_booking_operation(
+      ${noShowBooking},'no_show',${randomUUID()}::uuid,false)`,
+    ),
+    /STAFF_STAY_OPERATION_NO_SHOW_TOO_EARLY/,
+  );
+  await db`update bookings set arrival=${operationsToday}::date-3,
+    departure=${operationsToday}::date-1 where id=${noShowBooking}`;
+  await db`update unit_allocations set stay=daterange(
+    ${operationsToday}::date-3,${operationsToday}::date-1,'[)') where booking_id=${noShowBooking}`;
+  const noShowKeys = [randomUUID(), randomUUID()];
+  const noShowRace = await Promise.allSettled(
+    noShowKeys.map((key) =>
+      asUser(
+        propertyStaff,
+        (sql) => sql`select public.perform_staff_booking_operation(
+          ${noShowBooking},'no_show',${key}::uuid,false) as status`,
+      ),
+    ),
+  );
+  assert.equal(noShowRace.filter((result) => result.status === "fulfilled").length, 1);
+  assert.match(
+    noShowRace.find((result) => result.status === "rejected").reason.message,
+    /STAFF_STAY_OPERATION_STATUS_CONFLICT/,
+  );
+  assert.equal(
+    (await db`select status from unit_allocations where booking_id=${noShowBooking}`)[0].status,
+    "released",
+  );
+  assert.equal(
+    (
+      await db`select count(*)::int as count from booking_events
+      where booking_id in (${operationsBooking},${noShowBooking}) and operation_key is not null`
+    )[0].count,
+    4,
+  );
+  await assert.rejects(
+    asUser(owner, (sql) => sql`update bookings set status='cancelled' where id=${noShowBooking}`),
+    /permission denied|row-level security/,
+  );
+  console.log(
+    "PASS transactional staff stay operations: property-scoped AAL2, guest verification, allocated inventory, concurrent idempotency, request and financial reconciliation gates, check-in/out/completion, safe no-show release, append-only operation history and direct-write denial",
+  );
   const unverifiedActor = randomUUID();
   await db`insert into auth.users(id) values(${unverifiedActor})`;
   await db`update auth.users set email_confirmed_at=clock_timestamp()

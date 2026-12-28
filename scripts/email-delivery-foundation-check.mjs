@@ -359,11 +359,11 @@ export async function runEmailDeliveryFoundationCheck(db) {
   assert.match(amendedNotice[0].event_key, /^booking-amended:\d+$/);
   assert.equal(amendedNotice[0].payload.currency, lifecycleBooking.currency);
   assert.equal(Number(amendedNotice[0].payload.totalMinor), Number(lifecycleBooking.total_minor));
-  await db`insert into public.booking_events(booking_id,actor_id,from_status,to_status,note)
-    values(${lifecycleBooking.id},${owner},'confirmed','checked_in','Synthetic authorized check-in')`;
+  await db`update public.bookings set status='checked_in' where id=${lifecycleBooking.id}`;
   const checkinNotice = await db`select event_key from public.notification_outbox
     where booking_id=${lifecycleBooking.id} and event_type='booking.checked_in'`;
   assert.equal(checkinNotice.length, 1, "A completed check-in queues one guest notice.");
+  await db`update public.bookings set status='checked_out' where id=${lifecycleBooking.id}`;
   await db`update public.bookings set status='completed' where id=${lifecycleBooking.id}`;
   const completedNotices = await db`select event_type,event_key from public.notification_outbox
     where booking_id=${lifecycleBooking.id}
@@ -371,7 +371,7 @@ export async function runEmailDeliveryFoundationCheck(db) {
   assert.deepEqual(
     completedNotices.map((notice) => notice.event_type),
     ["booking.checked_out", "review.invitation"],
-    "Checkout and the eligible post-stay review invitation are queued after completion.",
+    "Check-out is queued on the checked_out event and the review invitation follows completion.",
   );
 
   const reviewedBooking = await makeConfirmedBooking("email-reviewed-stay", 710);
@@ -380,6 +380,8 @@ export async function runEmailDeliveryFoundationCheck(db) {
   ) values(
     ${bookingProperty.property_id},${reviewedBooking.id},${guest},'Email Guest',5,
     'Synthetic review already submitted','pending',false)`;
+  await db`update public.bookings set status='checked_in' where id=${reviewedBooking.id}`;
+  await db`update public.bookings set status='checked_out' where id=${reviewedBooking.id}`;
   await db`update public.bookings set status='completed' where id=${reviewedBooking.id}`;
   assert.equal(
     (
@@ -703,6 +705,8 @@ export async function runEmailDeliveryFoundationCheck(db) {
   );
 
   const preferenceReviewBooking = await makeConfirmedBooking("email-preference-review", 740);
+  await db`update public.bookings set status='checked_in' where id=${preferenceReviewBooking.id}`;
+  await db`update public.bookings set status='checked_out' where id=${preferenceReviewBooking.id}`;
   await db`update public.bookings set status='completed' where id=${preferenceReviewBooking.id}`;
   const [preferenceReviewNotice] = await db`
     select event_key from public.notification_outbox

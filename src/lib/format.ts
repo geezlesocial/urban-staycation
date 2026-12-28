@@ -65,6 +65,8 @@ export const STATUS_LABELS: Record<string, string> = {
   confirmed: "Confirmed",
   check_in_requested: "Check-in requested",
   checked_in: "Checked in",
+  checked_out: "Checked out",
+  no_show: "No-show",
   declined: "Declined",
   cancelled: "Cancelled",
   expired: "Hold expired",

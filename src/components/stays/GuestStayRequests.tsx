@@ -115,7 +115,7 @@ export function GuestStayRequests({ booking, verified }: { booking: Booking; ver
           ))}
         </ol>
       )}
-      {booking.status === "confirmed" && (
+      {["confirmed", "checked_in"].includes(booking.status) && (
         <form
           className="grid gap-3 rounded-xl border p-4 sm:grid-cols-2"
           onSubmit={(event) => {

@@ -186,7 +186,7 @@ const timezone = title.refine((value) => {
 }, "Use an IANA time zone");
 export const decisionSchema = z.object({
   bookingId: id,
-  next: z.enum(["confirmed", "declined", "cancelled", "completed"]),
+  next: z.enum(["confirmed", "declined", "cancelled"]),
   note: z.string().trim().max(500).optional(),
 });
 export function eligibleActions(
@@ -195,12 +195,20 @@ export function eligibleActions(
   arrival: string,
   departure: string,
   today: string,
+  operationsReady = false,
 ) {
   if (status === "pending_request")
     return today <= arrival ? ["confirmed", "declined"] : ["declined"];
-  if (status !== "confirmed") return [];
-  if (checkedIn) return ["completed"];
-  return today >= arrival && today < departure ? ["check_in", "cancelled"] : ["cancelled"];
+  if (status === "confirmed") {
+    if (!operationsReady) return ["cancelled"];
+    if (checkedIn) return ["cancelled"];
+    if (today >= departure) return ["no_show", "cancelled"];
+    return today >= arrival ? ["check_in", "cancelled"] : ["cancelled"];
+  }
+  if (!operationsReady) return [];
+  if (status === "checked_in") return today >= departure ? ["check_out"] : [];
+  if (status === "checked_out") return ["complete"];
+  return [];
 }
 export const editSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -327,7 +335,18 @@ export const editSchema = z.discriminatedUnion("kind", [
     })
     .refine((input) => input.arrival < input.departure, "End must follow start"),
   z.object({ kind: z.literal("release"), id }),
-  z.object({ kind: z.literal("check_in"), id }),
+  z
+    .object({
+      kind: z.literal("booking_operation"),
+      id,
+      operation: z.enum(["check_in", "check_out", "complete", "no_show"]),
+      idempotencyKey: z.uuid(),
+      guestVerified: z.boolean(),
+    })
+    .refine((command) => command.guestVerified === (command.operation === "check_in"), {
+      message: "Guest verification is required only for check-in.",
+      path: ["guestVerified"],
+    }),
   z
     .object({
       kind: z.literal("customer"),
@@ -514,7 +533,7 @@ export const permission: Record<Edit["kind"], Section> = {
   unit: "units",
   block: "calendar",
   release: "calendar",
-  check_in: "bookings",
+  booking_operation: "bookings",
   reservation: "bookings",
   customer: "customers",
   offer: "promotions",
