@@ -9,8 +9,10 @@ declare
   v_profile_id smallint;
   v_auth_id smallint;
   v_profile_owner oid;
+  v_function_owner oid;
   v_profile_force_rls boolean;
-  v_current_is_privileged boolean;
+  v_function_owner_is_privileged boolean;
+  v_function_owner_can_insert boolean;
   v_bad_trigger_count integer;
 begin
   if to_regclass('auth.users') is null or to_regclass('public.profiles') is null then
@@ -72,14 +74,31 @@ begin
     raise exception 'PROFILE_PROVISIONING_PREREQUISITE_MISSING: profiles RLS must remain enabled';
   end if;
 
-  select r.rolsuper or r.rolbypassrls or (r.oid = v_profile_owner and not v_profile_force_rls)
-  into v_current_is_privileged
-  from pg_catalog.pg_roles r
-  where r.rolname = current_user;
+  -- CREATE OR REPLACE preserves an existing function's owner. Check the role
+  -- that will execute this SECURITY DEFINER body, not just the migration
+  -- session, which may be a superuser replacing a less-privileged function.
+  select p.proowner
+  into v_function_owner
+  from pg_catalog.pg_proc p
+  where p.oid = to_regprocedure('public.handle_new_user()');
 
-  if not coalesce(v_current_is_privileged, false)
-     or not has_table_privilege(current_user, 'public.profiles', 'INSERT') then
-    raise exception 'PROFILE_PROVISIONING_PREREQUISITE_MISSING: trusted trigger owner cannot insert';
+  if v_function_owner is null then
+    select r.oid
+    into v_function_owner
+    from pg_catalog.pg_roles r
+    where r.rolname = current_user;
+  end if;
+
+  select
+    r.rolsuper or r.rolbypassrls or (r.oid = v_profile_owner and not v_profile_force_rls),
+    has_table_privilege(r.oid, 'public.profiles', 'INSERT')
+  into v_function_owner_is_privileged, v_function_owner_can_insert
+  from pg_catalog.pg_roles r
+  where r.oid = v_function_owner;
+
+  if not coalesce(v_function_owner_is_privileged, false)
+     or not coalesce(v_function_owner_can_insert, false) then
+    raise exception 'PROFILE_PROVISIONING_PREREQUISITE_MISSING: trusted trigger function owner cannot insert';
   end if;
 
   -- Permit only the reviewed legacy mapping, or no custom Auth trigger.

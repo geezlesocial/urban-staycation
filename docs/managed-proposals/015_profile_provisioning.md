@@ -34,8 +34,10 @@ test database.
 ## Preconditions and review
 
 The SQL fails closed unless it finds the expected UUID primary key and Auth
-foreign key, enabled profile RLS, a trusted insert-capable function owner,
-and either no custom Auth trigger or the exact reviewed legacy
+foreign key, enabled profile RLS, and a trusted insert-capable owner for the
+`SECURITY DEFINER` function itself. It does not rely on the migration session
+being trusted: `CREATE OR REPLACE FUNCTION` keeps an existing function's
+owner. It also requires either no custom Auth trigger or the exact reviewed legacy
 `on_auth_user_created` mapping. Any other custom Auth trigger use or trigger
 definition requires separate review. The proposal replaces the unsafe legacy
 function body rather than restoring it verbatim.
@@ -52,6 +54,7 @@ report.
 The repository integration harness applies the proposal twice in a temporary
 PostgreSQL 17 instance and checks preservation of an existing profile,
 Auth-UUID mapping across multiple identities, metadata fallback and length,
-duplicate prevention, no implicit role grant, RLS, cross-user denial, and
-direct trigger-function execution denial. These tests do not prove Supabase
-Auth service behavior or hosted migration acceptance.
+duplicate prevention, no implicit role grant, rejection of an untrusted
+pre-existing `SECURITY DEFINER` owner, RLS, cross-user denial, and direct
+trigger-function execution denial. These tests do not prove Supabase Auth
+service behavior or hosted migration acceptance.

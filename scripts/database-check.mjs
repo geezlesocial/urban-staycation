@@ -138,6 +138,54 @@ try {
     new URL("../docs/managed-proposals/015_profile_provisioning.sql", import.meta.url),
     "utf8",
   );
+  await db.unsafe(`create role profile_provisioning_untrusted_test nologin;
+    grant create on schema public to profile_provisioning_untrusted_test;
+    alter function public.handle_new_user() owner to profile_provisioning_untrusted_test;`);
+  const rejectedProfileProposalPath = join(work, "profile-provisioning-untrusted-owner.sql");
+  writeFileSync(rejectedProfileProposalPath, profileProvisioningProposal);
+  let rejectedProfileProposal;
+  try {
+    execFileSync(
+      join(process.env.PG_BIN ?? "", process.platform === "win32" ? "psql.exe" : "psql"),
+      [
+        "-X",
+        "--set=ON_ERROR_STOP=1",
+        "--host=127.0.0.1",
+        `--port=${port}`,
+        "--username=urban_qa",
+        "--dbname=postgres",
+        "--file",
+        rejectedProfileProposalPath,
+      ],
+      {
+        encoding: "utf8",
+        env: { ...process.env, PGPASSWORD: password, PGSSLMODE: "disable" },
+        windowsHide: true,
+      },
+    );
+  } catch (error) {
+    rejectedProfileProposal = error;
+  }
+  assert.equal(
+    rejectedProfileProposal?.status,
+    3,
+    `An unsafe SECURITY DEFINER owner must abort the proposal: ${rejectedProfileProposal?.stderr ?? "no error"}`,
+  );
+  assert.match(
+    String(rejectedProfileProposal.stderr),
+    /PROFILE_PROVISIONING_PREREQUISITE_MISSING: trusted trigger function owner cannot insert/,
+  );
+  assert.equal(
+    (
+      await db`select r.rolname from pg_proc p join pg_roles r on r.oid=p.proowner
+      where p.oid='public.handle_new_user()'::regprocedure`
+    )[0].rolname,
+    "profile_provisioning_untrusted_test",
+    "The rejected proposal must roll back without altering the existing function owner.",
+  );
+  await db.unsafe(`alter function public.handle_new_user() owner to urban_qa;
+    revoke create on schema public from profile_provisioning_untrusted_test;
+    drop role profile_provisioning_untrusted_test;`);
   await db.unsafe(profileProvisioningProposal);
   await db.unsafe(profileProvisioningProposal);
   assert.deepEqual(
