@@ -37,7 +37,7 @@ describe("booking history filters", () => {
       { to_status: "checked_in", created_at: "2026-12-27T15:00:00Z" },
     ];
     expect(latestBookingHistoryEvent(events)).toEqual(events[1]);
-    expect(events[0].to_status).toBe("confirmed");
+    expect(events[0]?.to_status).toBe("confirmed");
     expect(latestBookingHistoryEvent([])).toBeNull();
   });
 

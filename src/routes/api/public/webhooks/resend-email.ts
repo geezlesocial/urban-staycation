@@ -10,6 +10,20 @@ const maxBodyBytes = 64_000;
 const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
+type ProviderEventWriter = {
+  rpc(
+    name: "record_notification_provider_event",
+    args: {
+      p_provider: "resend";
+      p_provider_event_key: string;
+      p_provider_event_type: string;
+      p_provider_message_id: string;
+      p_occurred_at: string;
+      p_payload_sha256: string;
+    },
+  ): Promise<{ data: boolean | null; error: { message: string } | null }>;
+};
+
 async function readBoundedBody(request: Request) {
   if (!request.body) return null;
   const reader = request.body.getReader();
@@ -76,7 +90,8 @@ export const Route = createFileRoute("/api/public/webhooks/resend-email")({
 
         try {
           const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-          const { data, error } = await supabaseAdmin.rpc("record_notification_provider_event", {
+          const writer = supabaseAdmin as unknown as ProviderEventWriter;
+          const { data, error } = await writer.rpc("record_notification_provider_event", {
             p_provider: "resend",
             p_provider_event_key: eventKey,
             p_provider_event_type: event.eventType,
