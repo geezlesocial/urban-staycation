@@ -255,6 +255,7 @@ describe("notification email worker", () => {
     const rpc = vi.fn(async (name: string) => {
       if (name === "read_notification_email_worker_config")
         return { data: brokenConfig, error: null };
+      if (name === "queue_due_booking_email_reminders") return { data: 0, error: null };
       if (name === "claim_notification_email_batch") return { data: [event], error: null };
       if (name === "finish_notification_email_delivery") return { data: true, error: null };
       return { data: null, error: null };
