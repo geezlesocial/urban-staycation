@@ -107,7 +107,7 @@ describe("notification email worker", () => {
       expect.objectContaining({
         to: "guest@example.test",
         subject: "Payment MUS-12345678",
-        text: "Received PHP 125.00 for MUS-12345678",
+        text: "Received ₱125.00 for MUS-12345678",
         fromName: "My Urban Staycation",
         replyTo: "help@example.test",
       }),
