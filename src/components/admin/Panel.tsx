@@ -601,7 +601,12 @@ function Reservations({
                   const position = bookingBalance(
                     row.finance.total,
                     row.finance.currency,
-                    row.finance.payments,
+                    row.finance.payments.map((payment) => ({
+                      kind: payment.kind,
+                      status: payment.status,
+                      currency: payment.currency,
+                      amountMinor: payment.amount_minor,
+                    })),
                   );
                   return (
                     <section
