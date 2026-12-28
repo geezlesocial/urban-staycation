@@ -343,20 +343,16 @@ export async function runHostedAuthorizationBaselineCheck({ port, password }) {
       ids.customerA,
       (tx) => tx`select id from public.payments where id=${payment.id}`,
     );
-    const ownerPaymentReads = await asUser(
-      ids.owner,
-      async (tx) => ({
-        payments: (await tx`select id from public.payments where id=${payment.id}`).length,
-        events: (await tx`select id from public.payment_events where payment_id=${payment.id}`).length,
-      }),
-    );
-    const supportPaymentReads = await asUser(
-      ids.support,
-      async (tx) => ({
-        payments: (await tx`select id from public.payments where id=${payment.id}`).length,
-        events: (await tx`select id from public.payment_events where payment_id=${payment.id}`).length,
-      }),
-    );
+    const ownerPaymentReads = await asUser(ids.owner, async (tx) => ({
+      payments: (await tx`select id from public.payments where id=${payment.id}`).length,
+      events: (await tx`select id from public.payment_events where payment_id=${payment.id}`)
+        .length,
+    }));
+    const supportPaymentReads = await asUser(ids.support, async (tx) => ({
+      payments: (await tx`select id from public.payments where id=${payment.id}`).length,
+      events: (await tx`select id from public.payment_events where payment_id=${payment.id}`)
+        .length,
+    }));
     assert.equal(
       customerPaymentRead.length,
       1,
