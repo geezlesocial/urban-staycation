@@ -387,9 +387,7 @@ try {
     /expected profile trigger negative test rollback/,
   );
   assert.equal(
-    (
-      await runProfileProvisioningPostflight()
-    ).profile_provisioning_postflight_pass,
+    (await runProfileProvisioningPostflight()).profile_provisioning_postflight_pass,
     true,
     "The deliberately failing profile postflight fixture must be fully rolled back.",
   );
