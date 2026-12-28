@@ -79,11 +79,15 @@ function EmailTemplatePreview({
       <details className="rounded-lg border p-3">
         <summary className="cursor-pointer font-medium">Preview with synthetic values</summary>
         <p className="mt-3 font-medium">{rendered.subject}</p>
-        <pre className="mt-2 whitespace-pre-wrap font-sans text-muted-foreground">{rendered.text}</pre>
+        <pre className="mt-2 whitespace-pre-wrap font-sans text-muted-foreground">
+          {rendered.text}
+        </pre>
       </details>
     );
   } catch {
-    return <p className="text-sm text-destructive">This template needs correction before preview.</p>;
+    return (
+      <p className="text-sm text-destructive">This template needs correction before preview.</p>
+    );
   }
 }
 
@@ -792,8 +796,8 @@ function Content({ data, save, decide, role }: { data: DeskData; role: StaffRole
             <p className="text-xs text-muted-foreground">
               Selected server provider: {data.emailDelivery.selectedProvider ?? "none"}. Provider
               credentials stay in the hosting secret manager; never enter secrets in this dashboard
-              or save them in website settings. The separate background worker must pass its
-              server and database gates and be scheduled before it can send.
+              or save them in website settings. The separate background worker must pass its server
+              and database gates and be scheduled before it can send.
             </p>
             {data.emailSettings.status === "not_installed" ? (
               <p className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
@@ -828,8 +832,16 @@ function Content({ data, save, decide, role }: { data: DeskData; role: StaffRole
                       })
                     }
                   >
-                    <input type="hidden" name="expectedVersion" value={data.emailSettings.settings.version} />
-                    <Field name="provider" label="Provider" value={data.emailSettings.settings.provider}>
+                    <input
+                      type="hidden"
+                      name="expectedVersion"
+                      value={data.emailSettings.settings.version}
+                    />
+                    <Field
+                      name="provider"
+                      label="Provider"
+                      value={data.emailSettings.settings.provider}
+                    >
                       <option value="smtp">SMTP</option>
                       <option value="resend">Resend</option>
                       <option value="postmark">Postmark</option>
@@ -862,8 +874,9 @@ function Content({ data, save, decide, role }: { data: DeskData; role: StaffRole
                       Enable application email delivery
                     </label>
                     <p className="self-center text-sm text-muted-foreground">
-                      Pipeline acceptance: {data.emailSettings.settings.pipelineAccepted ? "passed" : "blocked"}.
-                      This control does not enable Supabase Auth email.
+                      Pipeline acceptance:{" "}
+                      {data.emailSettings.settings.pipelineAccepted ? "passed" : "blocked"}. This
+                      control does not enable Supabase Auth email.
                     </p>
                   </Form>
                 </section>
@@ -875,7 +888,8 @@ function Content({ data, save, decide, role }: { data: DeskData; role: StaffRole
                     <div className="rounded-xl border p-4" key={template.eventType}>
                       <h4 className="font-medium">{label(emailEventLabels, template.eventType)}</h4>
                       <p className="mt-1 text-xs text-muted-foreground">
-                        Available variables: {emailTemplateVariables(template.eventType)
+                        Available variables:{" "}
+                        {emailTemplateVariables(template.eventType)
                           .map((key) => `{{${key}}}`)
                           .join(", ")}
                       </p>
@@ -893,7 +907,12 @@ function Content({ data, save, decide, role }: { data: DeskData; role: StaffRole
                       >
                         <input type="hidden" name="expectedVersion" value={template.version} />
                         <Field name="subject" label="Subject" value={template.subject} />
-                        <Field name="text" label="Plain-text body" value={template.text} type="textarea" />
+                        <Field
+                          name="text"
+                          label="Plain-text body"
+                          value={template.text}
+                          type="textarea"
+                        />
                         <EmailTemplatePreview template={template} />
                       </Form>
                     </div>
@@ -909,7 +928,9 @@ function Content({ data, save, decide, role }: { data: DeskData; role: StaffRole
                     Recent application-email delivery history
                   </h3>
                   {data.emailSettings.history.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">No application-email events recorded.</p>
+                    <p className="text-sm text-muted-foreground">
+                      No application-email events recorded.
+                    </p>
                   ) : (
                     <div className="divide-y rounded-xl border">
                       {data.emailSettings.history.map((entry) => (
@@ -929,10 +950,15 @@ function Content({ data, save, decide, role }: { data: DeskData; role: StaffRole
                               · {entry.attempts} attempt(s)
                             </p>
                             {entry.error_code && (
-                              <p className="text-muted-foreground">Delivery code: {entry.error_code}</p>
+                              <p className="text-muted-foreground">
+                                Delivery code: {entry.error_code}
+                              </p>
                             )}
                           </div>
-                          <time className="text-xs text-muted-foreground" dateTime={entry.created_at}>
+                          <time
+                            className="text-xs text-muted-foreground"
+                            dateTime={entry.created_at}
+                          >
                             {new Date(entry.created_at).toLocaleString()}
                           </time>
                         </div>

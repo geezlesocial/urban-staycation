@@ -88,7 +88,7 @@ describe("server email provider adapters", () => {
     );
     expect(sendMail).toHaveBeenCalledWith(
       expect.objectContaining({
-        from: '"Stay \\\"Direct\\\"" <stay@example.test>',
+        from: '"Stay \\"Direct\\"" <stay@example.test>',
         replyTo: "help@example.test",
       }),
     );
@@ -126,16 +126,19 @@ describe("server email provider adapters", () => {
   });
 
   it("passes sender identity to API providers without adding secret data to the message", async () => {
-    const fetchImpl = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ id: "synthetic-id" }), { status: 200 }),
-    );
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValue(new Response(JSON.stringify({ id: "synthetic-id" }), { status: 200 }));
     await deliverTransactionalEmail(
       { provider: "resend", from: "stay@example.test", apiKey: "synthetic-api-key" },
       { ...message, fromName: "My Urban Staycation", replyTo: "help@example.test" },
       enabledGate,
       { fetchImpl },
     );
-    const body = JSON.parse(fetchImpl.mock.calls[0]?.[1]?.body as string) as Record<string, unknown>;
+    const body = JSON.parse(fetchImpl.mock.calls[0]?.[1]?.body as string) as Record<
+      string,
+      unknown
+    >;
     expect(body).toMatchObject({
       from: '"My Urban Staycation" <stay@example.test>',
       reply_to: "help@example.test",

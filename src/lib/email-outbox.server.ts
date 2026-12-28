@@ -128,10 +128,11 @@ function amountLabel(amountMinor: unknown, currency: unknown) {
   )
     throw new Error("EMAIL_TEMPLATE_VALUE_MISSING");
   try {
-    const digits = new Intl.NumberFormat("en", {
-      style: "currency",
-      currency,
-    }).resolvedOptions().maximumFractionDigits ?? 2;
+    const digits =
+      new Intl.NumberFormat("en", {
+        style: "currency",
+        currency,
+      }).resolvedOptions().maximumFractionDigits ?? 2;
     return new Intl.NumberFormat("en", { style: "currency", currency }).format(
       amount / 10 ** digits,
     );
@@ -184,9 +185,7 @@ function deliveryFailure(error: unknown) {
  * The caller is an authenticated scheduler route; provider credentials stay
  * in server environment secrets. No recipient or provider response is logged.
  */
-export async function runNotificationEmailWorker(
-  dependencies: WorkerDependencies = {},
-): Promise<
+export async function runNotificationEmailWorker(dependencies: WorkerDependencies = {}): Promise<
   | { status: "disabled" | "not_ready"; reason: string }
   | {
       status: "processed";

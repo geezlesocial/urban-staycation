@@ -942,7 +942,8 @@ export async function loadAdmin(
         | { status: "mfa_required" };
       if (!emailResult.error) {
         const parsedEmailSettings = emailSettingsSnapshotSchema.safeParse(emailResult.data);
-        if (!parsedEmailSettings.success) throw new Error("Email settings returned an invalid shape.");
+        if (!parsedEmailSettings.success)
+          throw new Error("Email settings returned an invalid shape.");
         const historyResult = await emailRpc(caller, "read_notification_delivery_history", {
           p_limit: 50,
         });
@@ -956,10 +957,7 @@ export async function loadAdmin(
         };
       } else if (emailResult.error.message?.includes("EMAIL_DELIVERY_ADMIN_MFA_REQUIRED")) {
         emailSettings = { status: "mfa_required" };
-      } else if (
-        emailResult.error.code === "PGRST202" ||
-        emailResult.error.code === "42883"
-      ) {
+      } else if (emailResult.error.code === "PGRST202" || emailResult.error.code === "42883") {
         emailSettings = { status: "not_installed" };
       } else {
         throw new Error("Email settings could not be loaded.");

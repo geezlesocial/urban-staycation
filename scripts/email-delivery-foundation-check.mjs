@@ -58,8 +58,8 @@ export async function runEmailDeliveryFoundationCheck(db) {
     guestCall((sql) => sql`select public.read_notification_email_worker_config()`),
     /permission denied/,
   );
-  const workerConfig = await serviceCall((sql) =>
-    sql`select public.read_notification_email_worker_config() as config`,
+  const workerConfig = await serviceCall(
+    (sql) => sql`select public.read_notification_email_worker_config() as config`,
   );
   assert.equal(workerConfig[0].config.enabled, false);
   assert.equal(workerConfig[0].config.pipelineAccepted, false);
@@ -211,7 +211,11 @@ export async function runEmailDeliveryFoundationCheck(db) {
     "The eighth attempt must become terminal instead of retrying without bound.",
   );
   const exhaustedId = await insertOutbox(`synthetic-email-exhausted:${randomUUID()}`, 8);
-  assert.equal((await claim()).length, 0, "An already exhausted outbox row must not be claimed again.");
+  assert.equal(
+    (await claim()).length,
+    0,
+    "An already exhausted outbox row must not be claimed again.",
+  );
   assert.equal(
     (
       await db`select failed_at is not null as failed,last_error from public.notification_outbox
