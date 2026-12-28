@@ -465,8 +465,7 @@ export async function runEmailDeliveryFoundationCheck(db) {
         ${requestNoticeBooking.id},${randomUUID()}::uuid,'late_check_out',
         '{"requested_time":"12:00"}'::jsonb) as id`,
   );
-  const declinedRequestReference =
-    `REQ-${declinedRequestResult.id.replaceAll("-", "").slice(0, 10).toUpperCase()}`;
+  const declinedRequestReference = `REQ-${declinedRequestResult.id.replaceAll("-", "").slice(0, 10).toUpperCase()}`;
   await ownerCall(
     (sql) =>
       sql`select public.review_guest_stay_request(
@@ -487,11 +486,9 @@ export async function runEmailDeliveryFoundationCheck(db) {
         ${requestNoticeBooking.id},${randomUUID()}::uuid,'guest_count',
         '{"adults":2,"children":0,"infants":0}'::jsonb) as id`,
   );
-  const withdrawnRequestReference =
-    `REQ-${withdrawnRequestResult.id.replaceAll("-", "").slice(0, 10).toUpperCase()}`;
+  const withdrawnRequestReference = `REQ-${withdrawnRequestResult.id.replaceAll("-", "").slice(0, 10).toUpperCase()}`;
   await guestCall(
-    (sql) =>
-      sql`select public.withdraw_guest_stay_request(${withdrawnRequestResult.id},1)`,
+    (sql) => sql`select public.withdraw_guest_stay_request(${withdrawnRequestResult.id},1)`,
   );
   assert.deepEqual(
     Array.from(
@@ -509,8 +506,7 @@ export async function runEmailDeliveryFoundationCheck(db) {
         ${demoStayRequestBooking.id},${randomUUID()}::uuid,'late_check_out',
         '{"requested_time":"12:00"}'::jsonb) as id`,
   );
-  const demoStayRequestReference =
-    `REQ-${demoStayRequestResult.id.replaceAll("-", "").slice(0, 10).toUpperCase()}`;
+  const demoStayRequestReference = `REQ-${demoStayRequestResult.id.replaceAll("-", "").slice(0, 10).toUpperCase()}`;
   assert.equal(
     (
       await db`select count(*)::int as count from public.notification_outbox
