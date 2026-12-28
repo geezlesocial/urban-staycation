@@ -5,6 +5,16 @@ import { decide } from "./admin.server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { cancelByGuest, confirmHold, createHold, viewBooking, guestAction } from "./booking.server";
 import { guestCommand } from "./guest-actions";
+import {
+  guestStayRequestCommand,
+  stayRequestResponse,
+  stayRequestWithdrawal,
+} from "./stay-requests";
+import {
+  submitGuestStayRequest,
+  respondGuestStayRequest,
+  withdrawGuestStayRequest,
+} from "./stay-requests.server";
 import { quoteRequestSchema } from "./catalog.functions";
 import { applyBookingAmendment, previewBookingAmendment } from "./booking-amendments.server";
 import {
@@ -41,6 +51,21 @@ export const submitGuestAction = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(guestCommand)
   .handler(({ data, context }) => guestAction(context, data));
+
+export const submitStayRequest = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((data) => guestStayRequestCommand.parse(data))
+  .handler(({ data, context }) => submitGuestStayRequest(context, data));
+
+export const respondToStayRequest = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((data) => stayRequestResponse.parse(data))
+  .handler(({ data, context }) => respondGuestStayRequest(context, data));
+
+export const withdrawStayRequest = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((data) => stayRequestWithdrawal.parse(data))
+  .handler(({ data, context }) => withdrawGuestStayRequest(context, data));
 
 export const confirmBooking = createServerFn({ method: "POST" })
   .validator((d) => access.parse(d))

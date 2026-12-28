@@ -20,6 +20,7 @@ import { emailDeliveryReadiness } from "./email-delivery-readiness.server";
 import { z } from "zod";
 import { isServiceRoleSupabaseKey } from "./supabase-key";
 import { emailNotificationEvents } from "./email-templates";
+import { guestStayRequestsReady, readStayRequestsForBookings } from "./stay-requests.server";
 
 const emailTemplateSnapshotSchema = z.object({
   eventType: z.enum(emailNotificationEvents),
@@ -802,10 +803,26 @@ export async function loadAdmin(
             )
           : query.eq("status", "pending_request");
       }
+      const bookingRows = checked(await query.range(offset, end));
+      const stayRequests = guestStayRequestsReady()
+        ? await readStayRequestsForBookings(
+            caller,
+            bookingRows.map((row) => row.id),
+          )
+        : [];
+      const requestsByBooking = new Map<string, typeof stayRequests>();
+      for (const request of stayRequests) {
+        const current = requestsByBooking.get(request.booking_id) ?? [];
+        current.push(request);
+        requestsByBooking.set(request.booking_id, current);
+      }
       return {
         section,
-        rows: checked(await query.range(offset, end)).map((row) => ({
+        rows: bookingRows.map((row) => ({
           ...row,
+          stay_requests: (requestsByBooking.get(row.id) ?? []).sort((a, b) =>
+            a.created_at.localeCompare(b.created_at),
+          ),
           finance:
             "payments" in row
               ? { payments: row.payments, total: row.total_minor, currency: row.currency }

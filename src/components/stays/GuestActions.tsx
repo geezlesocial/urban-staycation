@@ -8,6 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { submitGuestAction, type getBooking } from "@/lib/booking.functions";
 import { outstanding } from "@/lib/guest-actions";
 import { formatDate, formatMoney } from "@/lib/format";
+import { GuestStayRequests } from "@/components/stays/GuestStayRequests";
 
 type Booking = Awaited<ReturnType<typeof getBooking>>;
 type Command = Parameters<typeof submitGuestAction>[0]["data"];
@@ -208,6 +209,7 @@ export function GuestActions({ booking, verified }: { booking: Booking; verified
         </div>
       )}
       {booking.reviewStatus && <p>Review status: {booking.reviewStatus}</p>}
+      <GuestStayRequests booking={booking} verified={verified} />
       {actions.review && verified && (
         <form
           className="grid max-w-xl gap-3"

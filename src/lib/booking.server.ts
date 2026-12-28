@@ -13,6 +13,7 @@ import { optionalUser, verifiedOptionalUser } from "@/lib/supabase-public.server
 import type { Quote } from "@/lib/pricing";
 import { currentPolicy } from "./policy.server";
 import { isServiceRoleSupabaseKey } from "./supabase-key";
+import { guestStayRequestsReady, readGuestStayRequests } from "./stay-requests.server";
 
 const admin = async () => {
   if (!isServiceRoleSupabaseKey(process.env["SUPABASE_SERVICE_ROLE_KEY"]))
@@ -236,7 +237,7 @@ export async function viewBooking(reference: string, token: string | undefined) 
     const again = await sb.from("bookings").select("*").eq("id", b.id).single();
     if (again.data) b = again.data;
   }
-  const [prop, events, payments, review, bookedUnits, propertyUnits] = await Promise.all([
+  const [prop, events, payments, review, bookedUnits, propertyUnits, serviceOptions] = await Promise.all([
     sb
       .from("properties")
       .select(
@@ -264,6 +265,12 @@ export async function viewBooking(reference: string, token: string | undefined) 
       .eq("property_id", b.property_id)
       .eq("is_active", true)
       .order("name"),
+    sb
+      .from("addons")
+      .select("id,name,description,price_minor,charge_per")
+      .eq("property_id", b.property_id)
+      .eq("is_active", true)
+      .order("name"),
   ]);
   if (
     prop.error ||
@@ -271,7 +278,8 @@ export async function viewBooking(reference: string, token: string | undefined) 
     payments.error ||
     review?.error ||
     bookedUnits.error ||
-    propertyUnits.error
+    propertyUnits.error ||
+    serviceOptions.error
   )
     throw new Error("Booking details unavailable");
   const amendmentCandidate =
@@ -286,9 +294,18 @@ export async function viewBooking(reference: string, token: string | undefined) 
     amendmentIdentity?.id === user?.id &&
     Boolean(amendmentIdentity.emailConfirmedAt) &&
     !amendmentIdentity.isAnonymous;
+  const stayRequestsEnabled =
+    user?.id === b.user_id &&
+    !!user.email_confirmed_at &&
+    !user.is_anonymous &&
+    guestStayRequestsReady();
+  const stayRequests = stayRequestsEnabled
+    ? await readGuestStayRequests({ supabase: sb, userId: user?.id ?? "" }, b.id)
+    : [];
   const online = paymongoConfigured() && b.currency === "PHP" && b.deposit_minor > 0;
   const instant = (b.quote as unknown as Snapshot)?.instantBook === true;
   return {
+    id: b.id,
     reference: b.reference,
     actions: guestOptions(
       b,
@@ -342,12 +359,22 @@ export async function viewBooking(reference: string, token: string | undefined) 
     nextStep: (instant && online ? "pay" : "request") as "pay" | "request",
     onlinePaymentAvailable: online,
     canAmend: amendmentReady,
+    stayRequestsEnabled,
+    stayRequests,
     unitIds: bookedUnits.data.map((unit) => unit.unit_id),
-    unitOptions: amendmentReady
+    unitOptions: amendmentReady || stayRequestsEnabled
       ? propertyUnits.data.map((unit) => ({
           id: unit.id,
           name: unit.name,
           maxGuests: unit.max_guests,
+        }))
+      : [],
+    serviceOptions: stayRequestsEnabled
+      ? serviceOptions.data.map((service) => ({
+          id: service.id,
+          name: service.name,
+          priceMinor: service.price_minor,
+          chargePer: service.charge_per,
         }))
       : [],
   };

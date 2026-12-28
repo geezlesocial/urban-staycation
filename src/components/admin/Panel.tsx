@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatMoney, formatDate, STATUS_LABELS, label } from "@/lib/format";
-import { getAdmin, changeAdmin, reconcilePayment } from "@/lib/admin.functions";
+import { getAdmin, changeAdmin, reconcilePayment, reviewStayRequest } from "@/lib/admin.functions";
 import { changeGlobalRole } from "@/lib/owner-bootstrap.functions";
 import { decideBooking } from "@/lib/booking.functions";
 import {
@@ -230,6 +230,14 @@ function Reservations({
   save,
   decide,
 }: { data: Extract<DeskData, { section: "bookings" | "notifications" }> } & Actions) {
+  const cache = useQueryClient();
+  const requestReview = useMutation({
+    mutationFn: (data: Parameters<typeof reviewStayRequest>[0]["data"]) =>
+      reviewStayRequest({ data }),
+    onSuccess: () => toast.success("Request review saved. Reservation and payment are unchanged."),
+    onError: (error) => toast.error(error.message || "Request review could not be saved."),
+    onSettled: () => cache.invalidateQueries({ queryKey: ["desk"] }),
+  });
   const [filter, setFilter] = useState("");
   const records = data.rows.filter((row) =>
     [row.reference, row.guest_name, row.properties.name, row.status]
@@ -302,6 +310,57 @@ function Reservations({
                   ))
                 )}
               </>
+            )}
+            {row.stay_requests.length > 0 && (
+              <section aria-label="Guest stay requests" className="space-y-3 border-t pt-4">
+                <h3 className="font-bold">Guest stay requests</h3>
+                {row.stay_requests.map((request) => (
+                  <article key={request.id} className="rounded-xl bg-secondary p-4">
+                    <p className="font-semibold">{request.request_type.replaceAll("_", " ")}</p>
+                    <p className="mt-1">Status: {request.status.replaceAll("_", " ")}</p>
+                    <p className="mt-1 text-xs">
+                      {Object.entries(request.details).map(([name, value]) =>
+                        `${name.replaceAll("_", " ")}: ${Array.isArray(value) ? value.join(", ") : String(value)}`,
+                      ).join(" · ")}
+                    </p>
+                    {request.applicant_response && <p className="mt-2">Guest response: {request.applicant_response}</p>}
+                    {request.review_message && <p className="mt-2">Previous review note: {request.review_message}</p>}
+                    {["submitted", "information_requested"].includes(request.status) && (
+                      <form
+                        className="mt-3 grid gap-2"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          const fields = new FormData(event.currentTarget);
+                          const submitter = (event.nativeEvent as SubmitEvent)
+                            .submitter as HTMLButtonElement | null;
+                          const decision = submitter?.value;
+                          if (!decision || ![
+                            "request_information",
+                            "approve_pending_reconciliation",
+                            "decline",
+                          ].includes(decision)) return;
+                          requestReview.mutate({
+                            requestId: request.id,
+                            expectedVersion: request.version,
+                            decision: decision as Parameters<typeof reviewStayRequest>[0]["data"]["decision"],
+                            message: text(fields, "requestMessage") || undefined,
+                          });
+                        }}
+                      >
+                        <Field name="requestMessage" label="Review note (required for information requests and declines)" optional type="textarea" />
+                        <div className="flex flex-wrap gap-2">
+                          <Button type="submit" value="request_information" variant="outline" disabled={requestReview.isPending}>Request information</Button>
+                          <Button type="submit" value="approve_pending_reconciliation" disabled={requestReview.isPending}>Approve for reconciliation</Button>
+                          <Button type="submit" value="decline" variant="destructive" disabled={requestReview.isPending}>Decline</Button>
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          An approval does not change dates, unit allocation, price, payment, or refund.
+                        </p>
+                      </form>
+                    )}
+                  </article>
+                ))}
+              </section>
             )}
             {actions.length > 0 && (
               <form
@@ -1137,7 +1196,7 @@ export function Panel({
     queryFn: () => getAdmin({ data: { section, offset, filter: filters } }),
     retry: false,
     gcTime: 0,
-    refetchInterval: section === "notifications" ? 30000 : false,
+    refetchInterval: bookings ? 30000 : false,
   });
   const mutation = useMutation({
     mutationFn: async (command: Parameters<Save>[0] | Decision) => {

@@ -7,6 +7,8 @@ import { loadAdmin, edit, compareSandbox, searchAdminRecords } from "./admin.ser
 import { confirmPhotoUpload, createPhotoUpload } from "./media.server";
 import { reportFilter } from "./reports";
 import { report } from "./reports.server";
+import { stayRequestDecision } from "./stay-requests";
+import { reviewGuestStayRequest } from "./stay-requests.server";
 
 export const getReport = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -66,3 +68,8 @@ export const changeAdmin = createServerFn({ method: "POST" })
     await edit(context, data);
     return true;
   });
+
+export const reviewStayRequest = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((data) => stayRequestDecision.parse(data))
+  .handler(({ data, context }) => reviewGuestStayRequest(context, data));
