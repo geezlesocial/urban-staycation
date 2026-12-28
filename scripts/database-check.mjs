@@ -100,6 +100,10 @@ try {
   await db.unsafe(`create role anon;create role authenticated;create role service_role bypassrls;
     create schema auth;create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb,
       email_confirmed_at timestamptz,is_anonymous boolean not null default false,banned_until timestamptz);
+    create table auth.identities(
+      id uuid primary key,user_id uuid not null references auth.users(id) on delete cascade,
+      provider_id text not null,provider text not null,identity_data jsonb not null default '{}'::jsonb,
+      unique(provider,provider_id));
     create table auth.mfa_factors(user_id uuid references auth.users(id),status text,factor_type text);
     create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
     create function auth.jwt() returns jsonb language sql stable as $$select jsonb_build_object('aal',current_setting('request.jwt.claim.aal',true))$$;
@@ -118,6 +122,152 @@ try {
       "utf8",
     ),
   );
+  // Preserve an existing profile while the managed proposal hardens automatic provisioning.
+  const provisionedLegacyUser = randomUUID();
+  await db`insert into auth.users(id,raw_user_meta_data)
+    values(${provisionedLegacyUser},${JSON.stringify({ display_name: "Existing Profile" })}::jsonb)`;
+  const legacyProfileBefore = (
+    await db`select id,display_name,phone,marketing_consent,created_at,updated_at
+      from profiles where id=${provisionedLegacyUser}`
+  )[0];
+  assert(
+    legacyProfileBefore,
+    "The existing profile fixture was not created by the baseline trigger.",
+  );
+  const profileProvisioningProposal = readFileSync(
+    new URL("../docs/managed-proposals/015_profile_provisioning.sql", import.meta.url),
+    "utf8",
+  );
+  await db.unsafe(profileProvisioningProposal);
+  await db.unsafe(profileProvisioningProposal);
+  assert.deepEqual(
+    (
+      await db`select id,display_name,phone,marketing_consent,created_at,updated_at
+        from profiles where id=${provisionedLegacyUser}`
+    )[0],
+    legacyProfileBefore,
+    "Profile provisioning must leave an existing profile unchanged.",
+  );
+  const profileProvisioningOwner = randomUUID();
+  const profileProvisioningGuest = randomUUID();
+  const profileProvisioningFallback = randomUUID();
+  const ownerMetadata = { display_name: "  Owner display  ", full_name: "Ignored" };
+  const guestMetadata = { display_name: "  ", full_name: "Guest full name", name: "Ignored" };
+  const fallbackMetadata = { name: "F".repeat(140) };
+  await db`insert into auth.users(id,raw_user_meta_data) values
+    (${profileProvisioningOwner},${db.json(ownerMetadata)}::jsonb),
+    (${profileProvisioningGuest},${db.json(guestMetadata)}::jsonb),
+    (${profileProvisioningFallback},${db.json(fallbackMetadata)}::jsonb)`;
+  await db`insert into auth.identities(id,user_id,provider_id,provider,identity_data) values
+    (${randomUUID()},${profileProvisioningOwner},'owner-email','email','{}'::jsonb),
+    (${randomUUID()},${profileProvisioningOwner},'owner-google','google','{}'::jsonb),
+    (${randomUUID()},${profileProvisioningGuest},'guest-email','email','{}'::jsonb)`;
+  assert.deepEqual(
+    Array.from(
+      await db`select id,raw_user_meta_data->>'display_name' as display_name,
+        raw_user_meta_data->>'full_name' as full_name,raw_user_meta_data->>'name' as name
+      from auth.users where id in
+      (${profileProvisioningOwner},${profileProvisioningGuest},${profileProvisioningFallback}) order by id`,
+    ),
+    [
+      { id: profileProvisioningOwner, ...ownerMetadata, name: null },
+      { id: profileProvisioningGuest, ...guestMetadata },
+      {
+        id: profileProvisioningFallback,
+        display_name: null,
+        full_name: null,
+        ...fallbackMetadata,
+      },
+    ].sort((a, b) => a.id.localeCompare(b.id)),
+  );
+  assert.deepEqual(
+    Array.from(
+      await db`select id,display_name from profiles where id in
+      (${profileProvisioningOwner},${profileProvisioningGuest},${profileProvisioningFallback}) order by id`,
+    ),
+    [
+      { id: profileProvisioningOwner, display_name: "Owner display" },
+      { id: profileProvisioningGuest, display_name: "Guest full name" },
+      { id: profileProvisioningFallback, display_name: "F".repeat(100) },
+    ].sort((a, b) => a.id.localeCompare(b.id)),
+  );
+  assert.equal(
+    (await db`select count(*)::int as count from profiles where id=${profileProvisioningOwner}`)[0]
+      .count,
+    1,
+    "Multiple Auth identities must map to one profile keyed by auth.users.id.",
+  );
+  await Promise.all([
+    db`insert into auth.users(id,raw_user_meta_data)
+      values(${profileProvisioningOwner},${db.json(ownerMetadata)}::jsonb) on conflict(id) do nothing`,
+    db`insert into auth.users(id,raw_user_meta_data)
+      values(${profileProvisioningOwner},${db.json(ownerMetadata)}::jsonb) on conflict(id) do nothing`,
+  ]);
+  assert.equal(
+    (await db`select count(*)::int as count from profiles where id=${profileProvisioningOwner}`)[0]
+      .count,
+    1,
+    "Concurrent duplicate Auth registration retries must not create another profile.",
+  );
+  assert.equal(
+    (
+      await db`select count(*)::int as count from auth.identities where user_id=${profileProvisioningOwner}`
+    )[0].count,
+    2,
+  );
+  await assert.rejects(
+    db`insert into auth.identities(id,user_id,provider_id,provider,identity_data)
+      values(${randomUUID()},${profileProvisioningOwner},'owner-email','email','{}'::jsonb)`,
+    /unique constraint|duplicate key/i,
+  );
+  await db`insert into profiles(id,display_name) values(${profileProvisioningOwner},'Duplicate')
+    on conflict(id) do nothing`;
+  assert.equal(
+    (await db`select count(*)::int as count from profiles where id=${profileProvisioningOwner}`)[0]
+      .count,
+    1,
+    "Repeated idempotent profile provisioning must not create a duplicate.",
+  );
+  assert.equal(
+    (
+      await db`select c.relrowsecurity as enabled from pg_class c
+        where c.oid='public.profiles'::regclass`
+    )[0].enabled,
+    true,
+    "Automatic provisioning must retain profile RLS.",
+  );
+  assert.equal(
+    (
+      await db`select p.proconfig @> array['search_path=""']::text[] as safe_search_path
+        from pg_proc p where p.oid='public.handle_new_user()'::regprocedure`
+    )[0].safe_search_path,
+    true,
+    "The SECURITY DEFINER trigger must pin an empty search_path.",
+  );
+  const profileFunctionAccess = (
+    await db`select has_function_privilege('anon','public.handle_new_user()','EXECUTE') as anon_exec,
+        has_function_privilege('authenticated','public.handle_new_user()','EXECUTE') as authenticated_exec,
+        (select count(*)::int from pg_proc p cross join lateral aclexplode(
+          coalesce(p.proacl,acldefault('f',p.proowner))) a
+          where p.oid='public.handle_new_user()'::regprocedure
+            and a.grantee not in (0,p.proowner)) as unexpected_direct_grants`
+  )[0];
+  assert.equal(profileFunctionAccess.anon_exec, false);
+  assert.equal(profileFunctionAccess.authenticated_exec, false);
+  assert.equal(profileFunctionAccess.unexpected_direct_grants, 0);
+  assert.equal(
+    (
+      await db`select count(*)::int as count from pg_trigger t
+        where t.tgrelid='auth.users'::regclass and t.tgname='on_auth_user_created'
+          and not t.tgisinternal and t.tgtype=5 and t.tgenabled='O'
+          and t.tgfoid='public.handle_new_user()'::regprocedure`
+    )[0].count,
+    1,
+  );
+  assert.equal((await db`select count(*) from user_roles`)[0].count, "0");
+  console.log(
+    "PASS profile provisioning proposal: idempotent, existing profile preserved, Auth UUID and multiple identities mapped, metadata fallback/length enforced, duplicate prevention, RLS retained, and direct trigger-function execution denied",
+  );
   const owner = randomUUID(),
     guest = randomUUID(),
     other = randomUUID(),
@@ -134,6 +284,30 @@ try {
       await sql`select set_config('request.jwt.claim.aal','aal2',true)`;
       return action(sql);
     });
+  await asUser(profileProvisioningGuest, async (sql) => {
+    assert.deepEqual(
+      Array.from(
+        await sql`select id from profiles where id in (${profileProvisioningGuest},${profileProvisioningOwner}) order by id`,
+      ),
+      [{ id: profileProvisioningGuest }],
+      "A customer may read only their own profile.",
+    );
+    assert.equal(
+      (
+        await sql`update profiles set display_name='Cross-user edit' where id=${profileProvisioningOwner} returning id`
+      ).length,
+      0,
+      "RLS must prevent cross-user profile updates.",
+    );
+  });
+  await assert.rejects(
+    asUser(
+      profileProvisioningGuest,
+      (sql) =>
+        sql`insert into profiles(id,display_name) values(${profileProvisioningOwner},'Unauthorized')`,
+    ),
+    /row-level security|permission denied/i,
+  );
   await asUser(owner, async (sql) => {
     await sql`insert into destinations(id,name,slug,country,timezone) values(${destination},'Test','test','Test','UTC')`;
     await sql`insert into properties(id,name,slug,property_type,destination_id,timezone,currency) values(${property},'Test','test','loft',${destination},'UTC','PHP')`;
