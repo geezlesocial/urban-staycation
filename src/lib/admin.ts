@@ -347,6 +347,31 @@ export const editSchema = z.discriminatedUnion("kind", [
       message: "Guest verification is required only for check-in.",
       path: ["guestVerified"],
     }),
+  z.object({
+    kind: z.literal("unit_maintenance_task"),
+    unitId: id,
+    startsOn: z.iso.date(),
+    endsOn: z.iso.date(),
+    title: title.max(120),
+    idempotencyKey: z.uuid(),
+  }).refine((command) => command.startsOn < command.endsOn, {
+    message: "The maintenance end date must follow its start date.",
+    path: ["endsOn"],
+  }),
+  z
+    .object({
+      kind: z.literal("unit_task"),
+      taskId: id,
+      action: z.enum(["assign", "start", "work_completed", "inspection_pass", "inspection_fail"]),
+      assigneeId: id.optional(),
+      expectedVersion: z.int().positive(),
+      operationKey: z.uuid(),
+      note: z.string().trim().max(500).optional(),
+    })
+    .refine((command) => (command.action === "assign") === Boolean(command.assigneeId), {
+      message: "Only assignment operations can include an assignee.",
+      path: ["assigneeId"],
+    }),
   z
     .object({
       kind: z.literal("customer"),
@@ -534,6 +559,8 @@ export const permission: Record<Edit["kind"], Section> = {
   block: "calendar",
   release: "calendar",
   booking_operation: "bookings",
+  unit_maintenance_task: "bookings",
+  unit_task: "bookings",
   reservation: "bookings",
   customer: "customers",
   offer: "promotions",

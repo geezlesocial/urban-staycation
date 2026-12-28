@@ -393,4 +393,36 @@ describe("Staff authorisation", () => {
     );
     expect(editSchema.safeParse({ kind: "settings", minutes: 20 }).success).toBe(false);
   });
+  it("validates property maintenance and versioned task operations", () => {
+    const maintenance = {
+      kind: "unit_maintenance_task",
+      unitId: id,
+      startsOn: "2027-01-01",
+      endsOn: "2027-01-03",
+      title: "Inspect water heater",
+      idempotencyKey: "test-maintenance-idempotency",
+    };
+    expect(editSchema.safeParse(maintenance).success).toBe(true);
+    expect(editSchema.safeParse({ ...maintenance, endsOn: maintenance.startsOn }).success).toBe(
+      false,
+    );
+    const assignment = {
+      kind: "unit_task",
+      taskId: id,
+      action: "assign",
+      assigneeId: id,
+      expectedVersion: 1,
+      operationKey: "test-unit-task-assignment",
+    };
+    expect(editSchema.safeParse(assignment).success).toBe(true);
+    expect(editSchema.safeParse({ ...assignment, assigneeId: undefined }).success).toBe(false);
+    expect(
+      editSchema.safeParse({ ...assignment, action: "inspection_fail", note: "Needs rework" })
+        .success,
+    ).toBe(false);
+    expect(
+      editSchema.safeParse({ ...assignment, action: "inspection_fail", assigneeId: undefined, note: "Needs rework" })
+        .success,
+    ).toBe(true);
+  });
 });

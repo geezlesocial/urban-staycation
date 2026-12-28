@@ -225,11 +225,147 @@ function StaffRoles({
   );
 }
 
+function UnitOperationsQueue({
+  data,
+  save,
+  userId,
+}: {
+  data: Extract<DeskData, { section: "bookings" | "notifications" }>;
+  save: Save;
+  userId: string;
+}) {
+  const operations = data.unitOperations;
+  if (!operations.ready)
+    return (
+      <section className={card} aria-label="Housekeeping and maintenance">
+        <h2 className="font-semibold">Housekeeping and maintenance</h2>
+        <p className="text-muted-foreground">
+          Operational task controls remain unavailable until the managed schema and security
+          acceptance gate is enabled.
+        </p>
+      </section>
+    );
+
+  const transition = (
+    taskId: string,
+    action: "assign" | "start" | "work_completed" | "inspection_pass" | "inspection_fail",
+    expectedVersion: number,
+    note?: string,
+  ) =>
+    save({
+      kind: "unit_task",
+      taskId,
+      action,
+      ...(action === "assign" ? { assigneeId: userId } : {}),
+      expectedVersion,
+      operationKey: crypto.randomUUID(),
+      ...(note ? { note } : {}),
+    });
+
+  return (
+    <section className={card} aria-label="Housekeeping and maintenance">
+      <h2 className="text-lg font-semibold">Housekeeping and maintenance</h2>
+      <p className="text-muted-foreground">
+        Check-out creates turnover work. Units stay unavailable for check-in until inspection passes.
+        Maintenance blocks use the reservation overlap guard.
+      </p>
+      <Form
+        action="Schedule maintenance"
+        submit={(fields) =>
+          save({
+            kind: "unit_maintenance_task",
+            unitId: text(fields, "maintenanceUnit"),
+            startsOn: text(fields, "maintenanceStart"),
+            endsOn: text(fields, "maintenanceEnd"),
+            title: text(fields, "maintenanceTitle"),
+            idempotencyKey: crypto.randomUUID(),
+          })
+        }
+      >
+        <Field label="Unit" name="maintenanceUnit">
+          {operations.units.map((unit) => (
+            <option key={unit.id} value={unit.id}>
+              {unit.property_name} · {unit.name}
+            </option>
+          ))}
+        </Field>
+        <Field label="Work order" name="maintenanceTitle" />
+        <Field label="Unavailable from" name="maintenanceStart" type="date" />
+        <Field label="Unavailable until" name="maintenanceEnd" type="date" />
+      </Form>
+      <h3 className="font-semibold">Task queue</h3>
+      {operations.tasks.length === 0 ? (
+        <p>No operational tasks recorded.</p>
+      ) : (
+        operations.tasks.map((task) => (
+          <article key={task.id} className="space-y-2 rounded-xl border p-3">
+            <p className="font-semibold">
+              {task.property_name} · {task.unit_name} · {task.task_type.replaceAll("_", " ")}
+            </p>
+            <p>{task.title}</p>
+            <p className="text-xs text-muted-foreground">
+              {new Date(task.scheduled_for).toLocaleString()} · {task.status.replaceAll("_", " ")} ·
+              version {task.version}
+            </p>
+            {task.booking_id && <p className="text-xs">Reservation-linked turnover task</p>}
+            {task.status !== "completed" && (
+              <div className="flex flex-wrap gap-2">
+                {task.status === "pending" && (
+                  <Button onClick={() => void transition(task.id, "assign", task.version)}>
+                    Assign to me
+                  </Button>
+                )}
+                {task.status === "assigned" && (
+                  <Button onClick={() => void transition(task.id, "start", task.version)}>
+                    Start work
+                  </Button>
+                )}
+                {task.status === "in_progress" && (
+                  <Button onClick={() => void transition(task.id, "work_completed", task.version)}>
+                    Send for inspection
+                  </Button>
+                )}
+                {task.status === "needs_inspection" && (
+                  <>
+                    <Button
+                      onClick={() => void transition(task.id, "inspection_pass", task.version)}
+                    >
+                      Pass inspection
+                    </Button>
+                    <form
+                      className="flex min-w-0 flex-wrap gap-2"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        const note = text(new FormData(event.currentTarget), "inspectionNote");
+                        if (!note) {
+                          toast.error("Add the inspection finding before requesting rework.");
+                          return;
+                        }
+                        void transition(task.id, "inspection_fail", task.version, note);
+                      }}
+                    >
+                      <Input name="inspectionNote" aria-label="Inspection finding" required />
+                      <Button type="submit" variant="outline">
+                        Fail and return for rework
+                      </Button>
+                    </form>
+                  </>
+                )}
+              </div>
+            )}
+          </article>
+        ))
+      )}
+    </section>
+  );
+}
+
 function Reservations({
   data,
   save,
   decide,
-}: { data: Extract<DeskData, { section: "bookings" | "notifications" }> } & Actions) {
+  userId,
+}: { data: Extract<DeskData, { section: "bookings" | "notifications" }>; userId: string } & Actions) {
   const cache = useQueryClient();
   const requestReview = useMutation({
     mutationFn: (data: Parameters<typeof reviewStayRequest>[0]["data"]) =>
@@ -247,6 +383,9 @@ function Reservations({
   );
   return (
     <>
+      {data.section === "bookings" && (
+        <UnitOperationsQueue data={data} save={save} userId={userId} />
+      )}
       <Input
         aria-label="Filter bookings on this page"
         placeholder="Filter this page by guest, reference, stay or status"
@@ -551,7 +690,7 @@ function CheckPayment({ id }: { id: string }) {
   );
 }
 
-function Content({ data, save, decide, role }: { data: DeskData; role: StaffRole } & Actions) {
+function Content({ data, save, decide, role, userId }: { data: DeskData; role: StaffRole; userId: string } & Actions) {
   switch (data.section) {
     case "dashboard":
       return (
@@ -589,7 +728,7 @@ function Content({ data, save, decide, role }: { data: DeskData; role: StaffRole
           {data.section === "notifications" && (
             <p>Booking requests and arrivals awaiting a host decision</p>
           )}
-          <Reservations data={data} save={save} decide={decide} />
+          <Reservations data={data} save={save} decide={decide} userId={userId} />
         </>
       );
     case "calendar":
@@ -1384,7 +1523,7 @@ export function Panel({
       ) : (
         data && (
           <fieldset className="min-w-0 space-y-4" disabled={mutation.isPending} key={offset}>
-            <Content data={data} save={save} decide={mutation.mutate} role={role} />
+          <Content data={data} save={save} decide={mutation.mutate} role={role} userId={userId} />
             {"rows" in data && (
               <>
                 {data.rows.length === 0 && <p className={card}>No matching records.</p>}

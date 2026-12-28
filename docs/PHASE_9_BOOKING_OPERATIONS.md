@@ -48,6 +48,30 @@ checked_out -> completed` and `confirmed -> no_show`, with terminal states
   path is removed. The notification contract queues check-in on `checked_in`,
   check-out on `checked_out`, and an eligible review invitation on `completed`.
 
+### Housekeeping and maintenance — Proposal 025
+
+- A committed check-out event creates one pending turnover task per allocated
+  unit in the same transaction and moves the unit to `turnover`.
+- A second staff operation cannot check a reservation in while any allocated
+  unit is not ready or has an active maintenance block covering the local
+  arrival date.
+- Managers with AAL2 can assign property-scoped staff/housekeeping users.
+  A worker can start and finish the assigned task; a different manager/staff
+  identity must record the inspection result. Failed inspections require a
+  reason and reopen the work. A passing inspection marks the unit ready only
+  when no other applicable work or inventory block remains.
+- Maintenance work orders and their `unit_allocations` block are created
+  atomically. The existing exclusion constraint rejects overlap with a
+  reservation or another block. The block is released only after an inspected
+  maintenance completion. Direct task/status writes are denied; task history
+  is append-only to application roles.
+- Proposal 025 passes disposable PostgreSQL checks for transactional checkout
+  task creation, the check-in readiness guard, property-scoped RLS, AAL2,
+  assignment, inspection/rework, idempotency, stale versions, maintenance
+  overlap rejection, and concurrent duplicate suppression. The proposal is
+  not applied to a hosted database and its UI and task email notifications
+  remain separate work.
+
 ## Disposable PostgreSQL evidence
 
 The repository's isolated PostgreSQL 17.6 harness applies proposals 022 and 023. Proposal 022 covers identity ownership, malformed requests, concurrent
@@ -67,11 +91,13 @@ hosted MFA/RLS behavior, or activate outbound delivery.
 
 ## Remaining operations work
 
-- Housekeeping tasks, staff assignments, inspection/readiness, cleaning-time
-  inventory blocks, maintenance work orders, out-of-service units, and safe
-  maintenance release still need a managed proposal and dashboards. Checkout
-  currently does not schedule housekeeping; inventory must not be treated as
-  operationally ready until that workflow exists.
+- The property-scoped housekeeping and maintenance contracts now exist in
+  Proposal 025. Admin/vendor operational calendars, renter-facing readiness
+  updates, task notifications, assignment screens, and hosted acceptance still
+  need implementation. No dashboard or hosted readiness claim is implied.
+- Proposal 025 uses scheduled maintenance inventory blocks and a `maintenance`
+  state for units out of service; it does not model work-order parts, vendor
+  invoices, or repair-cost accounting.
 - The model has a booking deposit/down-payment but no separate security-deposit
   instrument or reconciliation lifecycle. Proposal 023 checks only the
   existing booking payment ledger against `total_minor`; it does not claim
@@ -99,6 +125,10 @@ hosted MFA/RLS behavior, or activate outbound delivery.
 - Keep `MANAGED_BOOKING_OPERATIONS_RPC_READY` unset until proposal 023 and its
   dependencies are reconciled/applied and hosted authorization, inventory,
   payment-ledger, idempotency, and state-transition checks pass.
+- Keep `MANAGED_UNIT_OPERATIONS_RPC_READY` unset until proposal 025 and its
+  dependencies are reconciled/applied and hosted tenant isolation, AAL2,
+  concurrent inventory exclusion, turnover, inspection, and recovery checks
+  pass.
 - Keep `STAFF_POLICY_VERIFIED` and `MANAGED_VENDOR_APPLICATION_RPC_READY`
   unset until their independent acceptance requirements pass.
 - No hosted database or project binding changed. Live payment, payout, and
