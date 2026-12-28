@@ -45,6 +45,14 @@ export async function runHostedAuthorizationBaselineCheck({ port, password }) {
         is_anonymous boolean not null default false,
         banned_until timestamptz
       );
+      create table auth.identities(
+        id uuid primary key,
+        user_id uuid not null references auth.users(id) on delete cascade,
+        provider_id text not null,
+        provider text not null,
+        identity_data jsonb not null default '{}'::jsonb,
+        unique(provider,provider_id)
+      );
       create table auth.mfa_factors(
         user_id uuid references auth.users(id), status text, factor_type text
       );
