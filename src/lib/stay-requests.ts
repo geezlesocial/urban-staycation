@@ -108,6 +108,7 @@ export const stayRequestWithdrawal = z.object({
 });
 
 export type GuestStayRequestCommand = z.output<typeof guestStayRequestCommand>;
+export type GuestStayRequestInput = z.input<typeof guestStayRequestCommand>;
 export type StayRequestStatus =
   | "submitted"
   | "information_requested"

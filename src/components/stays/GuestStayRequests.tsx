@@ -13,6 +13,7 @@ import {
 import {
   guestStayRequestCommand,
   stayRequestStatusLabel,
+  type GuestStayRequestInput,
   type StayRequestRecord,
 } from "@/lib/stay-requests";
 
@@ -124,11 +125,11 @@ export function GuestStayRequests({ booking, verified }: { booking: Booking; ver
               idempotencyKey: key.current ?? crypto.randomUUID(),
               requestType: kind,
               ...details,
-            };
+            } as GuestStayRequestInput;
             try {
-              const command = guestStayRequestCommand.parse(base);
-              key.current = command.idempotencyKey;
-              submit.mutate(command);
+              guestStayRequestCommand.parse(base);
+              key.current = base.idempotencyKey;
+              submit.mutate(base);
             } catch (error) {
               toast.error(error instanceof Error ? error.message : "Check the request details.");
             }
