@@ -359,6 +359,43 @@ try {
     ),
     /row-level security|permission denied/i,
   );
+  const profileProvisioningPostflightSql = readFileSync(
+    new URL("./hosted-profile-provisioning-postflight.sql", import.meta.url),
+    "utf8",
+  );
+  const runProfileProvisioningPostflight = () =>
+    db.begin(async (sql) => {
+      await sql`set transaction read only`;
+      return (await sql.unsafe(profileProvisioningPostflightSql))[0]
+        .profile_provisioning_postflight;
+    });
+  const profileProvisioningPostflight = await runProfileProvisioningPostflight();
+  assert.equal(
+    profileProvisioningPostflight.profile_provisioning_postflight_pass,
+    true,
+    "The read-only profile provisioning postflight must accept the reviewed synthetic schema.",
+  );
+  await assert.rejects(
+    db.begin(async (sql) => {
+      await sql.unsafe("drop trigger on_auth_user_created on auth.users");
+      const result = (await sql.unsafe(profileProvisioningPostflightSql))[0]
+        .profile_provisioning_postflight;
+      assert.equal(result.expected_profile_trigger_count, 0);
+      assert.equal(result.profile_provisioning_postflight_pass, false);
+      throw new Error("expected profile trigger negative test rollback");
+    }),
+    /expected profile trigger negative test rollback/,
+  );
+  assert.equal(
+    (
+      await runProfileProvisioningPostflight()
+    ).profile_provisioning_postflight_pass,
+    true,
+    "The deliberately failing profile postflight fixture must be fully rolled back.",
+  );
+  console.log(
+    "PASS read-only profile provisioning postflight: positive schema acceptance, missing-trigger denial, and rollback preservation",
+  );
   await asUser(owner, async (sql) => {
     await sql`insert into destinations(id,name,slug,country,timezone) values(${destination},'Test','test','Test','UTC')`;
     await sql`insert into properties(id,name,slug,property_type,destination_id,timezone,currency) values(${property},'Test','test','loft',${destination},'UTC','PHP')`;

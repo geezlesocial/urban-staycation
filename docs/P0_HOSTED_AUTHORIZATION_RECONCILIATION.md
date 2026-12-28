@@ -26,13 +26,14 @@ production deployment, or destructive database operation is authorized.
 The beginner steps, preflight/postflight, failure handling, acceptance matrix,
 and execution-window instructions are in the
 [hosted authorization upgrade runbook](HOSTED_AUTHORIZATION_UPGRADE_RUNBOOK.md).
-The five mutating files run in this exact order, each in its own transaction:
+The six mutating files run in this exact order, each in its own transaction:
 
 1. `docs/managed-proposals/012_hosted_access_helpers.sql`
-2. `docs/managed-proposals/002_owner_controls.sql`
-3. `docs/managed-proposals/003_support_routing.sql`
-4. `docs/managed-proposals/005_hosted_authorization_reconciliation.sql`
-5. `docs/managed-proposals/013_hosted_realtime_publication.sql`
+2. `docs/managed-proposals/015_profile_provisioning.sql`
+3. `docs/managed-proposals/002_owner_controls.sql`
+4. `docs/managed-proposals/003_support_routing.sql`
+5. `docs/managed-proposals/005_hosted_authorization_reconciliation.sql`
+6. `docs/managed-proposals/013_hosted_realtime_publication.sql`
 
 Proposal 003 adds only the support-notification publication member. It does
 not publish conversations. Proposal 005 accepts only the known legacy
@@ -61,30 +62,25 @@ value differs.
 | --- | --- |
 | `scripts/hosted-authorization-upgrade-preflight.sql` | `4989AB382EAC74268229A8F38077B1F72C9D5BC538E3F488F390C958E03C863C` |
 | `docs/managed-proposals/012_hosted_access_helpers.sql` | `4E8B2EE75382AD56242C86B740512A6E2C11802D6018737CF624239B9E14B87F` |
+| `docs/managed-proposals/015_profile_provisioning.sql` | `A5255617654F8DF39BFDB59975D5D7CE19F8848C8CB5526C2B8F40075A66F17C` |
 | `docs/managed-proposals/002_owner_controls.sql` | `6A86039011CC3780B3B2B8FECBB6321523BE2F54FE350E7B54F0AC200180D184` |
 | `docs/managed-proposals/003_support_routing.sql` | `02A27F048205D1077C1F29BD1E5EE1875E1FF2451E284CFBCCA88CA80D50458A` |
 | `docs/managed-proposals/005_hosted_authorization_reconciliation.sql` | `1C256C6A40E7E94DA5145A05A36204E9AD4880562DA00D29E8864725B530FB52` |
 | `docs/managed-proposals/013_hosted_realtime_publication.sql` | `0FCEAD74E66A29B406A800168F0ADA2FB8CF312C9798068810861525A81FC0D2` |
 | `scripts/hosted-authorization-upgrade-postflight.sql` | `70E91E517800EFB37710701E377DCC0A8E35F409F4DB80C8828671A86D919CEB` |
+| `scripts/hosted-profile-provisioning-postflight.sql` | `C8AD261DC16671099DAD2584AE11A0A47FCFC2053DCDEC97BFC360142B340CE6` |
 
 ## Backup and recovery gate
 
-The [staging backup and recovery assessment](STAGING_BACKUP_AND_RECOVERY.md)
-records the local tool and disk findings. PostgreSQL tools 17.6 are installed;
-the Supabase CLI is not on `PATH`. E: is FAT32 with about 10.78 GiB free, and
-its encryption state could not be read without elevation. No encrypted target
-or backup custodian has been approved; no authenticated export or restore
-rehearsal has occurred. **Hosted SQL remains NO-GO.**
-
-The Supabase Free plan has no automatic daily backup. The CLI `db dump` default
-excludes managed Auth/Storage/extension schemas and data, so it is not a
-complete recovery artifact by itself. A full database archive must be checked
-for Auth identities, owner/audit data, schema/data, functions, triggers,
-grants, policies and migration history; actual Storage object bytes require a
-separate export. Use only an approved encrypted destination outside Git and
-perform restore rehearsals in a new authorized isolated target, never over
-staging. The operator must approve custody, connection method, and restore
-target before those steps.
+The operator reports completion and checksum verification of the canonical
+staging logical archive and its independent encrypted backup copy. The
+separately authorized recovery project passed a synthetic-schema rehearsal and
+public-schema comparison. This does **not** establish restoration of real
+staging Auth identities, owner/audit rows, business records, Vault ciphertext,
+or functional MFA/AAL2. Those data-portability requirements remain open, and
+the recovery project is not a substitute for staging. **Hosted staging SQL
+remains NO-GO** until a current preflight, recovery point, approval, and freeze
+are reconfirmed.
 
 ## Verification boundary
 
@@ -100,8 +96,8 @@ local simulation, not hosted acceptance.
 | Operator-reported staging preflight | **COMPLETED AND VERIFIED as supplied by operator**; not independently connected |
 | Earlier exact-head CI run 51917373915 | **COMPLETED AND VERIFIED** for starting commit `4e02268...` |
 | Updated SQL guardrails and regression tests | **Implemented; local regression and current-head CI evidence recorded in the engineering checkpoint** |
-| Encrypted backup custody / full export | **BLOCKED BY OPERATOR APPROVAL** |
-| Restore rehearsal | **NOT PERFORMED** |
+| Encrypted logical export and independent encrypted copy | **REPORTED CHECKSUM-VERIFIED; preserve artifacts** |
+| Real staging-data/Auth/MFA restore rehearsal | **NOT ACCEPTED; synthetic-schema-only recovery passed** |
 | Hosted SQL upgrade / hosted auth and Realtime acceptance | **NOT APPLIED / NOT VERIFIED** |
 | Fresh owner AAL2, dashboard access, `STAFF_POLICY_VERIFIED` | **NOT VERIFIED; keep the flag unset** |
 | Production, live payments, and transport | **NO-GO / deferred** |
