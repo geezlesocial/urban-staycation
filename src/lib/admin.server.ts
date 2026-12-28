@@ -21,7 +21,11 @@ import { z } from "zod";
 import { isServiceRoleSupabaseKey } from "./supabase-key";
 import { emailNotificationEvents } from "./email-templates";
 import { guestStayRequestsReady, readStayRequestsForBookings } from "./stay-requests.server";
-import { createUnitMaintenanceTask, loadUnitOperations, transitionUnitOperationalTask } from "./unit-operations.server";
+import {
+  createUnitMaintenanceTask,
+  loadUnitOperations,
+  transitionUnitOperationalTask,
+} from "./unit-operations.server";
 
 const emailTemplateSnapshotSchema = z.object({
   eventType: z.enum(emailNotificationEvents),
@@ -863,9 +867,10 @@ export async function loadAdmin(
           : query.eq("status", "pending_request");
       }
       const bookingRows = checked(await query.range(offset, end));
-      const unitOperations = section === "bookings"
-        ? await loadUnitOperations(caller)
-        : { ready: false as const, tasks: [], units: [] };
+      const unitOperations =
+        section === "bookings"
+          ? await loadUnitOperations(caller)
+          : { ready: false as const, tasks: [], units: [] };
       const stayRequests = guestStayRequestsReady()
         ? await readStayRequestsForBookings(
             caller,

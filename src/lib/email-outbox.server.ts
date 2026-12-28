@@ -242,6 +242,15 @@ function templateValues(
       version: String(version),
     };
   }
+  if (event.event_type.startsWith("operations.task_")) {
+    const taskType = requiredText("taskType");
+    if (taskType !== "housekeeping" && taskType !== "maintenance")
+      throw new Error("EMAIL_TEMPLATE_VALUE_MISSING");
+    return {
+      taskReference: requiredText("taskReference"),
+      taskType: taskType === "housekeeping" ? "housekeeping" : "maintenance",
+    };
+  }
   throw new Error("EMAIL_TEMPLATE_INVALID");
 }
 

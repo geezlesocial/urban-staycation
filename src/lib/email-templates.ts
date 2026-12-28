@@ -19,6 +19,11 @@ export const emailNotificationEvents = [
   "stay_request.approved_pending_reconciliation",
   "stay_request.declined",
   "stay_request.withdrawn",
+  "operations.task_created",
+  "operations.task_assigned",
+  "operations.task_ready_for_inspection",
+  "operations.task_rework_requested",
+  "operations.task_completed",
 ] as const;
 export type EmailNotificationEvent = (typeof emailNotificationEvents)[number];
 
@@ -94,6 +99,11 @@ const variables: Record<EmailNotificationEvent, readonly string[]> = {
     "status",
     "version",
   ],
+  "operations.task_created": ["taskReference", "taskType"],
+  "operations.task_assigned": ["taskReference", "taskType"],
+  "operations.task_ready_for_inspection": ["taskReference", "taskType"],
+  "operations.task_rework_requested": ["taskReference", "taskType"],
+  "operations.task_completed": ["taskReference", "taskType"],
 };
 
 export const defaultEmailTemplates: Record<EmailNotificationEvent, EmailTemplate> = {
@@ -215,6 +225,36 @@ export const defaultEmailTemplates: Record<EmailNotificationEvent, EmailTemplate
     eventType: "stay_request.withdrawn",
     subject: "Stay request {{requestReference}} withdrawn",
     text: "Your {{requestType}} request for reservation {{bookingReference}} was withdrawn.",
+    version: 1,
+  },
+  "operations.task_created": {
+    eventType: "operations.task_created",
+    subject: "Housekeeping task {{taskReference}} ready for assignment",
+    text: "A completed check-out created a housekeeping task. Sign in to assign and track the unit turnover.",
+    version: 1,
+  },
+  "operations.task_assigned": {
+    eventType: "operations.task_assigned",
+    subject: "Operational task {{taskReference}} assigned",
+    text: "A {{taskType}} task was assigned to you. Sign in to view its schedule and status.",
+    version: 1,
+  },
+  "operations.task_ready_for_inspection": {
+    eventType: "operations.task_ready_for_inspection",
+    subject: "Task {{taskReference}} needs inspection",
+    text: "A {{taskType}} task is ready for an independent inspection. Sign in to review the unit.",
+    version: 1,
+  },
+  "operations.task_rework_requested": {
+    eventType: "operations.task_rework_requested",
+    subject: "Task {{taskReference}} needs more work",
+    text: "The {{taskType}} task needs additional work before it can be marked ready. Sign in to review the task.",
+    version: 1,
+  },
+  "operations.task_completed": {
+    eventType: "operations.task_completed",
+    subject: "Task {{taskReference}} passed inspection",
+    text: "The {{taskType}} task passed inspection. Sign in to review the updated unit readiness.",
     version: 1,
   },
 };

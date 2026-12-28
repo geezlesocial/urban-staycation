@@ -347,17 +347,19 @@ export const editSchema = z.discriminatedUnion("kind", [
       message: "Guest verification is required only for check-in.",
       path: ["guestVerified"],
     }),
-  z.object({
-    kind: z.literal("unit_maintenance_task"),
-    unitId: id,
-    startsOn: z.iso.date(),
-    endsOn: z.iso.date(),
-    title: title.max(120),
-    idempotencyKey: z.uuid(),
-  }).refine((command) => command.startsOn < command.endsOn, {
-    message: "The maintenance end date must follow its start date.",
-    path: ["endsOn"],
-  }),
+  z
+    .object({
+      kind: z.literal("unit_maintenance_task"),
+      unitId: id,
+      startsOn: z.iso.date(),
+      endsOn: z.iso.date(),
+      title: title.max(120),
+      idempotencyKey: z.uuid(),
+    })
+    .refine((command) => command.startsOn < command.endsOn, {
+      message: "The maintenance end date must follow its start date.",
+      path: ["endsOn"],
+    }),
   z
     .object({
       kind: z.literal("unit_task"),

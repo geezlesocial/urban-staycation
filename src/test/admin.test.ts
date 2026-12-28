@@ -421,8 +421,12 @@ describe("Staff authorisation", () => {
         .success,
     ).toBe(false);
     expect(
-      editSchema.safeParse({ ...assignment, action: "inspection_fail", assigneeId: undefined, note: "Needs rework" })
-        .success,
+      editSchema.safeParse({
+        ...assignment,
+        action: "inspection_fail",
+        assigneeId: undefined,
+        note: "Needs rework",
+      }).success,
     ).toBe(true);
   });
 });

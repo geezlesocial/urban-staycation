@@ -312,6 +312,46 @@ describe("notification email worker", () => {
     );
   });
 
+  it("renders operational task notices using only the task reference and enum type", async () => {
+    const operational = {
+      ...event,
+      event_key: "synthetic-unit-task-assigned",
+      event_type: "operations.task_assigned",
+      booking_reference: "OPS-ABC1234567",
+      payload: {
+        taskReference: "OPS-ABC1234567",
+        taskType: "housekeeping",
+        note: "Private operational notes are not template variables.",
+      },
+    };
+    const operationalConfig = {
+      ...config,
+      templates: {
+        ...config.templates,
+        "operations.task_assigned": {
+          eventType: "operations.task_assigned" as const,
+          subject: "Operational task {{taskReference}} assigned",
+          text: "A {{taskType}} task was assigned to you.",
+        },
+      },
+    };
+    const { database } = makeDatabase([operational], operationalConfig);
+    const send = vi.fn(async () => ({
+      provider: "resend" as const,
+      providerMessageId: "synthetic-unit-task-notice-id",
+    }));
+    const result = await runNotificationEmailWorker({ database, env, send });
+    expect(result).toMatchObject({ status: "processed", claimed: 1, sent: 1, failed: 0 });
+    expect(send).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        subject: "Operational task OPS-ABC1234567 assigned",
+        text: "A housekeeping task was assigned to you.",
+      }),
+      { pipelineAccepted: true, enabled: true },
+    );
+  });
+
   it("records transient provider failure as retryable without exposing provider details", async () => {
     const { database, rpc } = makeDatabase();
     const send = vi.fn(async () => {

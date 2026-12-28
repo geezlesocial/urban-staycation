@@ -6,9 +6,14 @@ const proposal = readFileSync(
   new URL("../docs/managed-proposals/025_housekeeping_maintenance_operations.sql", import.meta.url),
   "utf8",
 );
+const notificationProposal = readFileSync(
+  new URL("../docs/managed-proposals/026_unit_operations_notifications.sql", import.meta.url),
+  "utf8",
+);
 
 export async function runUnitOperationalFoundationCheck(db) {
   await db.unsafe(proposal);
+  await db.unsafe(notificationProposal);
   const [ownerRow] = await db`
     select r.user_id from public.user_roles r
     join auth.users u on u.id=r.user_id
@@ -89,7 +94,8 @@ export async function runUnitOperationalFoundationCheck(db) {
 
   const checkoutKey = randomUUID();
   const [checkout] = await managerCall(
-    (sql) => sql`select public.perform_staff_booking_operation(${booking},'check_out',${checkoutKey},false) as status`,
+    (sql) =>
+      sql`select public.perform_staff_booking_operation(${booking},'check_out',${checkoutKey},false) as status`,
   );
   assert.equal(checkout.status, "checked_out");
   const [taskRow] = await db`
@@ -100,6 +106,21 @@ export async function runUnitOperationalFoundationCheck(db) {
   assert.equal(taskRow.status, "pending");
   assert.equal(taskRow.state, "turnover");
   const task = taskRow.id;
+  const [createdNotice] = await db`
+    select recipient_user_id,payload from public.notification_outbox
+    where event_type='operations.task_created' and payload->>'taskReference'=
+      ${`OPS-${task.replaceAll("-", "").slice(0, 10).toUpperCase()}`}
+      and recipient_user_id=${manager}`;
+  assert.equal(createdNotice.recipient_user_id, manager);
+  assert.equal(createdNotice.payload.taskType, "housekeeping");
+  assert.equal(
+    (
+      await db`select count(*)::int as count from public.notification_outbox
+      where event_type='operations.task_created' and recipient_user_id=${otherManager}`
+    )[0].count,
+    0,
+    "housekeeping notifications must not cross property boundaries",
+  );
 
   const blockedBooking = randomUUID();
   await db`
@@ -122,19 +143,32 @@ export async function runUnitOperationalFoundationCheck(db) {
   );
 
   assert.equal(
-    (await managerCall((sql) => sql`select count(*)::int as count from public.unit_operational_tasks`))[0]
-      .count,
+    (
+      await managerCall(
+        (sql) => sql`select count(*)::int as count from public.unit_operational_tasks`,
+      )
+    )[0].count,
     1,
   );
   assert.equal(
-    (await asUser(otherManager, "aal2", (sql) => sql`select count(*)::int as count
-      from public.unit_operational_tasks`))[0].count,
+    (
+      await asUser(
+        otherManager,
+        "aal2",
+        (sql) => sql`select count(*)::int as count
+      from public.unit_operational_tasks`,
+      )
+    )[0].count,
     0,
     "another property's manager must not see this task",
   );
   await assert.rejects(
-    asUser(manager, "aal2", (sql) => sql`insert into public.unit_operational_tasks(
-      unit_id,task_type,title,scheduled_for) values(${firstUnit},'housekeeping','Unauthorized',now())`),
+    asUser(
+      manager,
+      "aal2",
+      (sql) => sql`insert into public.unit_operational_tasks(
+      unit_id,task_type,title,scheduled_for) values(${firstUnit},'housekeeping','Unauthorized',now())`,
+    ),
     /permission denied/,
   );
   await assert.rejects(
@@ -152,6 +186,15 @@ export async function runUnitOperationalFoundationCheck(db) {
       ${task},'assign',${housekeeper},1,${assignKey},null) as status`,
   );
   assert.equal(assigned.status, "assigned");
+  assert.equal(
+    (
+      await db`select count(*)::int as count from public.notification_outbox
+      where event_type='operations.task_assigned' and recipient_user_id=${housekeeper}
+        and payload->>'taskReference'=${`OPS-${task.replaceAll("-", "").slice(0, 10).toUpperCase()}`}`
+    )[0].count,
+    1,
+    "assignment notifications must be queued in the assignment transaction",
+  );
   const [assignmentReplay] = await managerCall(
     (sql) => sql`select public.transition_unit_operational_task(
       ${task},'assign',${housekeeper},1,${assignKey},null) as status`,
@@ -174,6 +217,14 @@ export async function runUnitOperationalFoundationCheck(db) {
       ${task},'work_completed',null,3,${randomUUID()},null) as status`,
   );
   assert.equal(workComplete.status, "needs_inspection");
+  assert.equal(
+    (
+      await db`select count(*)::int as count from public.notification_outbox
+      where event_type='operations.task_ready_for_inspection'
+        and recipient_user_id=${manager}`
+    )[0].count,
+    1,
+  );
   await assert.rejects(
     housekeeperCall(
       (sql) => sql`select public.transition_unit_operational_task(
@@ -194,6 +245,14 @@ export async function runUnitOperationalFoundationCheck(db) {
       ${task},'inspection_fail',null,4,${randomUUID()},'Bathroom needs another clean') as status`,
   );
   assert.equal(failedInspection.status, "in_progress");
+  assert.equal(
+    (
+      await db`select count(*)::int as count from public.notification_outbox
+      where event_type='operations.task_rework_requested'
+        and recipient_user_id=${housekeeper}`
+    )[0].count,
+    1,
+  );
   const [recleaned] = await housekeeperCall(
     (sql) => sql`select public.transition_unit_operational_task(
       ${task},'work_completed',null,5,${randomUUID()},null) as status`,
@@ -205,13 +264,21 @@ export async function runUnitOperationalFoundationCheck(db) {
       ${task},'inspection_pass',null,6,${passKey},null) as status`,
   );
   assert.equal(inspected.status, "completed");
+  assert.equal(
+    (
+      await db`select count(*)::int as count from public.notification_outbox
+      where event_type='operations.task_completed' and recipient_user_id=${housekeeper}`
+    )[0].count,
+    1,
+  );
   const [passReplay] = await managerCall(
     (sql) => sql`select public.transition_unit_operational_task(
       ${task},'inspection_pass',null,6,${passKey},null) as status`,
   );
   assert.equal(passReplay.status, "completed");
   assert.equal(
-    (await db`select state from public.unit_operational_status where unit_id=${firstUnit}`)[0].state,
+    (await db`select state from public.unit_operational_status where unit_id=${firstUnit}`)[0]
+      .state,
     "ready",
   );
   await db`update public.bookings set status='checked_in' where id=${blockedBooking}`;
@@ -293,17 +360,21 @@ export async function runUnitOperationalFoundationCheck(db) {
 
   const futureKey = randomUUID();
   const createFutureMaintenance = () =>
-    managerCall((sql) => sql`select public.create_unit_maintenance_task(
-      ${secondUnit},current_date+5,current_date+6,'Future inspection',${futureKey}) as id`);
+    managerCall(
+      (sql) => sql`select public.create_unit_maintenance_task(
+      ${secondUnit},current_date+5,current_date+6,'Future inspection',${futureKey}) as id`,
+    );
   const concurrent = await Promise.all([createFutureMaintenance(), createFutureMaintenance()]);
   assert.equal(concurrent[0][0].id, concurrent[1][0].id);
   assert.equal(
-    (await db`select count(*)::int as count from public.unit_operational_tasks
-      where creation_key=${futureKey}`)[0].count,
+    (
+      await db`select count(*)::int as count from public.unit_operational_tasks
+      where creation_key=${futureKey}`
+    )[0].count,
     1,
   );
 
   console.log(
-    "PASS housekeeping and maintenance operations: atomic checkout task creation, turnover check-in gate, property-scoped RLS, AAL2 authorization, assignment, inspection/rework, idempotency, version conflict, maintenance inventory exclusion and concurrent duplicate suppression",
+    "PASS housekeeping and maintenance operations: atomic checkout tasks, property-scoped transactional notifications, turnover check-in gate, AAL2 authorization, assignment, inspection/rework, idempotency, version conflict, maintenance inventory exclusion and concurrent duplicate suppression",
   );
 }

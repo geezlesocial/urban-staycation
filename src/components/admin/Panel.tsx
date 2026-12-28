@@ -266,8 +266,8 @@ function UnitOperationsQueue({
     <section className={card} aria-label="Housekeeping and maintenance">
       <h2 className="text-lg font-semibold">Housekeeping and maintenance</h2>
       <p className="text-muted-foreground">
-        Check-out creates turnover work. Units stay unavailable for check-in until inspection passes.
-        Maintenance blocks use the reservation overlap guard.
+        Check-out creates turnover work. Units stay unavailable for check-in until inspection
+        passes. Maintenance blocks use the reservation overlap guard.
       </p>
       <Form
         action="Schedule maintenance"
@@ -365,7 +365,10 @@ function Reservations({
   save,
   decide,
   userId,
-}: { data: Extract<DeskData, { section: "bookings" | "notifications" }>; userId: string } & Actions) {
+}: {
+  data: Extract<DeskData, { section: "bookings" | "notifications" }>;
+  userId: string;
+} & Actions) {
   const cache = useQueryClient();
   const requestReview = useMutation({
     mutationFn: (data: Parameters<typeof reviewStayRequest>[0]["data"]) =>
@@ -556,7 +559,10 @@ function Reservations({
                     return;
                   if (["check_in", "check_out", "complete", "no_show"].includes(button.value)) {
                     const operation = button.value as
-                      "check_in" | "check_out" | "complete" | "no_show";
+                      | "check_in"
+                      | "check_out"
+                      | "complete"
+                      | "no_show";
                     const guestVerified =
                       operation === "check_in" &&
                       new FormData(event.currentTarget).get("guestVerified") === "on";
@@ -690,7 +696,13 @@ function CheckPayment({ id }: { id: string }) {
   );
 }
 
-function Content({ data, save, decide, role, userId }: { data: DeskData; role: StaffRole; userId: string } & Actions) {
+function Content({
+  data,
+  save,
+  decide,
+  role,
+  userId,
+}: { data: DeskData; role: StaffRole; userId: string } & Actions) {
   switch (data.section) {
     case "dashboard":
       return (
@@ -1523,7 +1535,7 @@ export function Panel({
       ) : (
         data && (
           <fieldset className="min-w-0 space-y-4" disabled={mutation.isPending} key={offset}>
-          <Content data={data} save={save} decide={mutation.mutate} role={role} userId={userId} />
+            <Content data={data} save={save} decide={mutation.mutate} role={role} userId={userId} />
             {"rows" in data && (
               <>
                 {data.rows.length === 0 && <p className={card}>No matching records.</p>}

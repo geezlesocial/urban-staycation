@@ -51,13 +51,25 @@ describe("email notification templates", () => {
       "status",
     ]);
     expect(emailTemplateVariables("message.unread")).toEqual(["supportReference"]);
-    expect(emailNotificationEvents.slice(-5)).toEqual([
+    expect(emailNotificationEvents.filter((type) => type.startsWith("stay_request."))).toEqual([
       "stay_request.submitted",
       "stay_request.information_requested",
       "stay_request.approved_pending_reconciliation",
       "stay_request.declined",
       "stay_request.withdrawn",
     ]);
+    expect(emailNotificationEvents.filter((type) => type.startsWith("operations.task_"))).toEqual([
+      "operations.task_created",
+      "operations.task_assigned",
+      "operations.task_ready_for_inspection",
+      "operations.task_rework_requested",
+      "operations.task_completed",
+    ]);
+    for (const eventType of emailNotificationEvents.filter((type) =>
+      type.startsWith("operations.task_"),
+    )) {
+      expect(emailTemplateVariables(eventType)).toEqual(["taskReference", "taskType"]);
+    }
     for (const eventType of emailNotificationEvents.filter((type) =>
       type.startsWith("stay_request."),
     )) {

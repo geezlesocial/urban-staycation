@@ -48,7 +48,7 @@ checked_out -> completed` and `confirmed -> no_show`, with terminal states
   path is removed. The notification contract queues check-in on `checked_in`,
   check-out on `checked_out`, and an eligible review invitation on `completed`.
 
-### Housekeeping and maintenance — Proposal 025
+### Housekeeping and maintenance — Proposals 025 and 026
 
 - A committed check-out event creates one pending turnover task per allocated
   unit in the same transaction and moves the unit to `turnover`.
@@ -69,8 +69,16 @@ checked_out -> completed` and `confirmed -> no_show`, with terminal states
   task creation, the check-in readiness guard, property-scoped RLS, AAL2,
   assignment, inspection/rework, idempotency, stale versions, maintenance
   overlap rejection, and concurrent duplicate suppression. The proposal is
-  not applied to a hosted database and its UI and task email notifications
-  remain separate work.
+  not applied to a hosted database. The protected administrator queue and
+  controls are implemented behind the managed readiness gate.
+- Proposal 026 queues deduplicated notices in the same transaction as
+  housekeeping task creation, assignment, inspection readiness, rework, and
+  successful inspection. Recipients are property scoped, demo stays are
+  suppressed, and private work notes are excluded from email payloads. The
+  email worker remains disabled unless its existing delivery gates pass.
+- Disposable PostgreSQL tests verify task event/outbox transaction coupling,
+  recipient property isolation, idempotent assignment notices, and each task
+  decision event. No provider delivery is attempted.
 
 ## Disposable PostgreSQL evidence
 
@@ -91,10 +99,11 @@ hosted MFA/RLS behavior, or activate outbound delivery.
 
 ## Remaining operations work
 
-- The property-scoped housekeeping and maintenance contracts now exist in
-  Proposal 025. Admin/vendor operational calendars, renter-facing readiness
-  updates, task notifications, assignment screens, and hosted acceptance still
-  need implementation. No dashboard or hosted readiness claim is implied.
+- Proposals 025 and 026 define property-scoped housekeeping and maintenance
+  operations, transactional task notices, and the protected administrator
+  queue. The admin features remain gated pending managed acceptance. Renter
+  readiness and operational decision history, vendor operations screens,
+  operational calendars, and hosted acceptance remain open.
 - Proposal 025 uses scheduled maintenance inventory blocks and a `maintenance`
   state for units out of service; it does not model work-order parts, vendor
   invoices, or repair-cost accounting.
@@ -107,11 +116,13 @@ hosted MFA/RLS behavior, or activate outbound delivery.
 - The admin desk has state-aware operation controls; renter screens still need
   fuller arrival/check-out instructions and operational decision history. The
   vendor operations UI remains blocked by its existing marketplace gate.
-- Proposals 016–021 provide a disabled transactional email foundation, booking
-  lifecycle events, account preferences, and audited retry protections. Sender
-  and domain verification, synthetic test email, signed provider webhooks,
-  richer delivery diagnostics, refund events, and request/housekeeping notices
-  remain open. Ambiguous provider outcomes must never be retried automatically.
+- Proposals 016–021 and 024–026 provide a disabled transactional email
+  foundation, booking and stay-request events, account preferences, audited
+  retry protections, and operational task notices. Sender and domain
+  verification, synthetic test email, signed provider webhooks, richer delivery
+  diagnostics, and provider delivery acceptance remain open. Refund notices
+  are intentionally blocked until a reconciled refund contract exists.
+  Ambiguous provider outcomes must never be retried automatically.
 - The booking transition requires settled ledger total to equal the quoted
   amount exactly. Any future fees, deposits, refunds, or credits need a
   separately accepted accounting reconciliation contract before changing that

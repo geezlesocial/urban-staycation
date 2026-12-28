@@ -3,9 +3,7 @@ import { requireStaff } from "./access.server";
 import { currentPolicy, limitActions, securityEvent } from "./policy.server";
 
 export function unitOperationsReady() {
-  return (
-    process.env["MANAGED_UNIT_OPERATIONS_RPC_READY"] === "true" && currentPolicy().allowed
-  );
+  return process.env["MANAGED_UNIT_OPERATIONS_RPC_READY"] === "true" && currentPolicy().allowed;
 }
 
 export type UnitOperationalTask = {
@@ -32,8 +30,14 @@ type RpcError = { message?: string };
 type TaskReader = {
   from(name: "unit_operational_tasks"): {
     select(columns: string): {
-      order(column: "scheduled_for", options: { ascending: boolean }): {
-        limit(count: number): Promise<{ data: Array<Omit<UnitOperationalTask, "unit_name" | "property_name">> | null; error: RpcError | null }>;
+      order(
+        column: "scheduled_for",
+        options: { ascending: boolean },
+      ): {
+        limit(count: number): Promise<{
+          data: Array<Omit<UnitOperationalTask, "unit_name" | "property_name">> | null;
+          error: RpcError | null;
+        }>;
       };
     };
   };
@@ -49,7 +53,9 @@ function reader(caller: Caller) {
 
 function readyOrThrow() {
   if (!unitOperationsReady())
-    throw new Error("Housekeeping and maintenance actions are unavailable until their managed security contract passes acceptance.");
+    throw new Error(
+      "Housekeeping and maintenance actions are unavailable until their managed security contract passes acceptance.",
+    );
 }
 
 function operationError(error: RpcError | null) {
@@ -69,7 +75,8 @@ function operationError(error: RpcError | null) {
     return "You or the selected assignee do not have access to this property task.";
   if (message.includes("INSPECTION_NOTE_REQUIRED"))
     return "Add the inspection finding before returning this task for rework.";
-  if (message.includes("INPUT_INVALID")) return "The task details are invalid. Review the dates and description.";
+  if (message.includes("INPUT_INVALID"))
+    return "The task details are invalid. Review the dates and description.";
   return "The property operation was not recorded. Refresh the task queue and review its current version.";
 }
 
@@ -78,23 +85,21 @@ export async function loadUnitOperations(caller: Caller) {
   const client = reader(caller);
   const result = await client
     .from("unit_operational_tasks")
-    .select(
-      "id,unit_id,booking_id,task_type,status,title,scheduled_for,assigned_user_id,version",
-    )
+    .select("id,unit_id,booking_id,task_type,status,title,scheduled_for,assigned_user_id,version")
     .order("scheduled_for", { ascending: true })
     .limit(100);
   if (result.error) throw new Error("The property operations queue could not be loaded.");
   const tasks = result.data ?? [];
   const unitIds = [...new Set(tasks.map((task) => task.unit_id))];
   const unitsResult = unitIds.length
-    ? await caller.supabase
-        .from("units")
-        .select("id,name,properties(name)")
-        .in("id", unitIds)
+    ? await caller.supabase.from("units").select("id,name,properties(name)").in("id", unitIds)
     : { data: [], error: null };
   if (unitsResult.error) throw new Error("Property unit details could not be loaded.");
   const unitMap = new Map(
-    (unitsResult.data ?? []).map((unit) => [unit.id, { name: unit.name, property: unit.properties.name }]),
+    (unitsResult.data ?? []).map((unit) => [
+      unit.id,
+      { name: unit.name, property: unit.properties.name },
+    ]),
   );
   const shapedTasks = tasks.map((task) => {
     const unit = unitMap.get(task.unit_id);
@@ -124,7 +129,13 @@ export async function loadUnitOperations(caller: Caller) {
 
 export async function createUnitMaintenanceTask(
   caller: Caller,
-  command: { unitId: string; startsOn: string; endsOn: string; title: string; idempotencyKey: string },
+  command: {
+    unitId: string;
+    startsOn: string;
+    endsOn: string;
+    title: string;
+    idempotencyKey: string;
+  },
 ) {
   await requireStaff(caller, "bookings");
   readyOrThrow();
@@ -136,7 +147,8 @@ export async function createUnitMaintenanceTask(
     p_title: command.title,
     p_idempotency_key: command.idempotencyKey,
   });
-  if (result.error || typeof result.data !== "string") throw new Error(operationError(result.error));
+  if (result.error || typeof result.data !== "string")
+    throw new Error(operationError(result.error));
   securityEvent("staff_write", "unit_maintenance:create");
   return result.data;
 }
@@ -163,7 +175,8 @@ export async function transitionUnitOperationalTask(
     p_operation_key: command.operationKey,
     p_note: command.note ?? null,
   });
-  if (result.error || typeof result.data !== "string") throw new Error(operationError(result.error));
+  if (result.error || typeof result.data !== "string")
+    throw new Error(operationError(result.error));
   securityEvent("staff_write", `unit_operation:${command.action}`);
   return result.data;
 }
