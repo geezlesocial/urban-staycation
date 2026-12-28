@@ -505,7 +505,14 @@ export async function edit(caller: Caller, command: Edit) {
       break;
     }
     case "unit_task": {
-      await transitionUnitOperationalTask(caller, command);
+      await transitionUnitOperationalTask(caller, {
+        taskId: command.taskId,
+        action: command.action,
+        expectedVersion: command.expectedVersion,
+        operationKey: command.operationKey,
+        ...(command.assigneeId ? { assigneeId: command.assigneeId } : {}),
+        ...(command.note ? { note: command.note } : {}),
+      });
       break;
     }
     case "offer": {
