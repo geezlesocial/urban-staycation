@@ -348,7 +348,7 @@ export async function runHostedAuthorizationBaselineCheck({ port, password }) {
       events: (await tx`select id from public.payment_events where payment_id=${payment.id}`)
         .length,
     }));
-    const supportPaymentReads = await asUser(ids.support, async (tx) => ({
+    const supportPaymentReads = await asUser(ids.supportA, async (tx) => ({
       payments: (await tx`select id from public.payments where id=${payment.id}`).length,
       events: (await tx`select id from public.payment_events where payment_id=${payment.id}`)
         .length,
