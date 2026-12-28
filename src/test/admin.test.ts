@@ -400,7 +400,7 @@ describe("Staff authorisation", () => {
       startsOn: "2027-01-01",
       endsOn: "2027-01-03",
       title: "Inspect water heater",
-      idempotencyKey: "test-maintenance-idempotency",
+      idempotencyKey: id,
     };
     expect(editSchema.safeParse(maintenance).success).toBe(true);
     expect(editSchema.safeParse({ ...maintenance, endsOn: maintenance.startsOn }).success).toBe(
@@ -412,7 +412,7 @@ describe("Staff authorisation", () => {
       action: "assign",
       assigneeId: id,
       expectedVersion: 1,
-      operationKey: "test-unit-task-assignment",
+      operationKey: id,
     };
     expect(editSchema.safeParse(assignment).success).toBe(true);
     expect(editSchema.safeParse({ ...assignment, assigneeId: undefined }).success).toBe(false);

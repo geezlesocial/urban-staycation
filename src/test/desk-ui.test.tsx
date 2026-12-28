@@ -46,6 +46,9 @@ vi.mock("@/integrations/supabase/client", () => ({
 }));
 
 const id = "22222222-3333-4444-8555-666666666666";
+const propertyId = "33333333-4444-4555-8666-777777777777";
+const teammateId = "44444444-5555-4666-8777-888888888888";
+const unrelatedId = "55555555-6666-4777-8888-999999999999";
 function wrapper() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return function Cache({ children }: { children: ReactNode }) {
@@ -122,6 +125,13 @@ describe("Staff desk forms", () => {
           payments: [],
         },
       ],
+      unitOperations: {
+        ready: false,
+        assignmentDirectoryReady: false,
+        tasks: [],
+        units: [],
+        assignees: [],
+      },
     });
     render(<Panel section="bookings" userId={id} role="staff" />, { wrapper: wrapper() });
     fireEvent.click(await screen.findByText(/MUS-12345678/));
@@ -133,6 +143,68 @@ describe("Staff desk forms", () => {
       expect(api.decide).toHaveBeenCalledWith({ data: { bookingId: id, next, note: "" } }),
     );
     expect(api.edit).not.toHaveBeenCalled();
+  });
+
+  it("assigns an operational task only to a listed same-property teammate", async () => {
+    vi.stubGlobal("crypto", { randomUUID: () => id });
+    api.edit.mockResolvedValue(undefined);
+    api.load.mockResolvedValue({
+      section: "bookings",
+      rows: [],
+      unitOperations: {
+        ready: true,
+        assignmentDirectoryReady: true,
+        units: [],
+        assignees: [
+          {
+            property_id: propertyId,
+            user_id: teammateId,
+            display_name: "Housekeeping teammate",
+            role: "housekeeping",
+          },
+          {
+            property_id: "66666666-7777-4888-9999-aaaaaaaaaaaa",
+            user_id: unrelatedId,
+            display_name: "Other property teammate",
+            role: "housekeeping",
+          },
+        ],
+        tasks: [
+          {
+            id,
+            unit_id: "77777777-8888-4999-aaaa-bbbbbbbbbbbb",
+            property_id: propertyId,
+            booking_id: null,
+            task_type: "maintenance",
+            status: "pending",
+            title: "Inspect the water heater",
+            scheduled_for: "2030-06-01T09:00:00.000Z",
+            assigned_user_id: null,
+            version: 1,
+            unit_name: "Unit 3",
+            property_name: "Sample stay",
+            history: [],
+          },
+        ],
+      },
+    });
+    render(<Panel section="bookings" userId={id} role="admin" />, { wrapper: wrapper() });
+    const assignee = await screen.findByLabelText("Assign to");
+    expect(within(assignee).queryByText("Other property teammate · housekeeping")).toBeNull();
+    fireEvent.change(assignee, { target: { value: teammateId } });
+    fireEvent.click(screen.getByRole("button", { name: "Assign task" }));
+    await waitFor(() =>
+      expect(api.edit).toHaveBeenCalledWith({
+        data: {
+          kind: "unit_task",
+          taskId: id,
+          action: "assign",
+          assigneeId: teammateId,
+          expectedVersion: 1,
+          operationKey: id,
+        },
+      }),
+    );
   });
 });
 
