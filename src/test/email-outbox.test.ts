@@ -31,6 +31,11 @@ const config = {
       subject: "Payment {{bookingReference}}",
       text: "Received {{amount}} for {{bookingReference}}",
     },
+    "booking.cancelled": {
+      eventType: "booking.cancelled",
+      subject: "Reservation {{bookingReference}} cancelled",
+      text: "The reservation dates were {{arrival}} through {{departure}}.",
+    },
   },
 };
 
@@ -45,9 +50,10 @@ const event = {
   lease_token: "synthetic-lease-token",
 };
 
-function makeDatabase(rows: unknown[] = [event]) {
+function makeDatabase(rows: unknown[] = [event], workerConfig = config) {
   const rpc = vi.fn(async (name: string) => {
-    if (name === "read_notification_email_worker_config") return { data: config, error: null };
+    if (name === "read_notification_email_worker_config")
+      return { data: workerConfig, error: null };
     if (name === "claim_notification_email_batch") return { data: rows, error: null };
     if (name === "finish_notification_email_delivery") return { data: true, error: null };
     return { data: null, error: new Error("unexpected rpc") };
@@ -122,6 +128,31 @@ describe("notification email worker", () => {
         p_error_code: null,
         p_retryable: false,
       }),
+    );
+  });
+
+  it("renders a cancellation event with the booking identity and dates", async () => {
+    const cancelled = {
+      ...event,
+      event_key: "synthetic-booking-cancelled",
+      event_type: "booking.cancelled",
+      payload: { arrival: "2030-04-12", departure: "2030-04-15" },
+    };
+    const { database } = makeDatabase([cancelled]);
+    const send = vi.fn(async () => ({
+      provider: "resend" as const,
+      providerMessageId: "synthetic-cancellation-id",
+    }));
+    const result = await runNotificationEmailWorker({ database, env, send });
+    expect(result).toMatchObject({ status: "processed", claimed: 1, sent: 1, failed: 0 });
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: "resend", from: "stay@example.test" }),
+      expect.objectContaining({
+        to: "guest@example.test",
+        subject: "Reservation MUS-12345678 cancelled",
+        text: "The reservation dates were 2030-04-12 through 2030-04-15.",
+      }),
+      { pipelineAccepted: true, enabled: true },
     );
   });
 

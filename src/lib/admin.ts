@@ -392,7 +392,7 @@ export const editSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("email_template"),
-      eventType: z.enum(["payment.confirmed", "booking.amended"]),
+      eventType: z.enum(["payment.confirmed", "booking.amended", "booking.cancelled"]),
       subject: z.string().min(1).max(180),
       text: z.string().min(1).max(10_000),
       expectedVersion: z.int().positive(),

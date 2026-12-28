@@ -55,7 +55,9 @@ function object(value: unknown): Record<string, unknown> | null {
 }
 
 function isEmailNotificationEvent(value: unknown): value is EmailNotificationEvent {
-  return value === "payment.confirmed" || value === "booking.amended";
+  return (
+    value === "payment.confirmed" || value === "booking.amended" || value === "booking.cancelled"
+  );
 }
 
 function isClaimedEmail(value: unknown): value is ClaimedEmail {
@@ -91,7 +93,7 @@ function parseWorkerConfig(value: unknown): WorkerConfig | null {
   const rawTemplates = object(row["templates"]);
   if (!rawTemplates) return null;
   const templates: WorkerConfig["templates"] = {};
-  for (const eventType of ["payment.confirmed", "booking.amended"] as const) {
+  for (const eventType of ["payment.confirmed", "booking.amended", "booking.cancelled"] as const) {
     const template = object(rawTemplates[eventType]);
     if (
       template &&
@@ -141,24 +143,28 @@ function amountLabel(amountMinor: unknown, currency: unknown) {
   }
 }
 
-function templateValues(event: ClaimedEmail, payload: Record<string, unknown>) {
+function templateValues(
+  event: ClaimedEmail,
+  payload: Record<string, unknown>,
+): Record<string, string> {
   if (event.event_type === "payment.confirmed") {
     return {
       bookingReference: event.booking_reference,
       amount: amountLabel(payload["amount_minor"], payload["currency"]),
     };
   }
-  if (event.event_type === "booking.amended") {
+  if (event.event_type === "booking.amended" || event.event_type === "booking.cancelled") {
     const arrival = payload["arrival"];
     const departure = payload["departure"];
     if (typeof arrival !== "string" || typeof departure !== "string")
       throw new Error("EMAIL_TEMPLATE_VALUE_MISSING");
-    return {
+    const values = {
       bookingReference: event.booking_reference,
       arrival,
       departure,
-      total: amountLabel(payload["totalMinor"], payload["currency"]),
     };
+    if (event.event_type === "booking.cancelled") return values;
+    return { ...values, total: amountLabel(payload["totalMinor"], payload["currency"]) };
   }
   throw new Error("EMAIL_TEMPLATE_INVALID");
 }

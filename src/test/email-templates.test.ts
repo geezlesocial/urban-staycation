@@ -15,6 +15,11 @@ describe("email notification templates", () => {
       "departure",
       "total",
     ]);
+    expect(emailTemplateVariables("booking.cancelled")).toEqual([
+      "bookingReference",
+      "arrival",
+      "departure",
+    ]);
     for (const template of Object.values(defaultEmailTemplates))
       expect(validateEmailTemplate(template.eventType, template.subject, template.text)).toEqual(
         [],
@@ -48,6 +53,23 @@ describe("email notification templates", () => {
     expect(rendered.subject).toBe("Payment for MUS-ABC12345 <script>");
     expect(rendered.text).toBe("Hello MUS-ABC12345 <script>\n$10.00 & tax");
     expect(rendered.html).toBe("<p>Hello MUS-ABC12345 &lt;script&gt;<br>$10.00 &amp; tax</p>");
+  });
+
+  it("renders a cancellation from booking identity and dates only", () => {
+    const template = defaultEmailTemplates["booking.cancelled"];
+    expect(
+      renderEmailTemplate(template, {
+        bookingReference: "MUS-DEMO1234",
+        arrival: "2030-04-12",
+        departure: "2030-04-15",
+      }),
+    ).toMatchObject({
+      subject: "Reservation MUS-DEMO1234 was cancelled",
+      text: "Reservation MUS-DEMO1234 for 2030-04-12 to 2030-04-15 was cancelled.",
+    });
+    expect(
+      validateEmailTemplate("booking.cancelled", "{{amount}}", "{{bookingReference}}"),
+    ).toContain("Variable {{amount}} is not available here.");
   });
 
   it("fails closed for missing or header-breaking render values", () => {

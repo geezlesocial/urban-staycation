@@ -32,6 +32,7 @@ type Actions = { save: Save; decide: (command: Decision) => void };
 const emailEventLabels: Record<string, string> = {
   "payment.confirmed": "Payment confirmation",
   "booking.amended": "Reservation update",
+  "booking.cancelled": "Reservation cancellation",
 };
 const emailDeliveryStatusLabels: Record<string, string> = {
   queued: "Queued",
@@ -56,7 +57,7 @@ function EmailTemplatePreview({
   template,
 }: {
   template: {
-    eventType: "payment.confirmed" | "booking.amended";
+    eventType: "payment.confirmed" | "booking.amended" | "booking.cancelled";
     subject: string;
     text: string;
   };

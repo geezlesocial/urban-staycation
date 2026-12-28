@@ -1,4 +1,8 @@
-export const emailNotificationEvents = ["payment.confirmed", "booking.amended"] as const;
+export const emailNotificationEvents = [
+  "payment.confirmed",
+  "booking.amended",
+  "booking.cancelled",
+] as const;
 export type EmailNotificationEvent = (typeof emailNotificationEvents)[number];
 
 export type EmailTemplate = {
@@ -13,6 +17,7 @@ export type EmailTemplateValues = Record<string, string>;
 const variables: Record<EmailNotificationEvent, readonly string[]> = {
   "payment.confirmed": ["bookingReference", "amount"],
   "booking.amended": ["bookingReference", "arrival", "departure", "total"],
+  "booking.cancelled": ["bookingReference", "arrival", "departure"],
 };
 
 export const defaultEmailTemplates: Record<EmailNotificationEvent, EmailTemplate> = {
@@ -26,6 +31,12 @@ export const defaultEmailTemplates: Record<EmailNotificationEvent, EmailTemplate
     eventType: "booking.amended",
     subject: "Reservation {{bookingReference}} was updated",
     text: "Your stay now runs from {{arrival}} to {{departure}}. The updated total is {{total}}.",
+    version: 1,
+  },
+  "booking.cancelled": {
+    eventType: "booking.cancelled",
+    subject: "Reservation {{bookingReference}} was cancelled",
+    text: "Reservation {{bookingReference}} for {{arrival}} to {{departure}} was cancelled.",
     version: 1,
   },
 };
