@@ -308,6 +308,33 @@ function UnitOperationsQueue({
               version {task.version}
             </p>
             {task.booking_id && <p className="text-xs">Reservation-linked turnover task</p>}
+            <details className="rounded-lg bg-secondary px-3 py-2">
+              <summary className="cursor-pointer text-sm font-semibold">
+                Task history ({task.history.length})
+              </summary>
+              {task.history.length ? (
+                <ol className="mt-3 space-y-2 border-l pl-4 text-sm">
+                  {task.history.map((event) => (
+                    <li key={event.id}>
+                      <span className="font-medium">{event.action.replaceAll("_", " ")}</span>
+                      <span>
+                        {" "}
+                        · {event.from_status ?? "created"} → {event.to_status}
+                      </span>
+                      <time
+                        className="block text-xs text-muted-foreground"
+                        dateTime={event.created_at}
+                      >
+                        {new Date(event.created_at).toLocaleString()}
+                      </time>
+                      {event.note && <p className="mt-1 text-muted-foreground">{event.note}</p>}
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="mt-2 text-sm text-muted-foreground">No task actions recorded yet.</p>
+              )}
+            </details>
             {task.status !== "completed" && (
               <div className="flex flex-wrap gap-2">
                 {task.status === "pending" && (

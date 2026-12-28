@@ -18,6 +18,18 @@ export type UnitOperationalTask = {
   version: number;
   unit_name: string;
   property_name: string;
+  history: UnitOperationalTaskEvent[];
+};
+
+export type UnitOperationalTaskEvent = {
+  id: number;
+  task_id: string;
+  action: string;
+  from_status: string | null;
+  to_status: string;
+  note: string | null;
+  task_version: number;
+  created_at: string;
 };
 
 export type UnitOperationsUnit = {
@@ -38,6 +50,32 @@ type TaskReader = {
           data: Array<Omit<UnitOperationalTask, "unit_name" | "property_name">> | null;
           error: RpcError | null;
         }>;
+      };
+    };
+  };
+  from(name: "unit_operational_task_events"): {
+    select(columns: string): {
+      in(
+        column: "task_id",
+        values: string[],
+      ): {
+        order(
+          column: "created_at",
+          options: { ascending: boolean },
+        ): {
+          order(
+            column: "id",
+            options: { ascending: boolean },
+          ): {
+            range(
+              from: number,
+              to: number,
+            ): Promise<{
+              data: UnitOperationalTaskEvent[] | null;
+              error: RpcError | null;
+            }>;
+          };
+        };
       };
     };
   };
@@ -91,6 +129,26 @@ export async function loadUnitOperations(caller: Caller) {
   if (result.error) throw new Error("The property operations queue could not be loaded.");
   const tasks = result.data ?? [];
   const unitIds = [...new Set(tasks.map((task) => task.unit_id))];
+  const taskIds = tasks.map((task) => task.id);
+  const taskEvents: UnitOperationalTaskEvent[] = [];
+  for (let offset = 0; taskIds.length; offset += 500) {
+    const eventsResult = await client
+      .from("unit_operational_task_events")
+      .select("id,task_id,action,from_status,to_status,note,task_version,created_at")
+      .in("task_id", taskIds)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(offset, offset + 499);
+    if (eventsResult.error) throw new Error("Property operation history could not be loaded.");
+    taskEvents.push(...(eventsResult.data ?? []));
+    if ((eventsResult.data?.length ?? 0) < 500) break;
+  }
+  const eventsByTask = new Map<string, UnitOperationalTaskEvent[]>();
+  for (const event of taskEvents) {
+    const events = eventsByTask.get(event.task_id) ?? [];
+    events.push(event);
+    eventsByTask.set(event.task_id, events);
+  }
   const unitsResult = unitIds.length
     ? await caller.supabase.from("units").select("id,name,properties(name)").in("id", unitIds)
     : { data: [], error: null };
@@ -107,6 +165,7 @@ export async function loadUnitOperations(caller: Caller) {
       ...task,
       unit_name: unit?.name ?? "Unit details unavailable",
       property_name: unit?.property ?? "Property details unavailable",
+      history: eventsByTask.get(task.id) ?? [],
     };
   });
   const availableUnits = await caller.supabase

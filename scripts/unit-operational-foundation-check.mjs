@@ -195,6 +195,28 @@ export async function runUnitOperationalFoundationCheck(db) {
     1,
     "assignment notifications must be queued in the assignment transaction",
   );
+  assert.equal(
+    (
+      await managerCall(
+        (sql) => sql`select count(*)::int as count
+          from public.unit_operational_task_events where task_id=${task}`,
+      )
+    )[0].count,
+    2,
+    "property managers must see both task creation and assignment history",
+  );
+  assert.equal(
+    (
+      await asUser(
+        otherManager,
+        "aal2",
+        (sql) => sql`select count(*)::int as count
+          from public.unit_operational_task_events where task_id=${task}`,
+      )
+    )[0].count,
+    0,
+    "task history must remain isolated across properties",
+  );
   const [assignmentReplay] = await managerCall(
     (sql) => sql`select public.transition_unit_operational_task(
       ${task},'assign',${housekeeper},1,${assignKey},null) as status`,

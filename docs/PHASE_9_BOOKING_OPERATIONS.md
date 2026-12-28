@@ -76,9 +76,11 @@ checked_out -> completed` and `confirmed -> no_show`, with terminal states
   successful inspection. Recipients are property scoped, demo stays are
   suppressed, and private work notes are excluded from email payloads. The
   email worker remains disabled unless its existing delivery gates pass.
+- The administrator queue displays append-only task history and staff notes
+  under the same property-scoped RLS contract.
 - Disposable PostgreSQL tests verify task event/outbox transaction coupling,
-  recipient property isolation, idempotent assignment notices, and each task
-  decision event. No provider delivery is attempted.
+  recipient property isolation, idempotent assignment notices, property-scoped
+  history reads, and each task decision event. No provider delivery is attempted.
 
 ## Disposable PostgreSQL evidence
 
