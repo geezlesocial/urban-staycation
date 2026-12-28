@@ -26,14 +26,15 @@ production deployment, or destructive database operation is authorized.
 The beginner steps, preflight/postflight, failure handling, acceptance matrix,
 and execution-window instructions are in the
 [hosted authorization upgrade runbook](HOSTED_AUTHORIZATION_UPGRADE_RUNBOOK.md).
-The six mutating files run in this exact order, each in its own transaction:
+The seven mutating files run in this exact order, each in its own transaction:
 
 1. `docs/managed-proposals/012_hosted_access_helpers.sql`
-2. `docs/managed-proposals/015_profile_provisioning.sql`
-3. `docs/managed-proposals/002_owner_controls.sql`
-4. `docs/managed-proposals/003_support_routing.sql`
-5. `docs/managed-proposals/005_hosted_authorization_reconciliation.sql`
-6. `docs/managed-proposals/013_hosted_realtime_publication.sql`
+2. `docs/managed-proposals/016_financial_access_reconciliation.sql`
+3. `docs/managed-proposals/015_profile_provisioning.sql`
+4. `docs/managed-proposals/002_owner_controls.sql`
+5. `docs/managed-proposals/003_support_routing.sql`
+6. `docs/managed-proposals/005_hosted_authorization_reconciliation.sql`
+7. `docs/managed-proposals/013_hosted_realtime_publication.sql`
 
 Proposal 003 adds only the support-notification publication member. It does
 not publish conversations. Proposal 005 accepts only the known legacy
@@ -44,6 +45,14 @@ authenticated member policy and rejects any additional applicable public or
 authenticated reader before it adds conversations. The check applies whether
 conversations are currently unpublished or already published. Postflight
 independently requires the member policy and publication membership.
+
+Proposal 016 closes the financial-read gap independently of the broad local
+access-contract fixture: customers can read payments for their own bookings,
+verified global owners/admins can read platform financial records, and support
+cannot read payments or provider-event payloads. It replaces only the two
+known legacy payment policies and fails closed on any unexpected applicable
+policy drift. The postflight now checks both policy shapes, RLS and direct
+`anon`/`PUBLIC` SELECT grants.
 
 The package preserves the owner and audit rows and does not write business
 records. Every mutating file commits separately. If a later file fails,
@@ -62,12 +71,13 @@ value differs.
 | --- | --- |
 | `scripts/hosted-authorization-upgrade-preflight.sql` | `4989AB382EAC74268229A8F38077B1F72C9D5BC538E3F488F390C958E03C863C` |
 | `docs/managed-proposals/012_hosted_access_helpers.sql` | `4E8B2EE75382AD56242C86B740512A6E2C11802D6018737CF624239B9E14B87F` |
+| `docs/managed-proposals/016_financial_access_reconciliation.sql` | `2AF908AE4F0638B53402C5E721654A11CFE95B4F7BF45E9FD3E631B96BE186C0` |
 | `docs/managed-proposals/015_profile_provisioning.sql` | `A5255617654F8DF39BFDB59975D5D7CE19F8848C8CB5526C2B8F40075A66F17C` |
 | `docs/managed-proposals/002_owner_controls.sql` | `6A86039011CC3780B3B2B8FECBB6321523BE2F54FE350E7B54F0AC200180D184` |
 | `docs/managed-proposals/003_support_routing.sql` | `02A27F048205D1077C1F29BD1E5EE1875E1FF2451E284CFBCCA88CA80D50458A` |
 | `docs/managed-proposals/005_hosted_authorization_reconciliation.sql` | `1C256C6A40E7E94DA5145A05A36204E9AD4880562DA00D29E8864725B530FB52` |
 | `docs/managed-proposals/013_hosted_realtime_publication.sql` | `0FCEAD74E66A29B406A800168F0ADA2FB8CF312C9798068810861525A81FC0D2` |
-| `scripts/hosted-authorization-upgrade-postflight.sql` | `70E91E517800EFB37710701E377DCC0A8E35F409F4DB80C8828671A86D919CEB` |
+| `scripts/hosted-authorization-upgrade-postflight.sql` | `7B920F3EA5E24C7593EDBD6941F1CE4569B23213423ED60331B2A0866254F075` |
 | `scripts/hosted-profile-provisioning-postflight.sql` | `4CD8B6D4855E3D99F3E3218D33827AE5FEDA9B4813015604ABB78A9799E58F31` |
 
 ## Backup and recovery gate

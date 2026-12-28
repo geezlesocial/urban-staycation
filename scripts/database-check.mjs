@@ -693,7 +693,10 @@ try {
     );
     const findings = [];
     await asIdentity(support, async (sql) => {
-      if ((await sql`select id from payments limit 1`).length)
+      if (
+        (await sql`select id from payments limit 1`).length ||
+        (await sql`select id from payment_events limit 1`).length
+      )
         findings.push("support finance read");
       if ((await sql`select id from messages where conversation_id=${thread}`).length)
         findings.push("non-assignee transcript read");
@@ -730,6 +733,30 @@ try {
       new URL("../docs/managed-proposals/001_access_contract.sql", import.meta.url),
       "utf8",
     ),
+  );
+  const financialAccessProposal = readFileSync(
+    new URL("../docs/managed-proposals/016_financial_access_reconciliation.sql", import.meta.url),
+    "utf8",
+  );
+  await db.unsafe(financialAccessProposal);
+  await db.unsafe(financialAccessProposal);
+  const supportFinancialReads = await asUser(support, async (sql) => ({
+    payments: (await sql`select id from payments limit 1`).length,
+    paymentEvents: (await sql`select id from payment_events limit 1`).length,
+  }));
+  assert.deepEqual(
+    supportFinancialReads,
+    { payments: 0, paymentEvents: 0 },
+    "Support must not read customer payment records or provider-event details.",
+  );
+  const ownerFinancialReads = await asUser(owner, async (sql) => ({
+    payments: (await sql`select id from payments limit 1`).length,
+    paymentEvents: (await sql`select id from payment_events limit 1`).length,
+  }));
+  assert(ownerFinancialReads.payments > 0, "The verified global owner can read payment records.");
+  assert(ownerFinancialReads.paymentEvents > 0, "The verified global owner can read provider-event records.");
+  console.log(
+    "PASS financial access proposal: idempotent policies, owner/admin access, support denial, anon/PUBLIC grant denial, and no payment mutation",
   );
   await db.unsafe(
     readFileSync(

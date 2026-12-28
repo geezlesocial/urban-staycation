@@ -153,6 +153,9 @@ export async function runHostedAuthorizationBaselineCheck({ port, password }) {
         booking_id,provider,provider_ref,kind,status,amount_minor,currency,idempotency_key
       ) values(${booking.id},'synthetic','baseline','deposit','paid',10000,'PHP',${randomUUID()})
       returning id`;
+    await staging`insert into public.payment_events(
+        payment_id,provider,event_id,event_type,outcome,payload
+      ) values(${payment.id},'synthetic','baseline-event','payment.confirmed','accepted','{}'::jsonb)`;
     const asUser = (user, action, aal = "aal2") =>
       staging.begin(async (tx) => {
         await tx`set local role authenticated`;
@@ -285,6 +288,7 @@ export async function runHostedAuthorizationBaselineCheck({ port, password }) {
         (select count(*)::int from public.properties) as properties,
         (select count(*)::int from public.bookings) as bookings,
         (select count(*)::int from public.payments) as payments,
+        (select count(*)::int from public.payment_events) as payment_events,
         (select count(*)::int from public.conversations) as conversations,
         (select count(*)::int from public.messages) as messages`;
 
@@ -314,6 +318,45 @@ export async function runHostedAuthorizationBaselineCheck({ port, password }) {
       $$`);
 
     await applyFile("docs/managed-proposals/012_hosted_access_helpers.sql");
+
+    // Proposal 016 must reject any unreviewed financial reader without
+    // disturbing the existing policy state, then close the known support leak.
+    await staging.unsafe(`create policy "Unreviewed payment reader" on public.payments
+      for select to authenticated using (true)`);
+    await assert.rejects(
+      applyFile("docs/managed-proposals/016_financial_access_reconciliation.sql"),
+      /FINANCIAL_ACCESS_POLICY_DRIFT/,
+      "The financial policy proposal must refuse unknown applicable readers.",
+    );
+    assert.equal(
+      (await staging`select count(*)::int as n from pg_policies
+        where schemaname='public' and tablename='payments'
+          and policyname='Unreviewed payment reader'`)[0].n,
+      1,
+      "A rejected financial-policy drift check must not remove the unexpected policy.",
+    );
+    await staging.unsafe(`drop policy "Unreviewed payment reader" on public.payments`);
+    await applyFile("docs/managed-proposals/016_financial_access_reconciliation.sql");
+    await applyFile("docs/managed-proposals/016_financial_access_reconciliation.sql");
+    const customerPaymentRead = await asUser(ids.customerA, (tx) =>
+      tx`select id from public.payments where id=${payment.id}`,
+    );
+    const ownerPaymentReads = await asUser(ids.owner, async (tx) => ({
+      payments: (await tx`select id from public.payments where id=${payment.id}`).length,
+      events: (await tx`select id from public.payment_events where payment_id=${payment.id}`).length,
+    }));
+    const supportPaymentReads = await asUser(ids.support, async (tx) => ({
+      payments: (await tx`select id from public.payments where id=${payment.id}`).length,
+      events: (await tx`select id from public.payment_events where payment_id=${payment.id}`).length,
+    }));
+    assert.equal(customerPaymentRead.length, 1, "Customers retain access to their own payment rows.");
+    assert.deepEqual(ownerPaymentReads, { payments: 1, events: 1 });
+    assert.deepEqual(
+      supportPaymentReads,
+      { payments: 0, events: 0 },
+      "Support must not read customer payment data or provider event payloads.",
+    );
+    await applyFile("docs/managed-proposals/015_profile_provisioning.sql");
     await applyFile("docs/managed-proposals/002_owner_controls.sql");
     await applyFile("docs/managed-proposals/003_support_routing.sql");
 
@@ -371,6 +414,15 @@ export async function runHostedAuthorizationBaselineCheck({ port, password }) {
     assert.equal(postflight.postflight.global_owner_count, 1);
     assert.equal(postflight.postflight.eligible_global_owner_count, 1);
     assert.equal(postflight.postflight.retained_role_audit_rows, 1);
+    assert.equal(postflight.postflight.payments_rls_enabled, true);
+    assert.equal(postflight.postflight.payment_events_rls_enabled, true);
+    assert.equal(postflight.postflight.payments_policy_ready, true);
+    assert.equal(postflight.postflight.payment_events_policy_ready, true);
+    assert.equal(postflight.postflight.financial_grants_safe, true);
+    const [profilePostflight] = await staging.unsafe(
+      readFileSync(repositoryFile("scripts/hosted-profile-provisioning-postflight.sql"), "utf8"),
+    );
+    assert.equal(profilePostflight.profile_provisioning_postflight.profile_provisioning_postflight_pass, true);
 
     // The same guard rejects an already-published table if its membership
     // policy is absent, while the failed transaction preserves publication.
@@ -430,6 +482,7 @@ export async function runHostedAuthorizationBaselineCheck({ port, password }) {
         (select count(*)::int from public.properties) as properties,
         (select count(*)::int from public.bookings) as bookings,
         (select count(*)::int from public.payments) as payments,
+        (select count(*)::int from public.payment_events) as payment_events,
         (select count(*)::int from public.conversations) as conversations,
         (select count(*)::int from public.messages) as messages`
       )[0],
@@ -438,6 +491,8 @@ export async function runHostedAuthorizationBaselineCheck({ port, password }) {
 
     // Reapply the full ordered package to prove idempotent target-state handling.
     await applyFile("docs/managed-proposals/012_hosted_access_helpers.sql");
+    await applyFile("docs/managed-proposals/016_financial_access_reconciliation.sql");
+    await applyFile("docs/managed-proposals/015_profile_provisioning.sql");
     await applyFile("docs/managed-proposals/002_owner_controls.sql");
     await applyFile("docs/managed-proposals/003_support_routing.sql");
     await applyFile("docs/managed-proposals/005_hosted_authorization_reconciliation.sql");
@@ -447,6 +502,8 @@ export async function runHostedAuthorizationBaselineCheck({ port, password }) {
     );
     assert.equal(reappliedPostflight.postflight.database_postflight_pass, true);
     assert.equal(reappliedPostflight.postflight.global_owner_count, 1);
+    assert.equal(reappliedPostflight.postflight.payments_policy_ready, true);
+    assert.equal(reappliedPostflight.postflight.payment_events_policy_ready, true);
     assert.deepEqual(
       (
         await staging`select id,user_id,role,property_id,created_at from public.user_roles
@@ -468,6 +525,7 @@ export async function runHostedAuthorizationBaselineCheck({ port, password }) {
         (select count(*)::int from public.properties) as properties,
         (select count(*)::int from public.bookings) as bookings,
         (select count(*)::int from public.payments) as payments,
+        (select count(*)::int from public.payment_events) as payment_events,
         (select count(*)::int from public.conversations) as conversations,
         (select count(*)::int from public.messages) as messages`
       )[0],

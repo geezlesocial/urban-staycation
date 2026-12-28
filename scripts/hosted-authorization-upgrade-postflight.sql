@@ -1,4 +1,4 @@
--- READ ONLY. Run after all five approved staging package steps complete.
+-- READ ONLY. Run after all seven approved staging package steps complete.
 -- No customer or owner identity values are returned.
 WITH state AS (
   SELECT
@@ -27,6 +27,35 @@ WITH state AS (
     (SELECT count(*)=2 FROM information_schema.columns
       WHERE table_schema='public' AND table_name='role_change_audit'
         AND column_name IN ('approved_by','change_reason')) AS role_audit_columns_present,
+    (SELECT relrowsecurity FROM pg_class WHERE oid='public.payments'::regclass)
+      AS payments_rls_enabled,
+    (SELECT relrowsecurity FROM pg_class WHERE oid='public.payment_events'::regclass)
+      AS payment_events_rls_enabled,
+    EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public'
+      AND tablename='payments' AND policyname='Read own or managerial payments'
+      AND cmd='SELECT' AND roles=ARRAY['authenticated']::name[]
+      AND position('access_global_manager' IN lower(coalesce(qual,'')))>0
+      AND position('bookings' IN lower(coalesce(qual,'')))>0
+      AND position('auth.uid' IN lower(coalesce(qual,'')))>0
+      AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public'
+        AND tablename='payments' AND cmd IN ('ALL','SELECT')
+        AND (roles @> ARRAY['authenticated']::name[] OR roles @> ARRAY['public']::name[])
+        AND policyname <> 'Read own or managerial payments')) AS payments_policy_ready,
+    EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public'
+      AND tablename='payment_events' AND policyname='Managers read payment events'
+      AND cmd='SELECT' AND roles=ARRAY['authenticated']::name[]
+      AND position('access_global_manager' IN lower(coalesce(qual,'')))>0
+      AND position('is_staff' IN lower(coalesce(qual,'')))=0
+      AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public'
+        AND tablename='payment_events' AND cmd IN ('ALL','SELECT')
+        AND (roles @> ARRAY['authenticated']::name[] OR roles @> ARRAY['public']::name[])
+        AND policyname <> 'Managers read payment events')) AS payment_events_policy_ready,
+    NOT has_table_privilege('anon','public.payments','SELECT')
+      AND NOT has_table_privilege('anon','public.payment_events','SELECT')
+      AND NOT EXISTS (SELECT 1 FROM pg_class c
+        CROSS JOIN LATERAL aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) acl
+        WHERE c.oid IN ('public.payments'::regclass,'public.payment_events'::regclass)
+          AND acl.grantee=0 AND acl.privilege_type='SELECT') AS financial_grants_safe,
     (SELECT count(*)=4 FROM pg_policies WHERE schemaname='public' AND (
       (tablename='unit_allocations' AND policyname='Assigned property staff read allocations') OR
       (tablename='reviews' AND policyname='Read published own or managed reviews') OR
@@ -89,6 +118,11 @@ SELECT jsonb_build_object(
   'thread_access_present', thread_access_present,
   'role_audit_policy_present', role_audit_policy_present,
   'role_audit_columns_present', role_audit_columns_present,
+  'payments_rls_enabled', payments_rls_enabled,
+  'payment_events_rls_enabled', payment_events_rls_enabled,
+  'payments_policy_ready', payments_policy_ready,
+  'payment_events_policy_ready', payment_events_policy_ready,
+  'financial_grants_safe', financial_grants_safe,
   'four_narrow_policies_present', four_narrow_policies_present,
   'four_legacy_policies_absent', four_legacy_policies_absent,
   'support_events_present', support_events_present,
@@ -108,6 +142,8 @@ SELECT jsonb_build_object(
     AND legacy_bootstrap_removed AND owner_status_present AND caller_bound_bootstrap_present
     AND audited_role_change_present AND property_manager_present AND thread_access_present
     AND role_audit_policy_present AND role_audit_columns_present
+    AND payments_rls_enabled AND payment_events_rls_enabled
+    AND payments_policy_ready AND payment_events_policy_ready AND financial_grants_safe
     AND four_narrow_policies_present AND four_legacy_policies_absent
     AND support_events_present AND support_notifications_present
     AND messages_published AND conversations_published AND support_notifications_published
