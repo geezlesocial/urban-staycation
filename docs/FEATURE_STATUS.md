@@ -20,7 +20,7 @@ Phase 7B.2 adds pure, currency-specific Urban Rewards calculations and referral 
 
 Phase 7B.3 adds gift-voucher policy/personalization validation, side-effect-free partial-redemption previews, and 160-bit server-side voucher code material. No voucher is issued, activated or redeemed. The liability ledger, payment activation, RLS and legal/accounting approval are outstanding; see [gift vouchers](GIFT_VOUCHERS.md) and [managed proposal 009](managed-proposals/009_gift_vouchers.md).
 
-Phase 5 adds proposed managed authorization and owner controls plus an application path for managed conversation RPCs. Booking notification proposals 016–018 now cover reservation confirmation, amendment and cancellation, check-in/out, due reminders, and eligible review invitations in disposable PostgreSQL tests. This remains proposal-only: live delivery, refunds, non-booking notifications, housekeeping and maintenance workflows are not thereby activated. See the [managed handoff](PHASE_5_MANAGED_HANDOFF.md) and [email delivery configuration](EMAIL_DELIVERY_CONFIGURATION.md).
+Phase 5 adds proposed managed authorization and owner controls plus an application path for managed conversation RPCs. Booking notification proposals 016–018 cover reservation confirmation, amendment and cancellation, check-in/out, due reminders, and eligible review invitations. Proposal 019 adds transactional vendor application, support status, and unread-message notices with recipient isolation and read-before-claim suppression. These remain proposal-only: live delivery and refund notifications are not thereby activated. See the [managed handoff](PHASE_5_MANAGED_HANDOFF.md) and [email delivery configuration](EMAIL_DELIVERY_CONFIGURATION.md).
 
 ## How to read the matrix
 

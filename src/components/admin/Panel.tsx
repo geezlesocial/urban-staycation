@@ -39,6 +39,12 @@ const emailEventLabels: Record<string, string> = {
   "booking.check_out_reminder": "Check-out reminder",
   "booking.checked_out": "Check-out confirmation",
   "review.invitation": "Post-stay review invitation",
+  "vendor.application_submitted": "Vendor application received",
+  "vendor.application_needs_information": "Vendor information requested",
+  "vendor.application_approved": "Vendor application approved",
+  "vendor.application_rejected": "Vendor application decision",
+  "support.ticket_updated": "Support request update",
+  "message.unread": "Unread message",
 };
 const emailDeliveryStatusLabels: Record<string, string> = {
   queued: "Queued",
@@ -72,7 +78,13 @@ function EmailTemplatePreview({
       | "booking.checked_in"
       | "booking.check_out_reminder"
       | "booking.checked_out"
-      | "review.invitation";
+      | "review.invitation"
+      | "vendor.application_submitted"
+      | "vendor.application_needs_information"
+      | "vendor.application_approved"
+      | "vendor.application_rejected"
+      | "support.ticket_updated"
+      | "message.unread";
     subject: string;
     text: string;
   };
@@ -83,6 +95,9 @@ function EmailTemplatePreview({
     arrival: "2030-04-12",
     departure: "2030-04-15",
     total: "PHP 18,750.00",
+    applicationReference: "APP-DEMO12345",
+    supportReference: "SUP-DEMO12345",
+    status: "open",
   };
   try {
     const rendered = renderEmailTemplate(

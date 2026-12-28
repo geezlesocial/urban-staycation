@@ -41,6 +41,21 @@ const config = {
       subject: "Your stay at {{propertyName}} starts {{arrival}}",
       text: "Check-in is {{checkInTime}}.",
     },
+    "vendor.application_submitted": {
+      eventType: "vendor.application_submitted",
+      subject: "Vendor application {{applicationReference}} received",
+      text: "We received {{applicationReference}}.",
+    },
+    "support.ticket_updated": {
+      eventType: "support.ticket_updated",
+      subject: "Support request {{supportReference}} updated",
+      text: "Status: {{status}}.",
+    },
+    "message.unread": {
+      eventType: "message.unread",
+      subject: "New message in {{supportReference}}",
+      text: "Sign in to read the new message.",
+    },
   },
 };
 
@@ -212,6 +227,49 @@ describe("notification email worker", () => {
       expect.objectContaining({
         subject: "Your stay at Sample Stay starts 2030-04-12",
         text: "Check-in is 15:00.",
+      }),
+      { pipelineAccepted: true, enabled: true },
+    );
+  });
+
+  it("renders vendor and support messages from recipient-scoped payloads", async () => {
+    const vendor = {
+      ...event,
+      event_key: "synthetic-vendor-submission",
+      event_type: "vendor.application_submitted",
+      booking_reference: "APP-ABC1234567",
+      payload: { applicationReference: "APP-ABC1234567" },
+    };
+    const support = {
+      ...event,
+      event_key: "synthetic-support-update",
+      event_type: "support.ticket_updated",
+      booking_reference: "SUP-ABC1234567",
+      payload: { supportReference: "SUP-ABC1234567", status: "resolved" },
+    };
+    const { database } = makeDatabase([vendor, support]);
+    const send = vi.fn(async () => ({
+      provider: "resend" as const,
+      providerMessageId: "synthetic-recipient-notice-id",
+    }));
+    const result = await runNotificationEmailWorker({ database, env, send });
+    expect(result).toMatchObject({ status: "processed", claimed: 2, sent: 2, failed: 0 });
+    expect(send).toHaveBeenNthCalledWith(
+      1,
+      expect.anything(),
+      expect.objectContaining({
+        to: "guest@example.test",
+        subject: "Vendor application APP-ABC1234567 received",
+        text: "We received APP-ABC1234567.",
+      }),
+      { pipelineAccepted: true, enabled: true },
+    );
+    expect(send).toHaveBeenNthCalledWith(
+      2,
+      expect.anything(),
+      expect.objectContaining({
+        subject: "Support request SUP-ABC1234567 updated",
+        text: "Status: resolved.",
       }),
       { pipelineAccepted: true, enabled: true },
     );

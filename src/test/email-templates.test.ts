@@ -7,7 +7,7 @@ import {
 } from "@/lib/email-templates";
 
 describe("email notification templates", () => {
-  it("defines bounded variables for each currently enqueued event", () => {
+  it("defines bounded variables for every supported event", () => {
     expect(emailTemplateVariables("payment.confirmed")).toEqual(["bookingReference", "amount"]);
     expect(emailTemplateVariables("booking.amended")).toEqual([
       "bookingReference",
@@ -37,6 +37,19 @@ describe("email notification templates", () => {
       "bookingReference",
       "propertyName",
     ]);
+    expect(emailTemplateVariables("vendor.application_submitted")).toEqual([
+      "applicationReference",
+    ]);
+    expect(emailTemplateVariables("vendor.application_needs_information")).toEqual([
+      "applicationReference",
+    ]);
+    expect(emailTemplateVariables("vendor.application_approved")).toEqual(["applicationReference"]);
+    expect(emailTemplateVariables("vendor.application_rejected")).toEqual(["applicationReference"]);
+    expect(emailTemplateVariables("support.ticket_updated")).toEqual([
+      "supportReference",
+      "status",
+    ]);
+    expect(emailTemplateVariables("message.unread")).toEqual(["supportReference"]);
     for (const template of Object.values(defaultEmailTemplates))
       expect(validateEmailTemplate(template.eventType, template.subject, template.text)).toEqual(
         [],

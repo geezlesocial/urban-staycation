@@ -206,6 +206,23 @@ function templateValues(
       propertyName: requiredText("propertyName"),
     };
   }
+  if (
+    event.event_type === "vendor.application_submitted" ||
+    event.event_type === "vendor.application_needs_information" ||
+    event.event_type === "vendor.application_approved" ||
+    event.event_type === "vendor.application_rejected"
+  ) {
+    return { applicationReference: requiredText("applicationReference") };
+  }
+  if (event.event_type === "support.ticket_updated") {
+    return {
+      supportReference: requiredText("supportReference"),
+      status: requiredText("status"),
+    };
+  }
+  if (event.event_type === "message.unread") {
+    return { supportReference: requiredText("supportReference") };
+  }
   throw new Error("EMAIL_TEMPLATE_INVALID");
 }
 

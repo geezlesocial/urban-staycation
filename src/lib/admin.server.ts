@@ -19,9 +19,10 @@ import { archiveContent, loadContentAdmin, saveContent } from "./content.server"
 import { emailDeliveryReadiness } from "./email-delivery-readiness.server";
 import { z } from "zod";
 import { isServiceRoleSupabaseKey } from "./supabase-key";
+import { emailNotificationEvents } from "./email-templates";
 
 const emailTemplateSnapshotSchema = z.object({
-  eventType: z.enum(["payment.confirmed", "booking.amended"]),
+  eventType: z.enum(emailNotificationEvents),
   subject: z.string().max(180),
   text: z.string().max(10_000),
   version: z.int().positive(),
@@ -41,7 +42,7 @@ const emailSettingsSnapshotSchema = z.object({
 const emailHistorySchema = z.array(
   z.object({
     event_key: z.string(),
-    event_type: z.enum(["payment.confirmed", "booking.amended"]),
+    event_type: z.enum(emailNotificationEvents),
     delivery_status: z.enum(["queued", "processing", "sent", "failed"]),
     attempts: z.int().nonnegative(),
     created_at: z.string(),

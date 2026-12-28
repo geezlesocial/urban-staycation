@@ -9,12 +9,13 @@ not editable through the application. SMTP host allowlisting and DNS/SSRF
 checks are required before any future operator-supplied host could be trusted.
 
 The transactional notification schema and worker contract are represented by
-managed proposals 016, 017, and 018. Proposal 018 extends the existing booking
-outbox for confirmation, accepted amendments, check-in/out events, due-time
-reminders, and eligible review invitations. The proposals are exercised only
-in disposable PostgreSQL tests; none is a hosted deployment approval. Booking
-events, booking status changes, outbox insertion, and deduplication share the
-same database transaction. Demo bookings and demo properties are suppressed.
+managed proposals 016–019. Proposal 018 extends the booking outbox for
+confirmation, accepted amendments, check-in/out events, due-time reminders, and
+eligible review invitations. Proposal 019 adds recipient-scoped vendor
+application, support status, and unread-message notices. Business events,
+outbox insertion, and event-key deduplication share their database transaction.
+The proposals are exercised only in disposable PostgreSQL tests; none is a
+hosted deployment approval. Demo bookings and demo properties are suppressed.
 
 ## Provider configuration
 
@@ -57,9 +58,11 @@ verify a credential with the provider, verify a sender domain, or send email.
 - There is no manual retry/requeue or dead-letter resolution workflow.
 - Per-user notification preferences and email suppression controls are not
   implemented.
-- Refund, vendor application, support-ticket, unread-message, and other
-  non-booking recipients need their authorized business workflows and a
-  properly scoped notification recipient contract before they can enqueue.
+- A complete refund authorization/settlement contract does not exist yet, so
+  confirmed full/partial refund notifications cannot safely be queued.
+- Per-user event preferences, signed provider webhooks/replay protection,
+  provider credential checks/test email, and manual dead-letter requeue remain
+  incomplete.
 - Real outbound delivery stays disabled until managed proposals are approved,
   provider configuration is reviewed, sender domain is verified, and synthetic
   then explicitly approved delivery acceptance passes.

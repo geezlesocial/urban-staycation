@@ -8,6 +8,12 @@ export const emailNotificationEvents = [
   "booking.check_out_reminder",
   "booking.checked_out",
   "review.invitation",
+  "vendor.application_submitted",
+  "vendor.application_needs_information",
+  "vendor.application_approved",
+  "vendor.application_rejected",
+  "support.ticket_updated",
+  "message.unread",
 ] as const;
 export type EmailNotificationEvent = (typeof emailNotificationEvents)[number];
 
@@ -37,6 +43,12 @@ const variables: Record<EmailNotificationEvent, readonly string[]> = {
   "booking.check_out_reminder": ["bookingReference", "propertyName", "departure", "checkOutTime"],
   "booking.checked_out": ["bookingReference", "propertyName"],
   "review.invitation": ["bookingReference", "propertyName"],
+  "vendor.application_submitted": ["applicationReference"],
+  "vendor.application_needs_information": ["applicationReference"],
+  "vendor.application_approved": ["applicationReference"],
+  "vendor.application_rejected": ["applicationReference"],
+  "support.ticket_updated": ["supportReference", "status"],
+  "message.unread": ["supportReference"],
 };
 
 export const defaultEmailTemplates: Record<EmailNotificationEvent, EmailTemplate> = {
@@ -92,6 +104,42 @@ export const defaultEmailTemplates: Record<EmailNotificationEvent, EmailTemplate
     eventType: "review.invitation",
     subject: "How was your stay at {{propertyName}}?",
     text: "Your stay {{bookingReference}} is complete. Sign in to your account to share feedback about {{propertyName}}.",
+    version: 1,
+  },
+  "vendor.application_submitted": {
+    eventType: "vendor.application_submitted",
+    subject: "Vendor application {{applicationReference}} received",
+    text: "We received your vendor application {{applicationReference}}. We will update you when its status changes.",
+    version: 1,
+  },
+  "vendor.application_needs_information": {
+    eventType: "vendor.application_needs_information",
+    subject: "More information is needed for {{applicationReference}}",
+    text: "Please sign in to your account to review the information request for application {{applicationReference}}.",
+    version: 1,
+  },
+  "vendor.application_approved": {
+    eventType: "vendor.application_approved",
+    subject: "Vendor application {{applicationReference}} approved",
+    text: "Your vendor application {{applicationReference}} was approved. Sign in to review your account access.",
+    version: 1,
+  },
+  "vendor.application_rejected": {
+    eventType: "vendor.application_rejected",
+    subject: "Vendor application {{applicationReference}} updated",
+    text: "A decision was recorded for vendor application {{applicationReference}}. Sign in to review the details.",
+    version: 1,
+  },
+  "support.ticket_updated": {
+    eventType: "support.ticket_updated",
+    subject: "Support request {{supportReference}} updated",
+    text: "The status of your support request {{supportReference}} is now {{status}}. Sign in to view the conversation.",
+    version: 1,
+  },
+  "message.unread": {
+    eventType: "message.unread",
+    subject: "New message in support request {{supportReference}}",
+    text: "There is a new message in support request {{supportReference}}. Sign in to view it securely.",
     version: 1,
   },
 };

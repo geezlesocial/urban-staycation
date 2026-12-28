@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { contentMediaUrl } from "./content-media-policy";
-import { validateEmailTemplate } from "./email-templates";
+import { emailNotificationEvents, validateEmailTemplate } from "./email-templates";
 import type { Tables } from "@/integrations/supabase/types";
 
 export const sections = [
@@ -392,17 +392,7 @@ export const editSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("email_template"),
-      eventType: z.enum([
-        "payment.confirmed",
-        "booking.amended",
-        "booking.cancelled",
-        "booking.confirmed",
-        "booking.check_in_reminder",
-        "booking.checked_in",
-        "booking.check_out_reminder",
-        "booking.checked_out",
-        "review.invitation",
-      ]),
+      eventType: z.enum(emailNotificationEvents),
       subject: z.string().min(1).max(180),
       text: z.string().min(1).max(10_000),
       expectedVersion: z.int().positive(),

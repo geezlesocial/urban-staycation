@@ -18,7 +18,7 @@ preserved and is not repeated here.
 | Pages, blog, categories, publication              | Implemented and disposable browser-tested                                                                                  | Hosted service credential, dedicated durable schema/audit, private uploads, and owner acceptance remain open                                 |
 | Property media                                    | Listing gallery and private property upload paths exist                                                                    | CMS private upload, policy acceptance, processing, and cleanup remain open                                                                   |
 | Payments                                          | Quote and provider adapter groundwork exists; admin status is read-only                                                    | Merchant verification, settlement, refunds, deposits, gateway activation, and payouts are not release-ready                                  |
-| Email/notifications                               | Proposals 016–018 and their disposable PostgreSQL tests cover booking event queueing, templates, leased worker claims, bounded retries, and redacted delivery history | Managed schema is not applied; real delivery remains gated. Provider verification/test mail, sender-domain checks, signed webhooks, manual retry, preferences, and non-booking event contracts remain open |
+| Email/notifications                               | Proposals 016–019 and disposable PostgreSQL tests cover booking, vendor, support, and unread-message notices, recipient scoping, leased claims, bounded retries, and redacted history | Managed schema is not applied; real delivery remains gated. Provider verification/test mail, sender-domain checks, signed webhooks, manual retry, preferences, and refund-event integration remain open |
 | Platform modules/add-ons                          | Architecture and fail-closed activation contract documented                                                                | No registry UI/RPC; vehicle rental remains deferred and absent from customer routes                                                          |
 
 ## Feature inventory
@@ -42,7 +42,7 @@ preserved and is not repeated here.
 | Pages, blog posts/categories, SEO metadata, scheduling, revisions       | Implemented and disposable browser-tested           | Current records use a namespaced `site_settings` contract; dedicated tables, durable audit, uploaded CMS media, and hosted acceptance remain outstanding.                                                                                                       |
 | Listing galleries and media library                                     | Partially implemented                               | HTTPS gallery/video references and private property upload foundation exist. CMS uploads, processing/transcoding, watermarking, deletion/usage cleanup, and hosted bucket policies remain incomplete.                                                           |
 | Email provider settings                                                 | Partially implemented                               | Versioned owner/AAL2 sender/provider/template RPC contract and server-only SMTP/Resend/Postmark adapters are locally tested. Credentials remain hosting-secret-managed. Provider verification UI, test-email flow, domain checks and real delivery acceptance remain open. |
-| Durable notifications and delivery logs                                 | Partially implemented                               | Proposals 016–018 define transactional booking outbox, event dedupe, worker leases, eight-attempt retry/dead-letter state and redacted history; disposable tests pass. No hosted schema application, manual requeue, preference controls, signed webhooks or non-booking recipient contract exists. |
+| Durable notifications and delivery logs                                 | Partially implemented                               | Proposals 016–019 define transactional booking, vendor, support, and unread-message outbox events, recipient isolation, event dedupe, worker leases, bounded retry state, and redacted history; disposable tests exercise the proposed contracts. No hosted schema application, manual requeue, preference controls, signed webhooks, or refund notification flow exists. |
 | Financial reports, tax, receipts and invoices                           | Partially implemented                               | Quote tax calculations, aggregate reports and ledger exports exist. Tax liability/filing, issuer-approved fiscal documents, immutable invoice registry and credit notes remain incomplete.                                                                      |
 | Staff/security administration and audit                                 | Partially implemented; hosted authorization pending | Local owner/bootstrap/revocation tests and role audit contracts exist. No accepted hosted owner policy, complete security audit console, or recovery-operational dashboard exists.                                                                              |
 | Housekeeping, maintenance and dedicated tickets                         | Not implemented                                     | No complete managed lifecycle and assignment workflow.                                                                                                                                                                                                          |
@@ -93,14 +93,15 @@ current authorization.
 
 ## Notification implementation boundary
 
-Managed proposals 016–018 and the disposable integration harness cover payment
+Managed proposals 016–019 and the disposable integration harness cover payment
 confirmation, reservation amendment/cancellation/confirmation, check-in/out,
-due reminders and review invitations. Proposal-only code is not hosted
-delivery. Provider credentials remain server-side hosting secrets; there is no
-provider test-send, DNS/domain verification, signed webhook, manual requeue,
-per-user preference, or refund/vendor/support/unread-message notification
-workflow. Do not expose a live send action or claim delivery before those gates
-pass.
+due reminders, review invitations, vendor application events, support status
+updates, and unread messages. Proposal-only code is not hosted delivery.
+Provider credentials remain server-side hosting secrets; there is no provider
+test-send, DNS/domain verification, signed webhook, manual requeue, or
+per-user preference workflow. Refund notices remain blocked on an authorized
+refund lifecycle and event contract. Do not expose a live send action or claim
+delivery before those gates pass.
 
 ## Release decisions
 

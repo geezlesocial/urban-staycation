@@ -14,11 +14,55 @@ const lifecycleProposal = readFileSync(
   new URL("../docs/managed-proposals/018_booking_lifecycle_notifications.sql", import.meta.url),
   "utf8",
 );
+const nonBookingProposal = readFileSync(
+  new URL(
+    "../docs/managed-proposals/019_vendor_support_message_notifications.sql",
+    import.meta.url,
+  ),
+  "utf8",
+);
+const vendorApplicationProposal = readFileSync(
+  new URL("../docs/managed-proposals/014_vendor_application_foundation.sql", import.meta.url),
+  "utf8",
+);
+
+function proposalBody(source, label) {
+  const lines = source.replace(/^\uFEFF/, "").split(/\r?\n/);
+  const statements = lines
+    .map((line, index) => ({ index, statement: line.trim().toLowerCase() }))
+    .filter(({ statement }) => statement.length > 0 && !statement.startsWith("--"));
+  assert.equal(statements[0]?.statement, "begin;", `${label} must start with BEGIN;`);
+  assert.equal(statements.at(-1)?.statement, "commit;", `${label} must end with COMMIT;`);
+  return lines
+    .filter((_, index) => index !== statements[0].index && index !== statements.at(-1).index)
+    .join("\n");
+}
 
 export async function runEmailDeliveryFoundationCheck(db) {
+  await db.unsafe(`
+    create schema storage;
+    create table storage.buckets(
+      id text primary key,name text not null,public boolean not null default false,
+      file_size_limit bigint,allowed_mime_types text[]
+    );
+    create table storage.objects(
+      id uuid primary key default gen_random_uuid(),bucket_id text not null references storage.buckets(id),
+      name text not null,unique(bucket_id,name)
+    );
+    alter table storage.objects enable row level security;
+    grant usage on schema storage to authenticated,anon;
+    grant select,insert,delete on storage.objects to authenticated;
+    grant all on storage.buckets,storage.objects to service_role;
+  `);
+  await db.begin((sql) =>
+    sql.unsafe(proposalBody(vendorApplicationProposal, "Vendor application proposal")),
+  );
   await db.unsafe(proposal);
   await db.unsafe(cancellationProposal);
   await db.unsafe(lifecycleProposal);
+  await db.begin((sql) =>
+    sql.unsafe(proposalBody(nonBookingProposal, "Non-booking notification proposal")),
+  );
 
   const [ownerRow] = await db`
     select r.user_id from public.user_roles r
@@ -55,7 +99,7 @@ export async function runEmailDeliveryFoundationCheck(db) {
   assert.equal(initial.enabled, false);
   assert.equal(initial.pipelineAccepted, false);
   assert.equal(initial.senderEmail, "no-reply@example.invalid");
-  assert.equal(Object.keys(initial.templates).length, 9);
+  assert.equal(Object.keys(initial.templates).length, 15);
   await assert.rejects(
     ownerCall((sql) => sql`select public.read_notification_delivery_settings()`, "aal1"),
     /EMAIL_DELIVERY_ADMIN_MFA_REQUIRED/,
@@ -479,6 +523,121 @@ export async function runEmailDeliveryFoundationCheck(db) {
     worker_can_schedule: true,
   });
   console.log(
-    "PASS email delivery proposals: AAL2 manager settings, disabled-by-default activation gate, optimistic versions, booking lifecycle/reminder/review template validation, transactional event queueing, demo and duplicate suppression, RLS/ACL denial, concurrent claims, stale leases, retries, terminal failure, and redacted history",
+    "PASS email delivery proposals: AAL2 manager settings, disabled-by-default activation gate, optimistic versions, booking/vendor/support/message lifecycle templates, transactional event queueing, recipient isolation, demo suppression, current-assignment and unread checks, duplicate suppression, RLS/ACL denial, concurrent claims, retries, terminal failure, and redacted history",
   );
+
+  const submittedApp = (
+    await guestCall(
+      (sql) =>
+        sql`select public.submit_vendor_application(
+        ${randomUUID()},'Synthetic Lodge Ltd','Synthetic Lodge','PH',
+        'Synthetic local test application with enough descriptive text.') as id`,
+    )
+  )[0].id;
+  const requestedVersion = await ownerCall(
+    (sql) =>
+      sql`select public.request_vendor_application_information(
+      ${submittedApp},1,'Please add a synthetic supporting document summary.') as version`,
+  );
+  assert.equal(requestedVersion[0].version, 2);
+  await guestCall(
+    (sql) =>
+      sql`select public.respond_vendor_application(
+      ${submittedApp},2,'Synthetic response describing the requested document.')`,
+  );
+  await ownerCall(
+    (sql) =>
+      sql`select public.review_vendor_application(
+      ${submittedApp},3,'approved','Synthetic approval for local notification testing.')`,
+  );
+  const rejectedApp = (
+    await guestCall(
+      (sql) =>
+        sql`select public.submit_vendor_application(
+        ${randomUUID()},'Synthetic Annex Ltd','Synthetic Annex','PH',
+        'Second synthetic local application used to test rejection notices.') as id`,
+    )
+  )[0].id;
+  await ownerCall(
+    (sql) =>
+      sql`select public.review_vendor_application(
+      ${rejectedApp},1,'rejected','Synthetic rejection for local notification testing.')`,
+  );
+  const vendorNotices = await db`
+    select o.event_type,o.recipient_user_id,o.booking_id,o.payload
+    from public.notification_outbox o
+    where o.event_key in (
+      select 'vendor-application-notice:' || e.id::text
+      from public.vendor_application_events e
+      where e.application_id in (${submittedApp},${rejectedApp})
+    )
+    order by o.event_key`;
+  assert.deepEqual(
+    vendorNotices.map((row) => row.event_type).sort(),
+    [
+      "vendor.application_approved",
+      "vendor.application_needs_information",
+      "vendor.application_rejected",
+      "vendor.application_submitted",
+      "vendor.application_submitted",
+    ].sort(),
+  );
+  assert(vendorNotices.every((row) => row.recipient_user_id === guest && row.booking_id === null));
+  assert(vendorNotices.every((row) => Object.keys(row.payload).length === 1));
+
+  const ticketId = randomUUID();
+  await db`insert into public.conversations(id,user_id,subject,status)
+    values(${ticketId},${guest},'Synthetic support request','open')`;
+  await db`update public.conversations set assigned_to=${owner} where id=${ticketId}`;
+  await db`update public.conversations set status='resolved' where id=${ticketId}`;
+  const ticketNotice = await db`
+    select event_type,recipient_user_id,payload from public.notification_outbox
+    where event_key=(select 'support-ticket-update:' || e.id::text
+      from public.conversation_operations_events e
+      where e.conversation_id=${ticketId} and e.event_type='resolved')`;
+  assert.equal(ticketNotice.length, 1);
+  assert.equal(ticketNotice[0].event_type, "support.ticket_updated");
+  assert.equal(ticketNotice[0].recipient_user_id, guest);
+  assert.deepEqual(ticketNotice[0].payload, {
+    supportReference: `SUP-${ticketId.replaceAll("-", "").slice(0, 10).toUpperCase()}`,
+    status: "resolved",
+  });
+
+  const unreadThreadId = randomUUID();
+  const guestMessageId = randomUUID();
+  const staffMessageId = randomUUID();
+  await db`insert into public.conversations(id,user_id,subject,status,assigned_to)
+    values(${unreadThreadId},${guest},'Synthetic unread-message test','open',${owner})`;
+  await guestCall(
+    (sql) =>
+      sql`insert into public.messages(id,conversation_id,sender_id,sender_role,body)
+      values(${guestMessageId},${unreadThreadId},${guest},'guest','Synthetic unread message')`,
+  );
+  await ownerCall(
+    (sql) =>
+      sql`insert into public.messages(id,conversation_id,sender_id,sender_role,body)
+      values(${staffMessageId},${unreadThreadId},${owner},'staff','Synthetic staff response')`,
+  );
+  const messageNotices = await db`
+    select event_key,recipient_user_id,payload from public.notification_outbox
+    where event_type='message.unread' and event_key in (
+      ${`unread-message:${guestMessageId}:${owner}`},${`unread-message:${staffMessageId}:${guest}`}
+    ) order by event_key`;
+  assert.equal(messageNotices.length, 2);
+  assert(messageNotices.some((row) => row.recipient_user_id === owner));
+  assert(messageNotices.some((row) => row.recipient_user_id === guest));
+  assert(messageNotices.every((row) => !("body" in row.payload)));
+  await db`update public.conversations set staff_last_read_at=clock_timestamp()+interval '1 second'
+    where id=${unreadThreadId}`;
+  const messageClaims = await serviceCall(
+    (sql) => sql`select * from public.claim_notification_email_batch(25,90)`,
+  );
+  assert(
+    !messageClaims.some((row) => row.event_key === `unread-message:${guestMessageId}:${owner}`),
+    "A message read before claim must not emit an unread email.",
+  );
+  const guestMessageClaim = messageClaims.find(
+    (row) => row.event_key === `unread-message:${staffMessageId}:${guest}`,
+  );
+  assert.equal(guestMessageClaim?.recipient_email, "email-guest@example.test");
 }
