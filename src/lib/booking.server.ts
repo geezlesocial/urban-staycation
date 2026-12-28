@@ -310,6 +310,7 @@ export async function viewBooking(reference: string, token: string | undefined) 
   return {
     id: b.id,
     reference: b.reference,
+    isBookingOwner: user?.id === b.user_id,
     actions: guestOptions(
       b,
       user?.id,

@@ -1,5 +1,7 @@
 # Feature status and administrative acceptance
 
+The latest property-platform increments add a proposal-only refund reconciliation boundary and a separate, fail-closed Postmark callback path. Renter booking details can submit and withdraw refund-review requests, and the admin Refunds view has an AAL2 review queue when `MANAGED_REFUND_RECONCILIATION_RPC_READY` is explicitly enabled. Approval only reserves a proposed amount for later provider reconciliation; it does not contact a gateway or claim settlement. Proposal 030 remains unapplied, and all refund and email delivery readiness gates remain closed.
+
 Phase 8B adds a fail-closed administrator access explanation after the `/admin` redirect and records the current CMS, multimedia, vendor and affiliate boundaries in [the Phase 8B readiness note](PHASE_8B_ADMIN_ACCESS_CMS_MEDIA.md). The diagnostic checks the signed-in caller without granting a role. Hosted owner activation and the larger enterprise CMS/media scope remain unverified or blocked as described there.
 
 Phase 8A.9 adds a current branch-level inventory across routes, frontend/backend/database coverage, authorization, realtime, mobile, tests, activation gates, remaining work and acceptance criteria in [the feature reconciliation matrix](PHASE_8A_9_FEATURE_RECONCILIATION.md).

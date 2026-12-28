@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { QuoteLines } from "@/components/stays/BookingPanel";
 import { GuestActions } from "@/components/stays/GuestActions";
 import { BookingAmendmentPanel } from "@/components/stays/BookingAmendmentPanel";
+import { RefundRequestPanel } from "@/components/stays/RefundRequestPanel";
 import { useAuth } from "@/hooks/use-auth";
 import { cancelBooking, confirmBooking, getBooking } from "@/lib/booking.functions";
 import { CANCELLATION, formatDate, formatMoney, label, STATUS_LABELS } from "@/lib/format";
@@ -320,6 +321,16 @@ function BookingPage() {
               </ul>
             )}
           </div>
+          {b.isBookingOwner && (
+            <RefundRequestPanel
+              bookingId={b.id}
+              reference={b.reference}
+              bookingStatus={b.status}
+              currency={b.currency}
+              totalMinor={b.totalMinor}
+              payments={b.payments}
+            />
+          )}
           {cancellable && (
             <Button
               variant="outline"

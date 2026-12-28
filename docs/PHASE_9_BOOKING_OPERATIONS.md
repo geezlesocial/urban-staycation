@@ -147,9 +147,12 @@ hosted MFA/RLS behavior, or activate outbound delivery.
   covers customer request and withdrawal, manager AAL2 review, the booked
   cancellation-policy snapshot, captured amount and concurrent cumulative
   reservations, one service claim, exact provider-result reconciliation, and
-  a deduplicated notice only after provider-confirmed completion. The admin
-  refunds route is still read-only and does not yet call these RPCs. No live
-  or sandbox provider refund was sent. The booked policy is evaluated at the
+  a deduplicated notice only after provider-confirmed completion. Renter booking
+  details now expose request/history/withdrawal controls and the administrator
+  Refunds view exposes a global-manager AAL2 review queue behind the separate
+  `MANAGED_REFUND_RECONCILIATION_RPC_READY` gate. Approval only reserves a
+  provider reconciliation item; no provider call is made by the dashboard. No
+  live or sandbox provider refund was sent. The booked policy is evaluated at the
   recorded terminal booking event, not at a later administrator review time.
   Security-deposit lifecycle/accounting remains separate work.
 - Proposal 025 uses scheduled maintenance inventory blocks and a `maintenance`
@@ -161,9 +164,9 @@ hosted MFA/RLS behavior, or activate outbound delivery.
   security-deposit settlement.
 - Reservation change requests still need a reviewed quote, inventory and
   settlement reconciliation transaction. Proposal 030's refund boundary is
-  described above and remains proposal-only; the current administrator screen
-  is still read-only. Security-deposit collection/release/forfeit accounting
-  remains a separate missing instrument.
+  described above and remains proposal-only; the administrator queue can review
+  a request but cannot settle a refund. Security-deposit collection/release/
+  forfeit accounting remains a separate missing instrument.
 - The admin desk has state-aware operation controls. Renter booking cards now
   include property-local check-in/check-out times and the latest status event;
   full request history and host-provided arrival/access instructions still need
@@ -182,7 +185,8 @@ hosted MFA/RLS behavior, or activate outbound delivery.
 - The booking transition requires settled ledger total to equal the quoted
   amount exactly. Any future fees, deposits, refunds, or credits need a
   separately accepted accounting reconciliation contract before changing that
-  predicate.
+  predicate. Provider claims and provider-result recording remain service-role
+  operations and are not exposed through either dashboard.
 
 ## Readiness gates
 

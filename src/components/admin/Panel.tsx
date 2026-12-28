@@ -25,6 +25,7 @@ import { occupiedNights } from "@/lib/availability";
 import { Inbox } from "@/components/messages/Inbox";
 import { CurrencyRates } from "@/components/admin/CurrencyRates";
 import { ContentManager } from "@/components/admin/ContentManager";
+import { RefundReviewQueue } from "@/components/admin/RefundReviewQueue";
 import type { OperationsScheduleEntry } from "@/lib/admin-operations-schedule";
 import {
   emailTemplateVariables,
@@ -1015,10 +1016,13 @@ function Content({
             </section>
           )}
           {data.section === "refunds" && (
-            <p>
-              Recorded refunds, exceptions and payments to check against cancellations. No money is
-              moved here.
-            </p>
+            <div className="space-y-4">
+              <p>
+                Recorded refunds, exceptions and payments to check against cancellations. No money
+                is moved by this dashboard.
+              </p>
+              <RefundReviewQueue />
+            </div>
           )}
           {data.rows.map((row) => (
             <article key={row.id} className={card}>
