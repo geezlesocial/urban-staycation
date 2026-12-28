@@ -754,7 +754,10 @@ try {
     paymentEvents: (await sql`select id from payment_events limit 1`).length,
   }));
   assert(ownerFinancialReads.payments > 0, "The verified global owner can read payment records.");
-  assert(ownerFinancialReads.paymentEvents > 0, "The verified global owner can read provider-event records.");
+  assert(
+    ownerFinancialReads.paymentEvents > 0,
+    "The verified global owner can read provider-event records.",
+  );
   console.log(
     "PASS financial access proposal: idempotent policies, owner/admin access, support denial, anon/PUBLIC grant denial, and no payment mutation",
   );

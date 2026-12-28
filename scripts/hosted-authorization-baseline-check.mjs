@@ -328,28 +328,38 @@ export async function runHostedAuthorizationBaselineCheck({ port, password }) {
       /FINANCIAL_ACCESS_POLICY_DRIFT/,
       "The financial policy proposal must refuse unknown applicable readers.",
     );
-    assert.equal(
-      (await staging`select count(*)::int as n from pg_policies
+    const [unreviewedPolicy] = await staging`select count(*)::int as n from pg_policies
         where schemaname='public' and tablename='payments'
-          and policyname='Unreviewed payment reader'`)[0].n,
+          and policyname='Unreviewed payment reader'`;
+    assert.equal(
+      unreviewedPolicy.n,
       1,
       "A rejected financial-policy drift check must not remove the unexpected policy.",
     );
     await staging.unsafe(`drop policy "Unreviewed payment reader" on public.payments`);
     await applyFile("docs/managed-proposals/016_financial_access_reconciliation.sql");
     await applyFile("docs/managed-proposals/016_financial_access_reconciliation.sql");
-    const customerPaymentRead = await asUser(ids.customerA, (tx) =>
-      tx`select id from public.payments where id=${payment.id}`,
+    const customerPaymentRead = await asUser(
+      ids.customerA,
+      (tx) => tx`select id from public.payments where id=${payment.id}`,
     );
     const ownerPaymentReads = await asUser(ids.owner, async (tx) => ({
       payments: (await tx`select id from public.payments where id=${payment.id}`).length,
-      events: (await tx`select id from public.payment_events where payment_id=${payment.id}`).length,
+      events: (
+        await tx`select id from public.payment_events where payment_id=${payment.id}`
+      ).length,
     }));
     const supportPaymentReads = await asUser(ids.support, async (tx) => ({
       payments: (await tx`select id from public.payments where id=${payment.id}`).length,
-      events: (await tx`select id from public.payment_events where payment_id=${payment.id}`).length,
+      events: (
+        await tx`select id from public.payment_events where payment_id=${payment.id}`
+      ).length,
     }));
-    assert.equal(customerPaymentRead.length, 1, "Customers retain access to their own payment rows.");
+    assert.equal(
+      customerPaymentRead.length,
+      1,
+      "Customers retain access to their own payment rows.",
+    );
     assert.deepEqual(ownerPaymentReads, { payments: 1, events: 1 });
     assert.deepEqual(
       supportPaymentReads,
@@ -422,7 +432,10 @@ export async function runHostedAuthorizationBaselineCheck({ port, password }) {
     const [profilePostflight] = await staging.unsafe(
       readFileSync(repositoryFile("scripts/hosted-profile-provisioning-postflight.sql"), "utf8"),
     );
-    assert.equal(profilePostflight.profile_provisioning_postflight.profile_provisioning_postflight_pass, true);
+    assert.equal(
+      profilePostflight.profile_provisioning_postflight.profile_provisioning_postflight_pass,
+      true,
+    );
 
     // The same guard rejects an already-published table if its membership
     // policy is absent, while the failed transaction preserves publication.
