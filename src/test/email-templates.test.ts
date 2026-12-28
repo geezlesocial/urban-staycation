@@ -20,6 +20,23 @@ describe("email notification templates", () => {
       "arrival",
       "departure",
     ]);
+    expect(emailTemplateVariables("booking.confirmed")).toContain("checkInTime");
+    expect(emailTemplateVariables("booking.check_in_reminder")).toEqual([
+      "bookingReference",
+      "propertyName",
+      "arrival",
+      "checkInTime",
+    ]);
+    expect(emailTemplateVariables("booking.checked_in")).toContain("checkOutTime");
+    expect(emailTemplateVariables("booking.check_out_reminder")).toContain("checkOutTime");
+    expect(emailTemplateVariables("booking.checked_out")).toEqual([
+      "bookingReference",
+      "propertyName",
+    ]);
+    expect(emailTemplateVariables("review.invitation")).toEqual([
+      "bookingReference",
+      "propertyName",
+    ]);
     for (const template of Object.values(defaultEmailTemplates))
       expect(validateEmailTemplate(template.eventType, template.subject, template.text)).toEqual(
         [],
@@ -69,6 +86,24 @@ describe("email notification templates", () => {
     });
     expect(
       validateEmailTemplate("booking.cancelled", "{{amount}}", "{{bookingReference}}"),
+    ).toContain("Variable {{amount}} is not available here.");
+  });
+
+  it("renders lifecycle notices without accepting unlisted variables", () => {
+    const template = defaultEmailTemplates["booking.check_in_reminder"];
+    expect(
+      renderEmailTemplate(template, {
+        bookingReference: "MUS-DEMO1234",
+        propertyName: "Sample Stay",
+        arrival: "2030-04-12",
+        checkInTime: "15:00",
+      }),
+    ).toMatchObject({
+      subject: "Your stay at Sample Stay starts 2030-04-12",
+      text: "Your reservation MUS-DEMO1234 starts 2030-04-12. Check-in time is 15:00. Sign in to your account for current stay details.",
+    });
+    expect(
+      validateEmailTemplate("booking.check_in_reminder", "Refund {{amount}}", "{{arrival}}"),
     ).toContain("Variable {{amount}} is not available here.");
   });
 

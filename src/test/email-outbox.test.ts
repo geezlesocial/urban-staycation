@@ -36,6 +36,11 @@ const config = {
       subject: "Reservation {{bookingReference}} cancelled",
       text: "The reservation dates were {{arrival}} through {{departure}}.",
     },
+    "booking.check_in_reminder": {
+      eventType: "booking.check_in_reminder",
+      subject: "Your stay at {{propertyName}} starts {{arrival}}",
+      text: "Check-in is {{checkInTime}}.",
+    },
   },
 };
 
@@ -54,6 +59,7 @@ function makeDatabase(rows: unknown[] = [event], workerConfig = config) {
   const rpc = vi.fn(async (name: string) => {
     if (name === "read_notification_email_worker_config")
       return { data: workerConfig, error: null };
+    if (name === "queue_due_booking_email_reminders") return { data: 0, error: null };
     if (name === "claim_notification_email_batch") return { data: rows, error: null };
     if (name === "finish_notification_email_delivery") return { data: true, error: null };
     return { data: null, error: new Error("unexpected rpc") };
@@ -129,6 +135,33 @@ describe("notification email worker", () => {
         p_retryable: false,
       }),
     );
+    expect(rpc.mock.calls.map(([name]) => name)).toEqual([
+      "read_notification_email_worker_config",
+      "queue_due_booking_email_reminders",
+      "claim_notification_email_batch",
+      "finish_notification_email_delivery",
+    ]);
+  });
+
+  it("does not claim or send when due-reminder scheduling fails", async () => {
+    const rpc = vi.fn(async (name: string) => {
+      if (name === "read_notification_email_worker_config") return { data: config, error: null };
+      if (name === "queue_due_booking_email_reminders")
+        return { data: null, error: new Error("synthetic scheduler failure") };
+      return { data: null, error: new Error("unexpected rpc after scheduler failure") };
+    });
+    const send = vi.fn();
+    const result = await runNotificationEmailWorker({
+      database: { rpc } as EmailWorkerDatabase,
+      env,
+      send: send as never,
+    });
+    expect(result).toEqual({ status: "not_ready", reason: "EMAIL_DELIVERY_DATABASE_UNAVAILABLE" });
+    expect(rpc.mock.calls.map(([name]) => name)).toEqual([
+      "read_notification_email_worker_config",
+      "queue_due_booking_email_reminders",
+    ]);
+    expect(send).not.toHaveBeenCalled();
   });
 
   it("renders a cancellation event with the booking identity and dates", async () => {
@@ -151,6 +184,34 @@ describe("notification email worker", () => {
         to: "guest@example.test",
         subject: "Reservation MUS-12345678 cancelled",
         text: "The reservation dates were 2030-04-12 through 2030-04-15.",
+      }),
+      { pipelineAccepted: true, enabled: true },
+    );
+  });
+
+  it("renders a check-in reminder using property schedule data", async () => {
+    const reminder = {
+      ...event,
+      event_key: "synthetic-booking-check-in-reminder",
+      event_type: "booking.check_in_reminder",
+      payload: {
+        propertyName: "Sample Stay",
+        arrival: "2030-04-12",
+        checkInTime: "15:00",
+      },
+    };
+    const { database } = makeDatabase([reminder]);
+    const send = vi.fn(async () => ({
+      provider: "resend" as const,
+      providerMessageId: "synthetic-check-in-reminder-id",
+    }));
+    const result = await runNotificationEmailWorker({ database, env, send });
+    expect(result).toMatchObject({ status: "processed", claimed: 1, sent: 1, failed: 0 });
+    expect(send).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        subject: "Your stay at Sample Stay starts 2030-04-12",
+        text: "Check-in is 15:00.",
       }),
       { pipelineAccepted: true, enabled: true },
     );

@@ -1,51 +1,70 @@
-# Email delivery configuration readiness
+# Email delivery configuration and readiness
 
-The administrator settings page reports only whether server-side SMTP or supported email API
-configuration is present. It never returns credential values. A configured provider is not treated
-as operational delivery: `deliveryActive` stays false until an audited notification outbox, provider
-authorization, retry/idempotency behavior, sender-domain checks, and acceptance tests are implemented.
+Email configuration is split between safe application settings and provider
+credentials. The admin surface can select SMTP, Resend, or Postmark and edit
+sender details and versioned templates through owner/AAL2 managed RPCs. Provider
+credentials stay in the server hosting secret manager; they are never returned
+to a browser or stored in `site_settings`. SMTP hosts and API credentials are
+not editable through the application. SMTP host allowlisting and DNS/SSRF
+checks are required before any future operator-supplied host could be trusted.
 
-For a later deployment configuration, add values through the hosting provider's server-secret
-manager. Do not put them in `site_settings`, browser variables, repository files, CI output, or this
-administrator page.
+The transactional notification schema and worker contract are represented by
+managed proposals 016, 017, and 018. Proposal 018 extends the existing booking
+outbox for confirmation, accepted amendments, check-in/out events, due-time
+reminders, and eligible review invitations. The proposals are exercised only
+in disposable PostgreSQL tests; none is a hosted deployment approval. Booking
+events, booking status changes, outbox insertion, and deduplication share the
+same database transaction. Demo bookings and demo properties are suppressed.
 
-## SMTP variables
+## Provider configuration
 
-- `EMAIL_DELIVERY_PROVIDER=smtp`
-- `SMTP_HOST`
-- `SMTP_PORT`
-- `SMTP_USERNAME`
-- `SMTP_PASSWORD`
-- `SMTP_TLS_MODE=implicit` or `starttls`
-- `EMAIL_FROM`
+For a later synthetic or approved deployment, provider secrets belong in the
+hosting secret manager and are read only on the server:
 
-Only a complete configuration with an explicit TLS mode is reported as configured. The readiness
-check does not connect to a provider or send a message. The SMTP adapter uses explicit implicit-TLS
-or mandatory STARTTLS, verifies peer certificates, applies bounded timeouts, and disables file and
-URL access for messages.
+- SMTP: `EMAIL_DELIVERY_PROVIDER=smtp`, `SMTP_HOST`, `SMTP_PORT`,
+  `SMTP_USERNAME`, `SMTP_PASSWORD`, explicit `SMTP_TLS_MODE`, and `EMAIL_FROM`.
+- Resend/Postmark: `EMAIL_DELIVERY_PROVIDER` and `EMAIL_API_PROVIDER` set to
+  the same provider, `EMAIL_API_KEY`, and `EMAIL_FROM`.
 
-## Email API variables
+The SMTP adapter requires implicit TLS or mandatory STARTTLS, verifies peer
+certificates, bounds requests, and disables file and URL access for message
+content. Resend and Postmark use fixed HTTPS endpoints, reject redirects, and
+bound requests. Readiness checks confirm configuration shape only: they do not
+verify a credential with the provider, verify a sender domain, or send email.
 
-- `EMAIL_DELIVERY_PROVIDER=resend` or `postmark`
-- `EMAIL_API_PROVIDER=resend` or `postmark`
-- `EMAIL_API_KEY`
-- `EMAIL_FROM`
+## Implemented local contract
 
-The API readiness check confirms variable presence and a syntactically valid sender address. It
-does not verify the credential with the provider or send email. When called by a future accepted
-server-side outbox, Resend and Postmark use fixed HTTPS endpoints, reject redirects, bound requests,
-and avoid returning provider response bodies in errors.
+- Provider, sender, and template settings use optimistic versions, audit hashes,
+  and an owner/AAL2 authorization check in the proposed database contract.
+- Template placeholders are event-specific and validated before save/render.
+- The outbox uses event keys for deduplication and worker leases with
+  `SKIP LOCKED`; retries are bounded to eight attempts with backoff. Exhausted
+  rows are marked failed and appear in redacted delivery history.
+- On an otherwise eligible worker run, the server first invokes the
+  service-role-only due-reminder scheduler, then claims the bounded delivery
+  batch. A scheduler error stops that run before any row is claimed. Reminder
+  queueing remains covered by proposal 018 and therefore is not active until
+  that managed proposal is accepted and installed.
+- Worker delivery requires both the pipeline acceptance and enabled gates.
+  Both default closed. Local tests use synthetic provider responses only.
+- Worker history omits recipient addresses and message content.
 
-## Current operational boundary
+## Still incomplete or externally gated
 
-Supabase Auth email delivery is configured in the Supabase project, independently from this app's
-outbound notification provider. The admin readiness card does not inspect or change Supabase Auth
-SMTP settings. Keep current confirmation behavior unchanged until the custom domain and authorized
-provider setup are ready.
+- No real provider credential verification or test-email action is exposed.
+- Sender-domain/DNS verification and provider webhook signature/replay
+  protection are not implemented.
+- There is no manual retry/requeue or dead-letter resolution workflow.
+- Per-user notification preferences and email suppression controls are not
+  implemented.
+- Refund, vendor application, support-ticket, unread-message, and other
+  non-booking recipients need their authorized business workflows and a
+  properly scoped notification recipient contract before they can enqueue.
+- Real outbound delivery stays disabled until managed proposals are approved,
+  provider configuration is reviewed, sender domain is verified, and synthetic
+  then explicitly approved delivery acceptance passes.
 
-The server adapters in `src/lib/email-provider.server.ts` have no application caller. Every send
-requires both an accepted-pipeline gate and a separate enabled gate; no present route can pass these
-gates. The implementation supports one recipient and text/HTML bodies, not attachments or bulk mail.
-It does not yet provide settings persistence, secret rotation, provider-domain verification, a test
-email action, transactional outbox, delivery worker, retries, or delivery logs. Future admin-provided
-SMTP hosts need a reviewed SSRF/DNS policy before they can be accepted as trusted configuration.
+Supabase Auth confirmation and recovery mail use the Supabase project's own
+mail configuration, independent from this application's transactional outbox.
+Keep that configuration unchanged until the custom domain and its separate
+operator acceptance are ready.

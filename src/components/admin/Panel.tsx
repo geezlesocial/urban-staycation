@@ -33,6 +33,12 @@ const emailEventLabels: Record<string, string> = {
   "payment.confirmed": "Payment confirmation",
   "booking.amended": "Reservation update",
   "booking.cancelled": "Reservation cancellation",
+  "booking.confirmed": "Reservation confirmation",
+  "booking.check_in_reminder": "Check-in reminder",
+  "booking.checked_in": "Check-in confirmation",
+  "booking.check_out_reminder": "Check-out reminder",
+  "booking.checked_out": "Check-out confirmation",
+  "review.invitation": "Post-stay review invitation",
 };
 const emailDeliveryStatusLabels: Record<string, string> = {
   queued: "Queued",
@@ -57,7 +63,16 @@ function EmailTemplatePreview({
   template,
 }: {
   template: {
-    eventType: "payment.confirmed" | "booking.amended" | "booking.cancelled";
+    eventType:
+      | "payment.confirmed"
+      | "booking.amended"
+      | "booking.cancelled"
+      | "booking.confirmed"
+      | "booking.check_in_reminder"
+      | "booking.checked_in"
+      | "booking.check_out_reminder"
+      | "booking.checked_out"
+      | "review.invitation";
     subject: string;
     text: string;
   };

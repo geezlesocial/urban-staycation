@@ -10,10 +10,15 @@ const cancellationProposal = readFileSync(
   new URL("../docs/managed-proposals/017_booking_cancellation_email.sql", import.meta.url),
   "utf8",
 );
+const lifecycleProposal = readFileSync(
+  new URL("../docs/managed-proposals/018_booking_lifecycle_notifications.sql", import.meta.url),
+  "utf8",
+);
 
 export async function runEmailDeliveryFoundationCheck(db) {
   await db.unsafe(proposal);
   await db.unsafe(cancellationProposal);
+  await db.unsafe(lifecycleProposal);
 
   const [ownerRow] = await db`
     select r.user_id from public.user_roles r
@@ -50,7 +55,7 @@ export async function runEmailDeliveryFoundationCheck(db) {
   assert.equal(initial.enabled, false);
   assert.equal(initial.pipelineAccepted, false);
   assert.equal(initial.senderEmail, "no-reply@example.invalid");
-  assert.equal(Object.keys(initial.templates).length, 3);
+  assert.equal(Object.keys(initial.templates).length, 9);
   await assert.rejects(
     ownerCall((sql) => sql`select public.read_notification_delivery_settings()`, "aal1"),
     /EMAIL_DELIVERY_ADMIN_MFA_REQUIRED/,
@@ -115,11 +120,26 @@ export async function runEmailDeliveryFoundationCheck(db) {
       'Your stay {{arrival}} to {{departure}} was cancelled.',1) as version`,
   );
   assert.equal(savedCancellationTemplate[0].version, 2);
+  const savedReminderTemplate = await ownerCall(
+    (sql) =>
+      sql`select public.save_notification_email_template(
+      'booking.check_in_reminder','Arrival {{arrival}} at {{propertyName}}',
+      'Please arrive at {{checkInTime}}.',1) as version`,
+  );
+  assert.equal(savedReminderTemplate[0].version, 2);
   await assert.rejects(
     ownerCall(
       (sql) =>
         sql`select public.save_notification_email_template(
         'payment.confirmed','Receipt {{email}}','Payment received.',2)`,
+    ),
+    /EMAIL_NOTIFICATION_TEMPLATE_INVALID/,
+  );
+  await assert.rejects(
+    ownerCall(
+      (sql) =>
+        sql`select public.save_notification_email_template(
+        'booking.check_out_reminder','Refund {{amount}}','Check-out {{checkOutTime}}.',1)`,
     ),
     /EMAIL_NOTIFICATION_TEMPLATE_INVALID/,
   );
@@ -162,18 +182,21 @@ export async function runEmailDeliveryFoundationCheck(db) {
       await db`select count(*)::int as count from public.notification_delivery_audit
         where actor_user_id=${owner}`
     )[0].count,
-    3,
+    4,
   );
 
   await db.unsafe(`update public.notification_outbox set failed_at=clock_timestamp()
-    where event_type in ('payment.confirmed','booking.amended','booking.cancelled')
+    where event_type in ('payment.confirmed','booking.amended','booking.cancelled',
+      'booking.confirmed','booking.check_in_reminder','booking.checked_in',
+      'booking.check_out_reminder','booking.checked_out','review.invitation')
       and delivered_at is null and failed_at is null`);
   const [booking] = await db`select id from public.bookings order by created_at desc limit 1`;
   assert(booking, "The disposable test database must contain one synthetic booking fixture.");
   await db`update public.bookings set guest_email='email-guest@example.test' where id=${booking.id}`;
 
-  const [bookingProperty] =
-    await db`select property_id from public.bookings where id=${booking.id}`;
+  const [bookingProperty] = await db`select b.property_id from public.bookings b
+    join public.properties p on p.id=b.property_id
+    where not b.is_demo and not p.is_demo order by b.created_at desc limit 1`;
   const cancellationUnit = randomUUID();
   await db`insert into public.units(id,property_id,name,base_price_minor)
     values(${cancellationUnit},${bookingProperty.property_id},${`Email cancellation ${randomUUID()}`},10000)`;
@@ -219,6 +242,135 @@ export async function runEmailDeliveryFoundationCheck(db) {
     0,
     "Demo reservations must not enqueue customer email.",
   );
+
+  const propertyDemoUnit = randomUUID();
+  await db`insert into public.units(id,property_id,name,base_price_minor)
+    values(${propertyDemoUnit},${bookingProperty.property_id},${`Email property-demo cancellation ${randomUUID()}`},10000)`;
+  const [propertyDemoHold] = await db`select * from public.create_booking_hold(
+    ${bookingProperty.property_id},array[${propertyDemoUnit}::uuid],current_date+520,current_date+522,
+    ${guest},'Email Guest','email-guest@example.test',null,1,0,0,null,
+    'PHP',20000,10000,'{}'::jsonb,null,'email-property-demo-cancellation-test',15)`;
+  const [propertyDemoBooking] = await db`select id,reference from public.bookings
+    where reference=${propertyDemoHold.reference}`;
+  await db`select public.finalize_booking_hold(${propertyDemoBooking.reference},'pending_request')`;
+  await db`update public.properties set is_demo=true where id=${bookingProperty.property_id}`;
+  try {
+    await db`select public.guest_cancel_booking(${propertyDemoBooking.reference},${guest})`;
+  } finally {
+    await db`update public.properties set is_demo=false where id=${bookingProperty.property_id}`;
+  }
+  assert.equal(
+    (
+      await db`select count(*)::int as count from public.notification_outbox
+        where booking_id=${propertyDemoBooking.id} and event_type='booking.cancelled'`
+    )[0].count,
+    0,
+    "A non-demo booking on a demo property must not enqueue customer email.",
+  );
+
+  const makeConfirmedBooking = async (label, arrivalOffset, isDemo = false) => {
+    const unitId = randomUUID();
+    await db`insert into public.units(id,property_id,name,base_price_minor)
+      values(${unitId},${bookingProperty.property_id},${`${label} ${randomUUID()}`},10000)`;
+    const [hold] = await db`select * from public.create_booking_hold(
+      ${bookingProperty.property_id},array[${unitId}::uuid],current_date+${arrivalOffset}::int,
+      current_date+${arrivalOffset + 2}::int,${guest},'Email Guest','email-guest@example.test',
+      null,1,0,0,null,'PHP',20000,10000,'{}'::jsonb,null,${label},15)`;
+    const [created] = await db`select b.id,b.reference,b.arrival::text,b.departure::text,
+      b.total_minor,b.currency,p.name as property_name,p.timezone,p.check_in_time,p.check_out_time
+      from public.bookings b join public.properties p on p.id=b.property_id
+      where b.reference=${hold.reference}`;
+    await db`select public.finalize_booking_hold(${created.reference},'pending_request')`;
+    if (isDemo) await db`update public.bookings set is_demo=true where id=${created.id}`;
+    await db`update public.bookings set status='confirmed' where id=${created.id}`;
+    return created;
+  };
+
+  const lifecycleBooking = await makeConfirmedBooking("email-lifecycle", 700);
+  const confirmedNotice = await db`select event_key,payload from public.notification_outbox
+    where booking_id=${lifecycleBooking.id} and event_type='booking.confirmed'`;
+  assert.equal(confirmedNotice.length, 1, "A confirmed reservation queues one confirmation.");
+  assert.equal(confirmedNotice[0].payload.propertyName, lifecycleBooking.property_name);
+  assert.equal(confirmedNotice[0].payload.arrival, lifecycleBooking.arrival);
+  await db`insert into public.booking_events(booking_id,actor_id,from_status,to_status,note)
+    values(${lifecycleBooking.id},${owner},'confirmed','confirmed',
+      'Reservation amended: dates and total updated in synthetic acceptance')`;
+  const amendedNotice = await db`select event_key,event_type,payload from public.notification_outbox
+    where booking_id=${lifecycleBooking.id} and event_type='booking.amended'`;
+  assert.equal(amendedNotice.length, 1, "An accepted reservation amendment queues one update.");
+  assert.match(amendedNotice[0].event_key, /^booking-amended:\d+$/);
+  assert.equal(amendedNotice[0].payload.currency, lifecycleBooking.currency);
+  assert.equal(Number(amendedNotice[0].payload.totalMinor), Number(lifecycleBooking.total_minor));
+  await db`insert into public.booking_events(booking_id,actor_id,from_status,to_status,note)
+    values(${lifecycleBooking.id},${owner},'confirmed','checked_in','Synthetic authorized check-in')`;
+  const checkinNotice = await db`select event_key from public.notification_outbox
+    where booking_id=${lifecycleBooking.id} and event_type='booking.checked_in'`;
+  assert.equal(checkinNotice.length, 1, "A completed check-in queues one guest notice.");
+  await db`update public.bookings set status='completed' where id=${lifecycleBooking.id}`;
+  const completedNotices = await db`select event_type,event_key from public.notification_outbox
+    where booking_id=${lifecycleBooking.id}
+      and event_type in ('booking.checked_out','review.invitation') order by event_type`;
+  assert.deepEqual(
+    completedNotices.map((notice) => notice.event_type),
+    ["booking.checked_out", "review.invitation"],
+    "Checkout and the eligible post-stay review invitation are queued after completion.",
+  );
+
+  const reviewedBooking = await makeConfirmedBooking("email-reviewed-stay", 710);
+  await db`insert into public.reviews(
+    property_id,booking_id,user_id,author_name,rating,body,status,is_demo
+  ) values(
+    ${bookingProperty.property_id},${reviewedBooking.id},${guest},'Email Guest',5,
+    'Synthetic review already submitted','pending',false)`;
+  await db`update public.bookings set status='completed' where id=${reviewedBooking.id}`;
+  assert.equal(
+    (
+      await db`select count(*)::int as count from public.notification_outbox
+      where booking_id=${reviewedBooking.id} and event_type='review.invitation'`
+    )[0].count,
+    0,
+    "A guest who already submitted a review is not invited again.",
+  );
+
+  const reminderBooking = await makeConfirmedBooking("email-reminders", 720);
+  const [reminderTimes] = await db`select
+    (((b.arrival::timestamp+p.check_in_time::time) at time zone p.timezone)-interval '12 hours') as check_in_at,
+    (((b.departure::timestamp+p.check_out_time::time) at time zone p.timezone)-interval '1 hour') as check_out_at
+    from public.bookings b join public.properties p on p.id=b.property_id where b.id=${reminderBooking.id}`;
+  const [checkinQueue] =
+    await db`select public.queue_due_booking_email_reminders(${reminderTimes.check_in_at}) as inserted`;
+  assert.equal(checkinQueue.inserted, 1, "The due check-in reminder is queued once.");
+  const [checkinQueueRepeat] =
+    await db`select public.queue_due_booking_email_reminders(${reminderTimes.check_in_at}) as inserted`;
+  assert.equal(
+    checkinQueueRepeat.inserted,
+    0,
+    "Repeated scheduler calls do not duplicate a reminder.",
+  );
+  const [checkoutQueue] =
+    await db`select public.queue_due_booking_email_reminders(${reminderTimes.check_out_at}) as inserted`;
+  assert.equal(checkoutQueue.inserted, 1, "The due check-out reminder is queued once.");
+  const reminderEvents = await db`select event_type from public.notification_outbox
+    where booking_id=${reminderBooking.id}
+      and event_type in ('booking.check_in_reminder','booking.check_out_reminder')
+    order by event_type`;
+  assert.deepEqual(
+    reminderEvents.map((notice) => notice.event_type),
+    ["booking.check_in_reminder", "booking.check_out_reminder"],
+  );
+
+  const demoLifecycle = await makeConfirmedBooking("email-demo-lifecycle", 730, true);
+  assert.equal(
+    (
+      await db`select count(*)::int as count from public.notification_outbox
+      where booking_id=${demoLifecycle.id} and event_type='booking.confirmed'`
+    )[0].count,
+    0,
+    "Demo bookings do not enqueue a reservation confirmation.",
+  );
+  await db`update public.notification_outbox set failed_at=clock_timestamp()
+    where booking_id in (${lifecycleBooking.id},${reviewedBooking.id},${reminderBooking.id})
+      and delivered_at is null and failed_at is null`;
 
   const insertOutbox = async (key, attempts = 0) => {
     const [row] = await db`insert into public.notification_outbox(
@@ -314,9 +466,19 @@ export async function runEmailDeliveryFoundationCheck(db) {
   const tableRights = await db`
     select has_table_privilege('anon','public.notification_delivery_settings','select') as anon_read,
       has_table_privilege('authenticated','public.notification_delivery_settings','update') as user_update,
-      has_table_privilege('authenticated','public.notification_outbox','select') as outbox_read`;
-  assert.deepEqual(tableRights[0], { anon_read: false, user_update: false, outbox_read: false });
+      has_table_privilege('authenticated','public.notification_outbox','select') as outbox_read,
+      has_function_privilege('authenticated',
+        'public.queue_due_booking_email_reminders(timestamp with time zone)','execute') as user_can_schedule,
+      has_function_privilege('service_role',
+        'public.queue_due_booking_email_reminders(timestamp with time zone)','execute') as worker_can_schedule`;
+  assert.deepEqual(tableRights[0], {
+    anon_read: false,
+    user_update: false,
+    outbox_read: false,
+    user_can_schedule: false,
+    worker_can_schedule: true,
+  });
   console.log(
-    "PASS email delivery proposals: AAL2 manager settings, disabled-by-default activation gate, optimistic versions, payment/amendment/cancellation template validation, transactional cancellation outbox, RLS/ACL denial, concurrent outbox claims, stale leases, retries, terminal failure, and redacted delivery history",
+    "PASS email delivery proposals: AAL2 manager settings, disabled-by-default activation gate, optimistic versions, booking lifecycle/reminder/review template validation, transactional event queueing, demo and duplicate suppression, RLS/ACL denial, concurrent claims, stale leases, retries, terminal failure, and redacted history",
   );
 }

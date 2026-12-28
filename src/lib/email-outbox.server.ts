@@ -8,6 +8,7 @@ import {
 } from "./email-provider.server";
 import { emailDeliveryReadiness } from "./email-delivery-readiness.server";
 import {
+  emailNotificationEvents,
   renderEmailTemplate,
   type EmailNotificationEvent,
   type EmailTemplate,
@@ -56,7 +57,7 @@ function object(value: unknown): Record<string, unknown> | null {
 
 function isEmailNotificationEvent(value: unknown): value is EmailNotificationEvent {
   return (
-    value === "payment.confirmed" || value === "booking.amended" || value === "booking.cancelled"
+    typeof value === "string" && emailNotificationEvents.some((eventType) => eventType === value)
   );
 }
 
@@ -93,7 +94,7 @@ function parseWorkerConfig(value: unknown): WorkerConfig | null {
   const rawTemplates = object(row["templates"]);
   if (!rawTemplates) return null;
   const templates: WorkerConfig["templates"] = {};
-  for (const eventType of ["payment.confirmed", "booking.amended", "booking.cancelled"] as const) {
+  for (const eventType of emailNotificationEvents) {
     const template = object(rawTemplates[eventType]);
     if (
       template &&
@@ -147,6 +148,12 @@ function templateValues(
   event: ClaimedEmail,
   payload: Record<string, unknown>,
 ): Record<string, string> {
+  const requiredText = (key: string) => {
+    const value = payload[key];
+    if (typeof value !== "string" || value.length === 0)
+      throw new Error("EMAIL_TEMPLATE_VALUE_MISSING");
+    return value;
+  };
   if (event.event_type === "payment.confirmed") {
     return {
       bookingReference: event.booking_reference,
@@ -154,10 +161,8 @@ function templateValues(
     };
   }
   if (event.event_type === "booking.amended" || event.event_type === "booking.cancelled") {
-    const arrival = payload["arrival"];
-    const departure = payload["departure"];
-    if (typeof arrival !== "string" || typeof departure !== "string")
-      throw new Error("EMAIL_TEMPLATE_VALUE_MISSING");
+    const arrival = requiredText("arrival");
+    const departure = requiredText("departure");
     const values = {
       bookingReference: event.booking_reference,
       arrival,
@@ -165,6 +170,41 @@ function templateValues(
     };
     if (event.event_type === "booking.cancelled") return values;
     return { ...values, total: amountLabel(payload["totalMinor"], payload["currency"]) };
+  }
+  if (event.event_type === "booking.confirmed") {
+    return {
+      bookingReference: event.booking_reference,
+      propertyName: requiredText("propertyName"),
+      arrival: requiredText("arrival"),
+      departure: requiredText("departure"),
+      checkInTime: requiredText("checkInTime"),
+      checkOutTime: requiredText("checkOutTime"),
+    };
+  }
+  if (event.event_type === "booking.check_in_reminder") {
+    return {
+      bookingReference: event.booking_reference,
+      propertyName: requiredText("propertyName"),
+      arrival: requiredText("arrival"),
+      checkInTime: requiredText("checkInTime"),
+    };
+  }
+  if (
+    event.event_type === "booking.checked_in" ||
+    event.event_type === "booking.check_out_reminder"
+  ) {
+    return {
+      bookingReference: event.booking_reference,
+      propertyName: requiredText("propertyName"),
+      departure: requiredText("departure"),
+      checkOutTime: requiredText("checkOutTime"),
+    };
+  }
+  if (event.event_type === "booking.checked_out" || event.event_type === "review.invitation") {
+    return {
+      bookingReference: event.booking_reference,
+      propertyName: requiredText("propertyName"),
+    };
   }
   throw new Error("EMAIL_TEMPLATE_INVALID");
 }
@@ -233,6 +273,13 @@ export async function runNotificationEmailWorker(dependencies: WorkerDependencie
   } catch {
     return { status: "not_ready", reason: "provider_not_configured" };
   }
+
+  // Queue time-based reminders before claiming. This RPC only inserts deduplicated
+  // outbox rows; the delivery gates above remain authoritative and closed by default.
+  const remindersResult = await database.rpc("queue_due_booking_email_reminders");
+  if (remindersResult.error || typeof remindersResult.data !== "number")
+    return { status: "not_ready", reason: safeDatabaseError };
+
   const claimedResult = await database.rpc("claim_notification_email_batch", {
     p_limit: 3,
     p_lease_seconds: 90,

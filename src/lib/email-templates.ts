@@ -2,6 +2,12 @@ export const emailNotificationEvents = [
   "payment.confirmed",
   "booking.amended",
   "booking.cancelled",
+  "booking.confirmed",
+  "booking.check_in_reminder",
+  "booking.checked_in",
+  "booking.check_out_reminder",
+  "booking.checked_out",
+  "review.invitation",
 ] as const;
 export type EmailNotificationEvent = (typeof emailNotificationEvents)[number];
 
@@ -18,6 +24,19 @@ const variables: Record<EmailNotificationEvent, readonly string[]> = {
   "payment.confirmed": ["bookingReference", "amount"],
   "booking.amended": ["bookingReference", "arrival", "departure", "total"],
   "booking.cancelled": ["bookingReference", "arrival", "departure"],
+  "booking.confirmed": [
+    "bookingReference",
+    "propertyName",
+    "arrival",
+    "departure",
+    "checkInTime",
+    "checkOutTime",
+  ],
+  "booking.check_in_reminder": ["bookingReference", "propertyName", "arrival", "checkInTime"],
+  "booking.checked_in": ["bookingReference", "propertyName", "departure", "checkOutTime"],
+  "booking.check_out_reminder": ["bookingReference", "propertyName", "departure", "checkOutTime"],
+  "booking.checked_out": ["bookingReference", "propertyName"],
+  "review.invitation": ["bookingReference", "propertyName"],
 };
 
 export const defaultEmailTemplates: Record<EmailNotificationEvent, EmailTemplate> = {
@@ -37,6 +56,42 @@ export const defaultEmailTemplates: Record<EmailNotificationEvent, EmailTemplate
     eventType: "booking.cancelled",
     subject: "Reservation {{bookingReference}} was cancelled",
     text: "Reservation {{bookingReference}} for {{arrival}} to {{departure}} was cancelled.",
+    version: 1,
+  },
+  "booking.confirmed": {
+    eventType: "booking.confirmed",
+    subject: "Reservation {{bookingReference}} is confirmed",
+    text: "Your stay at {{propertyName}} is confirmed for {{arrival}} to {{departure}}. Check-in is {{checkInTime}} and check-out is {{checkOutTime}}.",
+    version: 1,
+  },
+  "booking.check_in_reminder": {
+    eventType: "booking.check_in_reminder",
+    subject: "Your stay at {{propertyName}} starts {{arrival}}",
+    text: "Your reservation {{bookingReference}} starts {{arrival}}. Check-in time is {{checkInTime}}. Sign in to your account for current stay details.",
+    version: 1,
+  },
+  "booking.checked_in": {
+    eventType: "booking.checked_in",
+    subject: "Welcome to {{propertyName}}",
+    text: "Check-in for reservation {{bookingReference}} is recorded. Your scheduled check-out is {{departure}} at {{checkOutTime}}.",
+    version: 1,
+  },
+  "booking.check_out_reminder": {
+    eventType: "booking.check_out_reminder",
+    subject: "Check-out reminder for {{bookingReference}}",
+    text: "Your stay at {{propertyName}} ends {{departure}}. Please check out by {{checkOutTime}}.",
+    version: 1,
+  },
+  "booking.checked_out": {
+    eventType: "booking.checked_out",
+    subject: "Check-out recorded for {{bookingReference}}",
+    text: "Check-out from {{propertyName}} is recorded. Thank you for staying with us.",
+    version: 1,
+  },
+  "review.invitation": {
+    eventType: "review.invitation",
+    subject: "How was your stay at {{propertyName}}?",
+    text: "Your stay {{bookingReference}} is complete. Sign in to your account to share feedback about {{propertyName}}.",
     version: 1,
   },
 };
