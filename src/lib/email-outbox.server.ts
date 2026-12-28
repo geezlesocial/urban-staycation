@@ -160,6 +160,12 @@ function templateValues(
       amount: amountLabel(payload["amount_minor"], payload["currency"]),
     };
   }
+  if (event.event_type === "booking.refund_settled") {
+    return {
+      bookingReference: event.booking_reference,
+      amount: amountLabel(payload["amountMinor"], payload["currency"]),
+    };
+  }
   if (event.event_type === "booking.amended" || event.event_type === "booking.cancelled") {
     const arrival = requiredText("arrival");
     const departure = requiredText("departure");

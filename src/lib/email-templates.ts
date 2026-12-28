@@ -8,6 +8,7 @@ export const emailNotificationEvents = [
   "booking.check_out_reminder",
   "booking.checked_out",
   "booking.no_show",
+  "booking.refund_settled",
   "review.invitation",
   "vendor.application_submitted",
   "vendor.application_needs_information",
@@ -54,6 +55,7 @@ const variables: Record<EmailNotificationEvent, readonly string[]> = {
   "booking.check_out_reminder": ["bookingReference", "propertyName", "departure", "checkOutTime"],
   "booking.checked_out": ["bookingReference", "propertyName"],
   "booking.no_show": ["bookingReference", "propertyName"],
+  "booking.refund_settled": ["bookingReference", "amount"],
   "review.invitation": ["bookingReference", "propertyName"],
   "vendor.application_submitted": ["applicationReference"],
   "vendor.application_needs_information": ["applicationReference"],
@@ -161,6 +163,12 @@ export const defaultEmailTemplates: Record<EmailNotificationEvent, EmailTemplate
     eventType: "booking.no_show",
     subject: "No-show recorded for reservation {{bookingReference}}",
     text: "The property recorded reservation {{bookingReference}} at {{propertyName}} as a no-show. Contact the property team if you believe this is incorrect. Any payment or refund update will be shared separately after reconciliation.",
+    version: 1,
+  },
+  "booking.refund_settled": {
+    eventType: "booking.refund_settled",
+    subject: "Refund confirmed for reservation {{bookingReference}}",
+    text: "A refund of {{amount}} for reservation {{bookingReference}} was confirmed by the payment provider. Provider settlement timing may vary.",
     version: 1,
   },
   "review.invitation": {

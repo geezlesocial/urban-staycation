@@ -35,6 +35,10 @@ describe("email notification templates", () => {
       "propertyName",
     ]);
     expect(emailTemplateVariables("booking.no_show")).toEqual(["bookingReference", "propertyName"]);
+    expect(emailTemplateVariables("booking.refund_settled")).toEqual([
+      "bookingReference",
+      "amount",
+    ]);
     expect(emailTemplateVariables("review.invitation")).toEqual([
       "bookingReference",
       "propertyName",

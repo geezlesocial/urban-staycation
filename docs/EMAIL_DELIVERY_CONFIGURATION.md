@@ -69,6 +69,14 @@ verify a credential with the provider, verify a sender domain, or send email.
   provider configuration is reviewed, sender domain is verified, and synthetic
   then explicitly approved delivery acceptance passes.
 
+Proposal 030 adds `booking.refund_settled` to the event/template contract. The
+refund notice is queued only in the same transaction that records an exact,
+provider-confirmed completed refund. It contains the booking reference and
+formatted settled amount only. A reserved, processing, failed, or review refund
+does not queue a success notice. Provider invocation and callback authenticity
+remain server-side responsibilities; the synthetic database test does not send
+email, and the existing worker gates stay closed.
+
 Supabase Auth confirmation and recovery mail use the Supabase project's own
 mail configuration, independent from this application's transactional outbox.
 Keep that configuration unchanged until the custom domain and its separate

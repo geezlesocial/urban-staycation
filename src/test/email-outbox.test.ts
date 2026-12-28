@@ -46,6 +46,11 @@ const config = {
       subject: "No-show recorded for {{bookingReference}}",
       text: "The property recorded {{bookingReference}} at {{propertyName}} as a no-show.",
     },
+    "booking.refund_settled": {
+      eventType: "booking.refund_settled",
+      subject: "Refund confirmed for {{bookingReference}}",
+      text: "A refund of {{amount}} was confirmed for {{bookingReference}}.",
+    },
     "vendor.application_submitted": {
       eventType: "vendor.application_submitted",
       subject: "Vendor application {{applicationReference}} received",
@@ -336,6 +341,30 @@ describe("notification email worker", () => {
       expect.objectContaining({
         subject: "No-show recorded for MUS-12345678",
         text: "The property recorded MUS-12345678 at Sample Stay as a no-show.",
+      }),
+      { pipelineAccepted: true, enabled: true },
+    );
+  });
+
+  it("renders a refund notice only from the settled refund amount payload", async () => {
+    const refund = {
+      ...event,
+      event_key: "synthetic-booking-refund-settled",
+      event_type: "booking.refund_settled" as const,
+      payload: { amountMinor: 12500, currency: "PHP" },
+    };
+    const { database } = makeDatabase([refund], config);
+    const send = vi.fn(async () => ({
+      provider: "resend" as const,
+      providerMessageId: "synthetic-refund-settlement-notice",
+    }));
+    const result = await runNotificationEmailWorker({ database, env, send });
+    expect(result).toMatchObject({ status: "processed", claimed: 1, sent: 1, failed: 0 });
+    expect(send).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        subject: "Refund confirmed for MUS-12345678",
+        text: "A refund of ₱125.00 was confirmed for MUS-12345678.",
       }),
       { pipelineAccepted: true, enabled: true },
     );

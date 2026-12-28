@@ -16,6 +16,7 @@ import { runHostedAuthorizationBaselineCheck } from "./hosted-authorization-base
 import { runVendorApplicationFoundationCheck } from "./vendor-application-foundation-check.mjs";
 import { runEmailDeliveryFoundationCheck } from "./email-delivery-foundation-check.mjs";
 import { runUnitOperationalFoundationCheck } from "./unit-operational-foundation-check.mjs";
+import { runRefundReconciliationCheck } from "./refund-reconciliation-check.mjs";
 
 const root = realpathSync(tmpdir());
 const work = mkdtempSync(join(root, "urban-isolated-"));
@@ -2915,6 +2916,7 @@ try {
   }
   await runEmailDeliveryFoundationCheck(db);
   await runUnitOperationalFoundationCheck(db);
+  await runRefundReconciliationCheck(db);
 } catch (error) {
   const logPath = join(work, "postgres.log");
   if (existsSync(logPath)) {

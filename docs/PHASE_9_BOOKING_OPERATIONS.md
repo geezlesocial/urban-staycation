@@ -143,6 +143,15 @@ hosted MFA/RLS behavior, or activate outbound delivery.
   operational decision history, vendor operations screens, inventory calendars
   beyond the existing unit allocation calendar, and hosted acceptance remain
   open.
+- Proposal 030 is locally verified as a proposal-only refund boundary. It
+  covers customer request and withdrawal, manager AAL2 review, the booked
+  cancellation-policy snapshot, captured amount and concurrent cumulative
+  reservations, one service claim, exact provider-result reconciliation, and
+  a deduplicated notice only after provider-confirmed completion. The admin
+  refunds route is still read-only and does not yet call these RPCs. No live
+  or sandbox provider refund was sent. The booked policy is evaluated at the
+  recorded terminal booking event, not at a later administrator review time.
+  Security-deposit lifecycle/accounting remains separate work.
 - Proposal 025 uses scheduled maintenance inventory blocks and a `maintenance`
   state for units out of service; it does not model work-order parts, vendor
   invoices, or repair-cost accounting.
@@ -151,7 +160,10 @@ hosted MFA/RLS behavior, or activate outbound delivery.
   existing booking payment ledger against `total_minor`; it does not claim
   security-deposit settlement.
 - Reservation change requests still need a reviewed quote, inventory and
-  settlement reconciliation transaction. Refund requests do not issue refunds.
+  settlement reconciliation transaction. Proposal 030's refund boundary is
+  described above and remains proposal-only; the current administrator screen
+  is still read-only. Security-deposit collection/release/forfeit accounting
+  remains a separate missing instrument.
 - The admin desk has state-aware operation controls. Renter booking cards now
   include property-local check-in/check-out times and the latest status event;
   full request history and host-provided arrival/access instructions still need
@@ -162,10 +174,8 @@ hosted MFA/RLS behavior, or activate outbound delivery.
   retry protections, operational task notices, and disabled Resend delivery
   diagnostics. Sender/domain verification, an authorized synthetic test-email
   workflow, provider configuration acceptance, and Postmark callback intake
-  remain open. Refund notices are intentionally blocked until a reconciled
-  refund contract exists.
-  The new no-show notice is proposal-only and does not close the refund-notice
-  gap.
+  remain open. Proposal 030 adds a refund-settled template and queue event,
+  but provider delivery and hosted activation remain gated.
   Ambiguous provider outcomes must never be retried automatically.
 - The booking transition requires settled ledger total to equal the quoted
   amount exactly. Any future fees, deposits, refunds, or credits need a
