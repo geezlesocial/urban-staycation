@@ -1,0 +1,110 @@
+# Property platform completion audit
+
+**Checkpoint:** 2026-12-28, branch `feature/platform-foundation-admin`.
+
+This repository audit classifies delivered code and test evidence. “Verified”
+means the named local or disposable CI scenario passed; it does not imply
+hosted staging or production acceptance. The accepted P0 schema equivalence is
+preserved and is not repeated here.
+
+## Readiness summary
+
+| Area                                              | Repository status                                                                                                          | Release boundary                                                                                                                             |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Public property discovery and quote/booking flows | Implemented; disposable tests cover core rules                                                                             | Hosted service, inventory race, and payment acceptance remain separate                                                                       |
+| Administrator shell and common operations         | Implemented; browser and route coverage exists in disposable CI                                                            | Owner/staff authorization and managed RPCs remain blocked by hosted acceptance                                                               |
+| Renter account surfaces                           | Implemented in part; bookings, payments, profile, wishlist, messaging, and updates have routes                             | Real hosted data, complete cancellation/refund, document, and stay lifecycle operations remain open                                          |
+| Vendor applications                               | Foundation implemented and locally tested; managed proposal 014 exists                                                     | Hosted schema, owner AAL2 review, and tenant acceptance are pending; marketplace operations remain incomplete                                |
+| Pages, blog, categories, publication              | Implemented and disposable browser-tested                                                                                  | Hosted service credential, dedicated durable schema/audit, private uploads, and owner acceptance remain open                                 |
+| Property media                                    | Listing gallery and private property upload paths exist                                                                    | CMS private upload, policy acceptance, processing, and cleanup remain open                                                                   |
+| Payments                                          | Quote and provider adapter groundwork exists; admin status is read-only                                                    | Merchant verification, settlement, refunds, deposits, gateway activation, and payouts are not release-ready                                  |
+| Email/notifications                               | Server-side SMTP, Resend, and Postmark transport adapters are locally testable behind a two-part fail-closed delivery gate | No persisted provider settings, durable outbox, worker/retry, admin test-email flow, sender-domain verification, or live delivery acceptance |
+| Platform modules/add-ons                          | Architecture and fail-closed activation contract documented                                                                | No registry UI/RPC; vehicle rental remains deferred and absent from customer routes                                                          |
+
+## Feature inventory
+
+| Capability                                                              | Classification                                      | Evidence and remaining work                                                                                                                                                                                                                                     |
+| ----------------------------------------------------------------------- | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Email/password and Google sign-in, reset, protected account routes      | Implemented; awaiting hosted acceptance             | `src/routes/auth.tsx`; hosted Auth configuration and verified owner/AAL2 behavior are not inferred from local tests.                                                                                                                                            |
+| Automatic profile provisioning                                          | Implemented; awaiting managed schema acceptance     | Proposal 015 preserves Auth UUID mapping, existing profiles, RLS, and direct-execution denial; disposable PostgreSQL negative and positive tests pass. It is not hosted-applied.                                                                                |
+| Global/property authorization and server session checks                 | Implemented; awaiting hosted acceptance             | Proposals 001/002/005/012 and local security tests exist. Owner identity, current AAL2, hosted ACL/RLS, direct RPC denial, and staff revocation are not yet accepted.                                                                                           |
+| Admin navigation (19 sections), route guards, operational counts/search | Implemented and disposable-tested                   | The shell is not evidence that each section has complete operational write APIs or owner-hosted authorization.                                                                                                                                                  |
+| Property and unit management                                            | Partially implemented                               | Admin forms and server operations exist; complete owner-hosted media/storage acceptance, bulk operations, lifecycle constraints, and audit are outstanding.                                                                                                     |
+| Availability calendar and reservation blocks                            | Implemented; disposable-tested                      | Core unit allocation/exclusion behavior is tested. Moving live reservations and hosted concurrency acceptance remain gated.                                                                                                                                     |
+| Pricing, seasonal/event rules, fees, discounts, promotions              | Partially implemented                               | Quote rules and promotion lifecycle have tests; advanced tax/fee policy management, effective-dated settings, and accountant acceptance are incomplete.                                                                                                         |
+| Booking creation, holds, decisions and status history                   | Implemented; disposable-tested                      | Real hosted inventory, end-to-end provider settlement, administrator amendments, no-show and complete check-out operations remain open.                                                                                                                         |
+| Customer management                                                     | Partially implemented                               | Profile/role summaries and selected contact updates exist; full consent history, retention requests, and hosted scope acceptance remain open.                                                                                                                   |
+| Admin payments and gateway settings                                     | Partially implemented                               | Gateway readiness and payment ledger are read-only. Credential configuration, activation/deactivation, merchant verification, webhooks and settlement acceptance are missing.                                                                                   |
+| Refunds, deposits, commissions and payouts                              | Not implemented as complete financial workflows     | Transport helpers or policy notes do not provide idempotent ledger-backed authorization, provider reconciliation, or payout controls. Live transactions remain disabled.                                                                                        |
+| Messaging, assignments, support routing and read state                  | Implemented; disposable-tested                      | Dedicated support-ticket lifecycle, hosted Realtime/RLS acceptance, and full attachment acceptance remain open.                                                                                                                                                 |
+| Guest check-in request and staff arrival operations                     | Partially implemented                               | Arrival events and checks exist; full guest self-service check-out and all operational edge cases need completion and hosted acceptance.                                                                                                                        |
+| Reviews and moderation                                                  | Partially implemented                               | Eligibility and moderation paths exist; durable moderation/audit and hosted workflow acceptance remain open.                                                                                                                                                    |
+| Pages, blog posts/categories, SEO metadata, scheduling, revisions       | Implemented and disposable browser-tested           | Current records use a namespaced `site_settings` contract; dedicated tables, durable audit, uploaded CMS media, and hosted acceptance remain outstanding.                                                                                                       |
+| Listing galleries and media library                                     | Partially implemented                               | HTTPS gallery/video references and private property upload foundation exist. CMS uploads, processing/transcoding, watermarking, deletion/usage cleanup, and hosted bucket policies remain incomplete.                                                           |
+| Email provider settings                                                 | Partially implemented                               | Readiness reporting and server-only SMTP/Resend/Postmark adapters exist. Secrets remain deployment-managed; there is no administrator secret-storage contract, provider verification UI, test-email action, durable outbox, worker, or retry/logging lifecycle. |
+| Durable notifications and delivery logs                                 | Partially implemented                               | In-app update surfaces exist; no transactional outbox, worker, dead-letter/retry policy, delivery diagnostics, or preference lifecycle is implemented.                                                                                                          |
+| Financial reports, tax, receipts and invoices                           | Partially implemented                               | Quote tax calculations, aggregate reports and ledger exports exist. Tax liability/filing, issuer-approved fiscal documents, immutable invoice registry and credit notes remain incomplete.                                                                      |
+| Staff/security administration and audit                                 | Partially implemented; hosted authorization pending | Local owner/bootstrap/revocation tests and role audit contracts exist. No accepted hosted owner policy, complete security audit console, or recovery-operational dashboard exists.                                                                              |
+| Housekeeping, maintenance and dedicated tickets                         | Not implemented                                     | No complete managed lifecycle and assignment workflow.                                                                                                                                                                                                          |
+| Affiliate lifecycle and commissions                                     | Not implemented                                     | Referral calculation primitives do not provide applications, attribution persistence, ledger, reversal, settlements or payouts.                                                                                                                                 |
+| Vendor application and review foundation                                | Implemented; awaiting hosted acceptance             | Proposals 010/014, protected applicant/review surfaces, disposable concurrency/tenant/RPC tests exist. Hosted database and owner AAL2 acceptance are pending.                                                                                                   |
+| Vendor property/inventory/reservation/finance dashboard                 | Not implemented                                     | Vendor-owned listing CRUD, staff memberships, scoped inventory/pricing, booking actions, earnings, commissions, payout and reporting UI remain.                                                                                                                 |
+| Module & Add-ons administration                                         | Architecture only                                   | `docs/MODULAR_PLATFORM_ARCHITECTURE.md` defines server-owned readiness, dependencies, audited activation and fail-closed state; no registry or activation surface is live.                                                                                      |
+| Responsive web and native app foundations                               | Implemented in part; CI-tested                      | Web browser and native export/type checks exist. Native renter/vendor/admin feature parity and complete accessibility acceptance remain open.                                                                                                                   |
+| Map/list view, sitemap, localization and installable offline PWA        | Not implemented or incomplete                       | Destination search exists; map presentation and the listed discoverability/locale/offline features are not release-ready.                                                                                                                                       |
+| Vehicle rental                                                          | Deferred                                            | No operational vehicle schema, route, reservation logic or customer-facing placeholder is authorized.                                                                                                                                                           |
+
+## Managed schema workflow options
+
+1. **Resume the existing Lovable workflow (recommended for this repository).**
+   The connected workspace is Free and the project currently reports
+   `needs_attention` / `out_of_credits`. The Free plan lists five daily build
+   credits capped at 30 per month; normal daily credits resume at the next
+   monthly reset. Cost is $0 if the existing Free allowance is sufficient.
+   Prerequisites are restored workspace credit availability, owner access, and
+   review of proposal 015 in Lovable. This keeps the database workflow within
+   repository governance. It does not itself authorize execution on staging or
+   the quarantined recovery project.
+2. **Supabase CLI migration workflow.** The CLI is free and supports
+   local-first migrations plus explicit `--remote=<project-ref>` targeting.
+   The repo currently directs managed database changes through Lovable and has
+   no approved Supabase migration directory, so this option first requires an
+   explicit governance/workflow decision and a reviewed migration package.
+   It requires owner-controlled Supabase project access, an approved CLI and
+   private database/platform credentials. A mistaken remote target can mutate
+   the wrong project; every command must pin and verify the reference. A
+   `--dry-run` helps review pending files but does not replace approval or
+   independent hosted acceptance. No CLI migration was run.
+3. **New hosted disposable Supabase project.** Free currently permits two
+   active projects per owner/admin account. Staging and the recovery project
+   appear to consume those slots, so a third active Free project is not
+   available unless an existing project is paused (not proposed). Paid
+   additional-project pricing starts around $10/month; a Pro organization has
+   a separate plan cost and usage charges. No subscription or resource was
+   purchased or created. Reusing the quarantined recovery project would
+   contaminate P0 evidence, so it is not recommended as a disposable test
+   target without a separate reclassification and approval.
+
+The existing local PostgreSQL 17.6 harness is available at no hosted-resource
+cost and already tests the profile proposal. It cannot prove Supabase Auth,
+Vault, Realtime, or provider behavior. A local full Supabase stack uses Docker;
+it was not started because Docker/image/storage changes remain outside the
+current authorization.
+
+## Next independently testable milestone
+
+Connect the tested provider adapters to an approved server-side secret store
+and transactional notification outbox after the managed schema workflow is
+available. Add the worker, idempotent retries, delivery log, provider
+verification and owner-authorized test-email action in that later milestone.
+The current adapters have no application caller and the gate remains closed;
+do not expose a send action or claim delivery before those gates pass.
+
+## Release decisions
+
+- **Local development:** GO for synthetic implementation and disposable tests.
+- **Recovery project data import:** NO-GO pending provider-supported Auth/import guidance that avoids trigger suppression and prohibited encryption-key transfer.
+- **Hosted administrator authorization:** NO-GO pending verified owner identity, fresh AAL2 and the full positive/negative hosted authorization suite.
+- **Vendor marketplace activation:** NO-GO; keep `MANAGED_VENDOR_APPLICATION_RPC_READY` unset.
+- **Live email/payment/payout:** NO-GO pending provider configuration and acceptance.
+- **Production and vehicle rental:** NO-GO / deferred.
