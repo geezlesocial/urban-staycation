@@ -5,6 +5,22 @@ export type LedgerItem = {
   amountMinor: number;
   provider?: string;
 };
+
+export type BookingBalance =
+  | {
+      status: "reconciled" | "over_collected";
+      totalMinor: number;
+      capturedMinor: number;
+      pendingCollectionMinor: number;
+      refundedMinor: number;
+      pendingRefundMinor: number;
+      netCollectedMinor: number;
+      outstandingMinor: number;
+      overCollectedMinor: number;
+      maximumAdditionalRefundMinor: number;
+    }
+  | { status: "review"; exceptionCount: number };
+
 export function ledgerAmounts(currency: string, entries: LedgerItem[]) {
   let collected = 0,
     refundedOriginal = 0,
@@ -62,6 +78,33 @@ export function ledgerAmounts(currency: string, entries: LedgerItem[]) {
     exceptions,
   };
 }
+
+/** Read-only booking balance projection. It never posts or settles a transaction. */
+export function bookingBalance(
+  totalMinor: number,
+  currency: string,
+  entries: LedgerItem[],
+): BookingBalance {
+  if (!Number.isSafeInteger(totalMinor) || totalMinor < 0 || !/^[A-Z]{3}$/.test(currency))
+    return { status: "review", exceptionCount: 1 };
+  const ledger = ledgerAmounts(currency, entries);
+  if (ledger.exceptions > 0 || ledger.maximumRefund === null)
+    return { status: "review", exceptionCount: ledger.exceptions || 1 };
+  const difference = totalMinor - ledger.net;
+  return {
+    status: difference < 0 ? "over_collected" : "reconciled",
+    totalMinor,
+    capturedMinor: ledger.collected,
+    pendingCollectionMinor: ledger.pending,
+    refundedMinor: ledger.refunded,
+    pendingRefundMinor: ledger.pendingRefund,
+    netCollectedMinor: ledger.net,
+    outstandingMinor: Math.max(0, difference),
+    overCollectedMinor: Math.max(0, -difference),
+    maximumAdditionalRefundMinor: ledger.maximumRefund,
+  };
+}
+
 export function refundEligibility(currency: string, entries: LedgerItem[], request: number) {
   const ledger = ledgerAmounts(currency, entries);
   if (

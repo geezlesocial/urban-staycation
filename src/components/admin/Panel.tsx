@@ -29,9 +29,10 @@ import { RefundReviewQueue } from "@/components/admin/RefundReviewQueue";
 import type { OperationsScheduleEntry } from "@/lib/admin-operations-schedule";
 import {
   emailTemplateVariables,
-  renderEmailTemplate,
+  simulateEmailTemplate,
   type EmailNotificationEvent,
 } from "@/lib/email-templates";
+import { bookingBalance } from "@/lib/ledger";
 
 type Decision = Parameters<typeof decideBooking>[0]["data"];
 type Actions = { save: Save; decide: (command: Decision) => void };
@@ -149,35 +150,44 @@ function EmailTemplatePreview({
     text: string;
   };
 }) {
-  const samples: Record<string, string> = {
-    bookingReference: "MUS-DEMO1234",
-    amount: "PHP 12,500.00",
-    arrival: "2030-04-12",
-    departure: "2030-04-15",
-    total: "PHP 18,750.00",
-    applicationReference: "APP-DEMO12345",
-    supportReference: "SUP-DEMO12345",
-    requestReference: "REQ-DEMO12345",
-    requestType: "Early check-in",
-    propertyName: "Example Stay",
-    version: "2",
-    status: "open",
-  };
+  const [simulation, setSimulation] = useState<{
+    key: string;
+    subject: string;
+    text: string;
+  } | null>(null);
+  const key = `${template.eventType}:${template.subject}:${template.text}`;
   try {
-    const rendered = renderEmailTemplate(
-      template,
-      Object.fromEntries(
-        emailTemplateVariables(template.eventType).map((key) => [key, samples[key] ?? "Example"]),
-      ),
-    );
+    const rendered = simulateEmailTemplate(template);
     return (
-      <details className="rounded-lg border p-3">
-        <summary className="cursor-pointer font-medium">Preview with synthetic values</summary>
-        <p className="mt-3 font-medium">{rendered.subject}</p>
-        <pre className="mt-2 whitespace-pre-wrap font-sans text-muted-foreground">
-          {rendered.text}
-        </pre>
-      </details>
+      <div className="space-y-2 rounded-lg border p-3">
+        <details>
+          <summary className="cursor-pointer font-medium">Preview with synthetic values</summary>
+          <p className="mt-3 font-medium">{rendered.subject}</p>
+          <pre className="mt-2 whitespace-pre-wrap font-sans text-muted-foreground">
+            {rendered.text}
+          </pre>
+        </details>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => setSimulation({ key, subject: rendered.subject, text: rendered.text })}
+        >
+          Run synthetic email check
+        </Button>
+        {simulation?.key === key && (
+          <div role="status" className="rounded-md bg-muted p-3 text-sm">
+            <p className="font-medium">Synthetic check passed. No email was sent.</p>
+            <p className="text-muted-foreground">
+              This validates template rendering only. It did not contact the selected provider,
+              verify credentials or domain ownership, or create a delivery record.
+            </p>
+            <p className="mt-2 font-medium">{simulation.subject}</p>
+            <pre className="mt-1 whitespace-pre-wrap font-sans text-muted-foreground">
+              {simulation.text}
+            </pre>
+          </div>
+        )}
+      </div>
     );
   } catch {
     return (
@@ -587,6 +597,79 @@ function Reservations({
                     </p>
                   ))
                 )}
+                {(() => {
+                  const position = bookingBalance(
+                    row.finance.total,
+                    row.finance.currency,
+                    row.finance.payments,
+                  );
+                  return (
+                    <section
+                      aria-label="Reconciled booking payment summary"
+                      className="mt-3 rounded-lg border p-3"
+                    >
+                      <h4 className="font-semibold">Recorded booking payment position</h4>
+                      {position.status === "review" ? (
+                        <p className="mt-1 text-sm text-destructive">
+                          {position.exceptionCount} ledger exception(s) found. Balance and refund
+                          availability require finance review.
+                        </p>
+                      ) : (
+                        <dl className="mt-2 grid gap-2 text-sm sm:grid-cols-2">
+                          <div>
+                            <dt className="text-muted-foreground">Recorded captures</dt>
+                            <dd>{formatMoney(position.capturedMinor, row.finance.currency)}</dd>
+                          </div>
+                          <div>
+                            <dt className="text-muted-foreground">Pending collection</dt>
+                            <dd>
+                              {formatMoney(position.pendingCollectionMinor, row.finance.currency)}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-muted-foreground">Confirmed refunds</dt>
+                            <dd>{formatMoney(position.refundedMinor, row.finance.currency)}</dd>
+                          </div>
+                          <div>
+                            <dt className="text-muted-foreground">Pending refunds</dt>
+                            <dd>
+                              {formatMoney(position.pendingRefundMinor, row.finance.currency)}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-muted-foreground">Net recorded collection</dt>
+                            <dd>{formatMoney(position.netCollectedMinor, row.finance.currency)}</dd>
+                          </div>
+                          <div>
+                            <dt className="text-muted-foreground">Outstanding booking balance</dt>
+                            <dd>{formatMoney(position.outstandingMinor, row.finance.currency)}</dd>
+                          </div>
+                          <div>
+                            <dt className="text-muted-foreground">Additional refund ceiling</dt>
+                            <dd>
+                              {formatMoney(
+                                position.maximumAdditionalRefundMinor,
+                                row.finance.currency,
+                              )}
+                            </dd>
+                          </div>
+                          {position.status === "over_collected" && (
+                            <div>
+                              <dt className="text-destructive">Over-collected · review required</dt>
+                              <dd>
+                                {formatMoney(position.overCollectedMinor, row.finance.currency)}
+                              </dd>
+                            </div>
+                          )}
+                        </dl>
+                      )}
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        This is a read-only projection of recorded booking payments. A separate
+                        security-deposit ledger and verified fiscal receipt are not available here.
+                      </p>
+                    </section>
+                  );
+                })()}
               </>
             )}
             {(row.stay_requests ?? []).length > 0 && (
@@ -1222,7 +1305,7 @@ function Content({
                 <dt className="font-semibold">Secure SMTP</dt>
                 <dd className="mt-1 text-muted-foreground">
                   {data.emailDelivery.smtp.configured
-                    ? `Server credentials present · ${data.emailDelivery.smtp.tlsMode === "implicit" ? "implicit TLS" : "STARTTLS"}`
+                    ? `Server-side configuration present · ${data.emailDelivery.smtp.tlsMode === "implicit" ? "implicit TLS" : "STARTTLS"} · provider not contacted`
                     : "Not configured · requires host, port, username, password, TLS mode, and sender address"}
                 </dd>
               </div>
@@ -1230,7 +1313,7 @@ function Content({
                 <dt className="font-semibold">External email API</dt>
                 <dd className="mt-1 text-muted-foreground">
                   {data.emailDelivery.api.configured
-                    ? `${data.emailDelivery.api.provider} server credential present`
+                    ? `${data.emailDelivery.api.provider} server-side configuration present · provider not contacted`
                     : "Not configured · supported provider credentials and sender address are required"}
                 </dd>
               </div>
@@ -1321,6 +1404,11 @@ function Content({
                       control does not enable Supabase Auth email.
                     </p>
                   </Form>
+                  <p className="mt-3 text-sm text-muted-foreground">
+                    Provider credential validation and sender-domain verification are not available
+                    in this application. Delivery remains disabled until a separately accepted
+                    live-delivery gate passes.
+                  </p>
                 </section>
                 <section aria-labelledby="managed-email-templates" className="space-y-3">
                   <h3 id="managed-email-templates" className="font-semibold">

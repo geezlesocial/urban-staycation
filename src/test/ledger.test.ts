@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ledgerAmounts, refundEligibility } from "@/lib/ledger";
+import { bookingBalance, ledgerAmounts, refundEligibility } from "@/lib/ledger";
 import { outstanding } from "@/lib/guest-actions";
 describe("Provider ledger arithmetic", () => {
   const captured = { kind: "deposit", status: "paid", currency: "PHP", amountMinor: 10000 };
@@ -38,5 +38,39 @@ describe("Provider ledger arithmetic", () => {
       ledgerAmounts("PHP", [{ ...captured, amountMinor: Number.MAX_SAFE_INTEGER }, captured])
         .maximumRefund,
     ).toBeNull();
+  });
+
+  it("projects booking balances from recorded payments without posting a transaction", () => {
+    expect(
+      bookingBalance(15000, "PHP", [
+        captured,
+        refund,
+        { kind: "balance", status: "pending", currency: "PHP", amountMinor: 3000 },
+      ]),
+    ).toEqual({
+      status: "reconciled",
+      totalMinor: 15000,
+      capturedMinor: 10000,
+      pendingCollectionMinor: 3000,
+      refundedMinor: 3000,
+      pendingRefundMinor: 0,
+      netCollectedMinor: 7000,
+      outstandingMinor: 8000,
+      overCollectedMinor: 0,
+      maximumAdditionalRefundMinor: 7000,
+    });
+  });
+
+  it("flags over-collection and invalid or mixed-currency ledgers for review", () => {
+    expect(bookingBalance(5000, "PHP", [captured])).toMatchObject({
+      status: "over_collected",
+      outstandingMinor: 0,
+      overCollectedMinor: 5000,
+    });
+    expect(bookingBalance(10000, "PHP", [{ ...captured, currency: "USD" }])).toMatchObject({
+      status: "review",
+      exceptionCount: 1,
+    });
+    expect(bookingBalance(-1, "PHP", [])).toMatchObject({ status: "review" });
   });
 });

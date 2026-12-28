@@ -38,6 +38,15 @@ export type EmailTemplate = {
 
 export type EmailTemplateValues = Record<string, string>;
 
+export type SyntheticEmailCheck = {
+  status: "simulated";
+  delivered: false;
+  providerContacted: false;
+  recipient: null;
+  subject: string;
+  text: string;
+};
+
 const variables: Record<EmailNotificationEvent, readonly string[]> = {
   "payment.confirmed": ["bookingReference", "amount"],
   "booking.amended": ["bookingReference", "arrival", "departure", "total"],
@@ -336,4 +345,44 @@ export function renderEmailTemplate(
 
 export function emailTemplateVariables(eventType: EmailNotificationEvent) {
   return variables[eventType];
+}
+
+const syntheticSamples: Record<string, string> = {
+  bookingReference: "MUS-DEMO1234",
+  amount: "PHP 12,500.00",
+  arrival: "2030-04-12",
+  departure: "2030-04-15",
+  total: "PHP 18,750.00",
+  applicationReference: "APP-DEMO12345",
+  supportReference: "SUP-DEMO12345",
+  requestReference: "REQ-DEMO12345",
+  requestType: "Early check-in",
+  propertyName: "Example Stay",
+  version: "2",
+  status: "open",
+  checkInTime: "15:00",
+  checkOutTime: "11:00",
+  taskReference: "TASK-DEMO12345",
+  taskType: "Housekeeping",
+};
+
+/** Renders a deterministic local test envelope. It never contacts a provider or sends mail. */
+export function simulateEmailTemplate(
+  template: Pick<EmailTemplate, "eventType" | "subject" | "text">,
+): SyntheticEmailCheck {
+  const values = Object.fromEntries(
+    emailTemplateVariables(template.eventType).map((key) => [
+      key,
+      syntheticSamples[key] ?? "Example",
+    ]),
+  );
+  const rendered = renderEmailTemplate(template, values);
+  return {
+    status: "simulated",
+    delivered: false,
+    providerContacted: false,
+    recipient: null,
+    subject: rendered.subject,
+    text: rendered.text,
+  };
 }

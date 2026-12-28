@@ -62,7 +62,7 @@ verify a credential with the provider, verify a sender domain, or send email.
 
 ## Still incomplete or externally gated
 
-- No real provider credential verification or test-email action is exposed.
+- The admin editor offers a deterministic synthetic email check that validates and renders an event template with fixed example values. It has no recipient, provider, network request, delivery record, or external side effect. It does not verify provider credentials or sender-domain ownership.
 - Sender-domain/DNS verification and provider credential verification are not
   implemented. Resend callbacks use their Svix HMAC signature. Postmark does
   not support HMAC-signed webhooks; its callback uses HTTPS Basic Auth, strict

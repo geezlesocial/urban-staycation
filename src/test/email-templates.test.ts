@@ -4,6 +4,7 @@ import {
   emailNotificationEvents,
   emailTemplateVariables,
   renderEmailTemplate,
+  simulateEmailTemplate,
   validateEmailTemplate,
 } from "@/lib/email-templates";
 
@@ -120,6 +121,29 @@ describe("email notification templates", () => {
     expect(rendered.subject).toBe("Payment for MUS-ABC12345 <script>");
     expect(rendered.text).toBe("Hello MUS-ABC12345 <script>\n$10.00 & tax");
     expect(rendered.html).toBe("<p>Hello MUS-ABC12345 &lt;script&gt;<br>$10.00 &amp; tax</p>");
+  });
+
+  it("runs a deterministic synthetic email check without contacting a provider", () => {
+    const result = simulateEmailTemplate(defaultEmailTemplates["booking.confirmed"]);
+    expect(result).toMatchObject({
+      status: "simulated",
+      delivered: false,
+      providerContacted: false,
+      recipient: null,
+      subject: "Reservation MUS-DEMO1234 is confirmed",
+    });
+    expect(result.text).toContain("Example Stay");
+    expect(result.text).toContain("2030-04-12");
+  });
+
+  it("fails the synthetic check when an edited template is invalid", () => {
+    expect(() =>
+      simulateEmailTemplate({
+        eventType: "payment.confirmed",
+        subject: "Payment for {{recipientEmail}}",
+        text: "Reservation {{bookingReference}}",
+      }),
+    ).toThrow("EMAIL_TEMPLATE_INVALID");
   });
 
   it("keeps no-show email factual and separate from payment or refund outcomes", () => {
