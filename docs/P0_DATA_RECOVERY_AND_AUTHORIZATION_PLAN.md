@@ -33,6 +33,13 @@ artifacts.
    tables, triggers, grants, or roles from an unfiltered SQL dump. If Supabase
    does not support merging this state safely into the already schema-restored
    project, stop and obtain provider guidance; do not improvise direct writes.
+   Supabase's generic manual restore example includes changing
+   `session_replication_role` to `replica`, which suppresses triggers, and its
+   Vault guidance for cross-project recovery may require copying an encryption
+   root key. Neither step is authorized here. Do not run that generic sequence
+   as-is: obtain a provider-supported import path that preserves required
+   security-trigger behavior and does not transfer prohibited keys, or stop
+   this recovery path and retain the verified encrypted source backup.
 4. **Restore application rows in FK order.** Restore approved public rows
    with original primary keys, preserving booking, payment, ledger, vendor,
    audit, and actor relationships. Use the reviewed target-only import list,
@@ -89,7 +96,10 @@ redacted baseline immediately before a separately approved data import.
   external root key to decrypt after a manual cross-project database restore.
   This plan forbids key transfer. Do not export decrypted secrets. Re-enter
   required credentials via approved secret-setting surfaces in the recovery
-  project, or omit them until separately authorized. Supabase documents that
+  project, or omit them until separately authorized. The generic CLI restore
+  procedure is not approved for this recovery because its trigger-suppression
+  step conflicts with the security requirements, and copying the source Vault
+  root key is prohibited. Supabase documents that
   Storage object bytes and several project settings also need separate
   restoration/configuration. [Database backup guidance](https://supabase.com/docs/guides/platform/backups),
   [CLI backup/restore](https://supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore),
