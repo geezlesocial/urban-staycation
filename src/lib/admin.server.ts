@@ -17,8 +17,70 @@ import { paymentGatewayReadiness } from "./payments/payment-registry.server";
 import { draftPreviews, uploadsEnabled } from "./media.server";
 import { archiveContent, loadContentAdmin, saveContent } from "./content.server";
 import { emailDeliveryReadiness } from "./email-delivery-readiness.server";
-import type { z } from "zod";
+import { z } from "zod";
 import { isServiceRoleSupabaseKey } from "./supabase-key";
+
+const emailTemplateSnapshotSchema = z.object({
+  eventType: z.enum(["payment.confirmed", "booking.amended"]),
+  subject: z.string().max(180),
+  text: z.string().max(10_000),
+  version: z.int().positive(),
+  updatedAt: z.string().optional(),
+});
+const emailSettingsSnapshotSchema = z.object({
+  provider: z.enum(["smtp", "resend", "postmark"]),
+  enabled: z.boolean(),
+  pipelineAccepted: z.boolean(),
+  senderName: z.string().max(120),
+  senderEmail: z.email().max(254),
+  replyToEmail: z.union([z.email().max(254), z.null()]),
+  version: z.int().positive(),
+  updatedAt: z.string(),
+  templates: z.record(z.string(), emailTemplateSnapshotSchema),
+});
+const emailHistorySchema = z.array(
+  z.object({
+    event_key: z.string(),
+    event_type: z.enum(["payment.confirmed", "booking.amended"]),
+    delivery_status: z.enum(["queued", "processing", "sent", "failed"]),
+    attempts: z.int().nonnegative(),
+    created_at: z.string(),
+    delivered_at: z.string().nullable(),
+    failed_at: z.string().nullable(),
+    provider: z.enum(["smtp", "resend", "postmark"]).nullable(),
+    provider_message_id: z.string().nullable(),
+    error_code: z.string().nullable(),
+  }),
+);
+
+type EmailRpcError = { code?: string; message?: string };
+type EmailRpc = (
+  name: string,
+  args?: Record<string, unknown>,
+) => Promise<{ data: unknown; error: EmailRpcError | null }>;
+
+function emailRpc(caller: Caller, name: string, args?: Record<string, unknown>) {
+  const client = caller.supabase as unknown as { rpc: EmailRpc };
+  return client.rpc(name, args);
+}
+
+function emailMutationError(error: EmailRpcError | null) {
+  const message = error?.message ?? "";
+  if (message.includes("EMAIL_DELIVERY_ADMIN_MFA_REQUIRED"))
+    return "Verify your authenticator with MFA before changing email settings.";
+  if (message.includes("EMAIL_DELIVERY_SETTINGS_VERSION_CONFLICT"))
+    return "Email settings changed in another session. Refresh and try again.";
+  if (message.includes("EMAIL_DELIVERY_PIPELINE_NOT_ACCEPTED"))
+    return "Delivery cannot be enabled until the notification pipeline is accepted.";
+  if (message.includes("EMAIL_NOTIFICATION_TEMPLATE_VERSION_CONFLICT"))
+    return "This template changed in another session. Refresh and try again.";
+  if (
+    message.includes("EMAIL_DELIVERY_SETTINGS_INVALID") ||
+    message.includes("EMAIL_NOTIFICATION_TEMPLATE_INVALID")
+  )
+    return "Email settings or template values are invalid.";
+  return "Email settings could not be saved. Refresh and try again.";
+}
 
 function requireServerServiceCredential(capability: string) {
   if (!isServiceRoleSupabaseKey(process.env["SUPABASE_SERVICE_ROLE_KEY"]))
@@ -476,6 +538,30 @@ export async function edit(caller: Caller, command: Edit) {
         throw new Error("This setting changed since you opened it. Refresh and try again.");
       break;
     }
+    case "email_settings": {
+      const result = await emailRpc(caller, "save_notification_delivery_settings", {
+        p_provider: command.provider,
+        p_enabled: command.enabled,
+        p_sender_name: command.senderName,
+        p_sender_email: command.senderEmail,
+        p_reply_to_email: command.replyToEmail.trim() || null,
+        p_expected_version: command.expectedVersion,
+      });
+      if (result.error || typeof result.data !== "number")
+        throw new Error(emailMutationError(result.error));
+      break;
+    }
+    case "email_template": {
+      const result = await emailRpc(caller, "save_notification_email_template", {
+        p_event_type: command.eventType,
+        p_subject: command.subject,
+        p_body: command.text,
+        p_expected_version: command.expectedVersion,
+      });
+      if (result.error || typeof result.data !== "number")
+        throw new Error(emailMutationError(result.error));
+      break;
+    }
     case "content_item":
       await saveContent(caller, command);
       break;
@@ -845,11 +931,44 @@ export async function loadAdmin(
           .eq("key", "hold_minutes")
           .single(),
       );
+      const emailResult = await emailRpc(caller, "read_notification_delivery_settings");
+      let emailSettings:
+        | {
+            status: "ready";
+            settings: z.infer<typeof emailSettingsSnapshotSchema>;
+            history: z.infer<typeof emailHistorySchema>;
+          }
+        | { status: "not_installed" | "mfa_required" };
+      if (!emailResult.error) {
+        const parsedEmailSettings = emailSettingsSnapshotSchema.safeParse(emailResult.data);
+        if (!parsedEmailSettings.success) throw new Error("Email settings returned an invalid shape.");
+        const historyResult = await emailRpc(caller, "read_notification_delivery_history", {
+          p_limit: 50,
+        });
+        const parsedHistory = emailHistorySchema.safeParse(historyResult.data);
+        if (historyResult.error || !parsedHistory.success)
+          throw new Error("Email delivery history could not be loaded.");
+        emailSettings = {
+          status: "ready",
+          settings: parsedEmailSettings.data,
+          history: parsedHistory.data,
+        };
+      } else if (emailResult.error.message?.includes("EMAIL_DELIVERY_ADMIN_MFA_REQUIRED")) {
+        emailSettings = { status: "mfa_required" };
+      } else if (
+        emailResult.error.code === "PGRST202" ||
+        emailResult.error.code === "42883"
+      ) {
+        emailSettings = { status: "not_installed" };
+      } else {
+        throw new Error("Email settings could not be loaded.");
+      }
       return {
         section,
         minutes: setting.value,
         updatedAt: setting.updated_at,
         emailDelivery: emailDeliveryReadiness(),
+        emailSettings,
         announcements: checked(
           await db
             .from("announcements")

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { contentMediaUrl } from "./content-media-policy";
+import { validateEmailTemplate } from "./email-templates";
 import type { Tables } from "@/integrations/supabase/types";
 
 export const sections = [
@@ -379,6 +380,27 @@ export const editSchema = z.discriminatedUnion("kind", [
     minutes: z.int().min(5).max(60),
     expectedUpdatedAt: z.iso.datetime({ offset: true }),
   }),
+  z.object({
+    kind: z.literal("email_settings"),
+    provider: z.enum(["smtp", "resend", "postmark"]),
+    enabled: z.boolean(),
+    senderName: z.string().trim().min(1).max(120),
+    senderEmail: z.email().max(254),
+    replyToEmail: z.union([z.literal(""), z.email().max(254)]),
+    expectedVersion: z.int().positive(),
+  }),
+  z
+    .object({
+      kind: z.literal("email_template"),
+      eventType: z.enum(["payment.confirmed", "booking.amended"]),
+      subject: z.string().min(1).max(180),
+      text: z.string().min(1).max(10_000),
+      expectedVersion: z.int().positive(),
+    })
+    .superRefine((command, context) => {
+      for (const message of validateEmailTemplate(command.eventType, command.subject, command.text))
+        context.addIssue({ code: "custom", path: ["text"], message });
+    }),
   z
     .object({
       kind: z.literal("content_item"),
@@ -495,6 +517,8 @@ export const permission: Record<Edit["kind"], Section> = {
   announcement: "settings",
   withdraw: "settings",
   settings: "settings",
+  email_settings: "settings",
+  email_template: "settings",
   content_item: "content",
   content_archive: "content",
 };

@@ -69,6 +69,31 @@ describe("server email provider adapters", () => {
     expect(JSON.stringify(result)).not.toContain("synthetic-password");
   });
 
+  it("formats sender names and reply-to addresses through the synthetic SMTP adapter", async () => {
+    const sendMail = vi.fn().mockResolvedValue({ messageId: "synthetic-message-id" });
+    const createSmtpClient = vi.fn(() => ({ sendMail }));
+    await deliverTransactionalEmail(
+      {
+        provider: "smtp",
+        from: "stay@example.test",
+        host: "smtp.example.test",
+        port: 587,
+        username: "synthetic-user",
+        password: "synthetic-password",
+        tlsMode: "starttls",
+      },
+      { ...message, fromName: 'Stay "Direct"', replyTo: "help@example.test" },
+      enabledGate,
+      { createSmtpClient },
+    );
+    expect(sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        from: '"Stay \\\"Direct\\\"" <stay@example.test>',
+        replyTo: "help@example.test",
+      }),
+    );
+  });
+
   it.each([
     ["resend", "https://api.resend.com/emails"],
     ["postmark", "https://api.postmarkapp.com/email"],
@@ -98,6 +123,24 @@ describe("server email provider adapters", () => {
     );
     expect(result).toEqual({ provider, providerMessageId: "synthetic-id" });
     expect(JSON.stringify(result)).not.toContain("synthetic-api-key");
+  });
+
+  it("passes sender identity to API providers without adding secret data to the message", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ id: "synthetic-id" }), { status: 200 }),
+    );
+    await deliverTransactionalEmail(
+      { provider: "resend", from: "stay@example.test", apiKey: "synthetic-api-key" },
+      { ...message, fromName: "My Urban Staycation", replyTo: "help@example.test" },
+      enabledGate,
+      { fetchImpl },
+    );
+    const body = JSON.parse(fetchImpl.mock.calls[0]?.[1]?.body as string) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      from: '"My Urban Staycation" <stay@example.test>',
+      reply_to: "help@example.test",
+    });
+    expect(JSON.stringify(body)).not.toContain("synthetic-api-key");
   });
 
   it("does not leak provider response text when the API rejects a request", async () => {

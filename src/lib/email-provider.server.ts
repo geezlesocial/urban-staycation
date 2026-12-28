@@ -6,6 +6,8 @@ export type EmailMessage = {
   subject: string;
   text: string;
   html?: string;
+  fromName?: string;
+  replyTo?: string;
 };
 
 export type EmailProviderConfig =
@@ -48,6 +50,11 @@ export class EmailDeliveryError extends Error {
 }
 
 type Environment = Record<string, string | undefined>;
+export type EmailSenderIdentity = {
+  email: string;
+  name?: string;
+  replyToEmail?: string | null;
+};
 type SmtpMessage = EmailMessage & { from: string };
 type SmtpClient = {
   sendMail(message: SmtpMessage): Promise<{ messageId?: string }>;
@@ -80,6 +87,11 @@ function validAddress(value: string) {
 function validMessage(message: EmailMessage) {
   return (
     validAddress(message.to) &&
+    (message.replyTo === undefined || validAddress(message.replyTo)) &&
+    (message.fromName === undefined ||
+      (message.fromName.length > 0 &&
+        message.fromName.length <= 120 &&
+        !/[\r\n\0]/.test(message.fromName))) &&
     message.subject.length > 0 &&
     message.subject.length <= 998 &&
     !/[\r\n\0]/.test(message.subject) &&
@@ -89,6 +101,12 @@ function validMessage(message: EmailMessage) {
     Buffer.byteLength(message.html ?? "", "utf8") <= maxBodyBytes &&
     (message.text.length > 0 || Boolean(message.html))
   );
+}
+
+function formatFrom(name: string | undefined, email: string) {
+  if (!name) return email;
+  const quoted = name.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
+  return `"${quoted}" <${email}>`;
 }
 
 function createSmtpClient(options: SmtpOptions): SmtpClient {
@@ -111,11 +129,12 @@ function providerRequest(
       url: "https://api.resend.com/emails",
       headers: { Authorization: `Bearer ${config.apiKey}` },
       body: {
-        from: config.from,
+        from: formatFrom(message.fromName, config.from),
         to: [message.to],
         subject: message.subject,
         text: message.text || undefined,
         html: message.html,
+        reply_to: message.replyTo,
       },
     };
   }
@@ -124,11 +143,12 @@ function providerRequest(
     url: "https://api.postmarkapp.com/email",
     headers: { "X-Postmark-Server-Token": config.apiKey },
     body: {
-      From: config.from,
+      From: formatFrom(message.fromName, config.from),
       To: message.to,
       Subject: message.subject,
       TextBody: message.text || undefined,
       HtmlBody: message.html,
+      ReplyTo: message.replyTo,
       MessageStream: "outbound",
     },
   };
@@ -137,9 +157,10 @@ function providerRequest(
 /** Build credentials only in server code. Secret values are never returned to a UI. */
 export function emailProviderConfigFromEnvironment(
   env: Environment = process.env,
+  sender?: EmailSenderIdentity,
 ): EmailProviderConfig {
   const readiness = emailDeliveryReadiness(env);
-  const from = env["EMAIL_FROM"]?.trim();
+  const from = sender?.email.trim() || env["EMAIL_FROM"]?.trim();
   const provider = readiness.selectedProvider;
 
   if (!from || !provider || provider === "invalid") {
@@ -214,7 +235,11 @@ export async function deliverTransactionalEmail(
     });
 
     try {
-      const result = await client.sendMail({ from: config.from, ...message });
+      const { fromName, ...transportMessage } = message;
+      const result = await client.sendMail({
+        from: formatFrom(fromName, config.from),
+        ...transportMessage,
+      });
       return { provider: config.provider, providerMessageId: result.messageId ?? null };
     } catch {
       throw new EmailDeliveryError("provider_unavailable");

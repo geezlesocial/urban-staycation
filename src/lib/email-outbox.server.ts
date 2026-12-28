@@ -1,0 +1,312 @@
+import { timingSafeEqual } from "node:crypto";
+import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import {
+  deliverTransactionalEmail,
+  emailProviderConfigFromEnvironment,
+  EmailDeliveryError,
+  type EmailProviderConfig,
+} from "./email-provider.server";
+import { emailDeliveryReadiness } from "./email-delivery-readiness.server";
+import {
+  renderEmailTemplate,
+  type EmailNotificationEvent,
+  type EmailTemplate,
+} from "./email-templates";
+import { isServiceRoleSupabaseKey } from "./supabase-key";
+
+type Environment = Record<string, string | undefined>;
+type RpcResponse = { data: unknown; error: unknown | null };
+export type EmailWorkerDatabase = {
+  rpc(name: string, args?: Record<string, unknown>): Promise<RpcResponse>;
+};
+type WorkerTemplate = Pick<EmailTemplate, "eventType" | "subject" | "text">;
+type WorkerConfig = {
+  provider: EmailProviderConfig["provider"];
+  enabled: boolean;
+  pipelineAccepted: boolean;
+  senderName: string;
+  senderEmail: string;
+  replyToEmail: string | null;
+  templates: Partial<Record<EmailNotificationEvent, WorkerTemplate>>;
+};
+type ClaimedEmail = {
+  id: number | string;
+  event_key: string;
+  event_type: string;
+  booking_reference: string;
+  recipient_email: string | null;
+  payload: unknown;
+  attempt_number: number;
+  lease_token: string;
+};
+type WorkerDependencies = {
+  database?: EmailWorkerDatabase;
+  env?: Environment;
+  send?: typeof deliverTransactionalEmail;
+};
+
+const defaultDatabase = supabaseAdmin as unknown as EmailWorkerDatabase;
+const safeDatabaseError = "EMAIL_DELIVERY_DATABASE_UNAVAILABLE";
+
+function object(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function isClaimedEmail(value: unknown): value is ClaimedEmail {
+  const row = object(value);
+  return Boolean(
+    row &&
+    (typeof row["id"] === "number" || typeof row["id"] === "string") &&
+    typeof row["event_key"] === "string" &&
+    (row["event_type"] === "payment.confirmed" || row["event_type"] === "booking.amended") &&
+    typeof row["booking_reference"] === "string" &&
+    (row["recipient_email"] === null || typeof row["recipient_email"] === "string") &&
+    object(row["payload"]) &&
+    typeof row["attempt_number"] === "number" &&
+    typeof row["lease_token"] === "string",
+  );
+}
+
+function parseWorkerConfig(value: unknown): WorkerConfig | null {
+  const row = object(value);
+  if (!row) return null;
+  if (
+    (row["provider"] !== "smtp" &&
+      row["provider"] !== "resend" &&
+      row["provider"] !== "postmark") ||
+    typeof row["enabled"] !== "boolean" ||
+    typeof row["pipelineAccepted"] !== "boolean" ||
+    typeof row["senderName"] !== "string" ||
+    typeof row["senderEmail"] !== "string" ||
+    (row["replyToEmail"] !== null && typeof row["replyToEmail"] !== "string")
+  )
+    return null;
+
+  const rawTemplates = object(row["templates"]);
+  if (!rawTemplates) return null;
+  const templates: WorkerConfig["templates"] = {};
+  for (const eventType of ["payment.confirmed", "booking.amended"] as const) {
+    const template = object(rawTemplates[eventType]);
+    if (
+      template &&
+      template["eventType"] === eventType &&
+      typeof template["subject"] === "string" &&
+      typeof template["text"] === "string"
+    ) {
+      templates[eventType] = {
+        eventType,
+        subject: template["subject"],
+        text: template["text"],
+      };
+    }
+  }
+  return {
+    provider: row["provider"],
+    enabled: row["enabled"],
+    pipelineAccepted: row["pipelineAccepted"],
+    senderName: row["senderName"],
+    senderEmail: row["senderEmail"],
+    replyToEmail: row["replyToEmail"],
+    templates,
+  };
+}
+
+function amountLabel(amountMinor: unknown, currency: unknown) {
+  const amount = typeof amountMinor === "string" ? Number(amountMinor) : amountMinor;
+  if (
+    typeof amount !== "number" ||
+    !Number.isSafeInteger(amount) ||
+    amount < 0 ||
+    typeof currency !== "string" ||
+    !/^[A-Z]{3}$/.test(currency)
+  )
+    throw new Error("EMAIL_TEMPLATE_VALUE_MISSING");
+  try {
+    const digits = new Intl.NumberFormat("en", {
+      style: "currency",
+      currency,
+    }).resolvedOptions().maximumFractionDigits;
+    return new Intl.NumberFormat("en", { style: "currency", currency }).format(
+      amount / 10 ** digits,
+    );
+  } catch {
+    throw new Error("EMAIL_TEMPLATE_VALUE_MISSING");
+  }
+}
+
+function templateValues(event: ClaimedEmail, payload: Record<string, unknown>) {
+  if (event.event_type === "payment.confirmed") {
+    return {
+      bookingReference: event.booking_reference,
+      amount: amountLabel(payload["amount_minor"], payload["currency"]),
+    };
+  }
+  if (event.event_type === "booking.amended") {
+    const arrival = payload["arrival"];
+    const departure = payload["departure"];
+    if (typeof arrival !== "string" || typeof departure !== "string")
+      throw new Error("EMAIL_TEMPLATE_VALUE_MISSING");
+    return {
+      bookingReference: event.booking_reference,
+      arrival,
+      departure,
+      total: amountLabel(payload["totalMinor"], payload["currency"]),
+    };
+  }
+  throw new Error("EMAIL_TEMPLATE_INVALID");
+}
+
+function deliveryFailure(error: unknown) {
+  if (error instanceof EmailDeliveryError) {
+    const retryable =
+      error.code === "provider_unavailable" ||
+      (error.code === "provider_rejected" &&
+        (error.status === 408 ||
+          error.status === 429 ||
+          (error.status !== undefined && error.status >= 500)));
+    return { code: error.code, retryable };
+  }
+  if (error instanceof Error && error.message === "EMAIL_TEMPLATE_INVALID")
+    return { code: "template_invalid" as const, retryable: false };
+  if (error instanceof Error && error.message === "EMAIL_TEMPLATE_VALUE_MISSING")
+    return { code: "template_invalid" as const, retryable: false };
+  return { code: "provider_unavailable" as const, retryable: true };
+}
+
+/**
+ * Bounded at-least-once worker. Every gate is required and defaults closed.
+ * The caller is an authenticated scheduler route; provider credentials stay
+ * in server environment secrets. No recipient or provider response is logged.
+ */
+export async function runNotificationEmailWorker(
+  dependencies: WorkerDependencies = {},
+): Promise<
+  | { status: "disabled" | "not_ready"; reason: string }
+  | {
+      status: "processed";
+      claimed: number;
+      sent: number;
+      retrying: number;
+      failed: number;
+      stale: number;
+    }
+> {
+  const env = dependencies.env ?? process.env;
+  if (env["EMAIL_WORKER_ENABLED"] !== "true")
+    return { status: "disabled", reason: "worker_switch_off" };
+  if (env["EMAIL_DELIVERY_PIPELINE_ACCEPTED"] !== "true")
+    return { status: "disabled", reason: "pipeline_not_accepted" };
+  if (!isServiceRoleSupabaseKey(env["SUPABASE_SERVICE_ROLE_KEY"]))
+    return { status: "not_ready", reason: "server_credential_missing" };
+
+  const database = dependencies.database ?? defaultDatabase;
+  const configResult = await database.rpc("read_notification_email_worker_config");
+  if (configResult.error) return { status: "not_ready", reason: safeDatabaseError };
+  const config = parseWorkerConfig(configResult.data);
+  if (!config) return { status: "not_ready", reason: "delivery_schema_unavailable" };
+  if (!config.enabled || !config.pipelineAccepted)
+    return { status: "disabled", reason: "database_delivery_gate_off" };
+
+  const readiness = emailDeliveryReadiness(env);
+  if (
+    readiness.selectedProvider !== config.provider ||
+    (config.provider === "smtp" && !readiness.smtp.configured) ||
+    ((config.provider === "resend" || config.provider === "postmark") &&
+      (!readiness.api.configured || readiness.api.provider !== config.provider))
+  )
+    return { status: "not_ready", reason: "provider_secret_or_selection_mismatch" };
+
+  let provider: EmailProviderConfig;
+  try {
+    provider = emailProviderConfigFromEnvironment(env, { email: config.senderEmail });
+  } catch {
+    return { status: "not_ready", reason: "provider_not_configured" };
+  }
+  const claimedResult = await database.rpc("claim_notification_email_batch", {
+    p_limit: 3,
+    p_lease_seconds: 90,
+  });
+  if (claimedResult.error || !Array.isArray(claimedResult.data))
+    return { status: "not_ready", reason: safeDatabaseError };
+
+  let sent = 0;
+  let retrying = 0;
+  let failed = 0;
+  let stale = 0;
+  const send = dependencies.send ?? deliverTransactionalEmail;
+  for (const raw of claimedResult.data) {
+    if (!isClaimedEmail(raw)) {
+      return { status: "not_ready", reason: "claimed_event_contract_invalid" };
+    }
+    const event = raw;
+
+    let errorCode: string | null = null;
+    let retryable = false;
+    let providerMessageId: string | null = null;
+    try {
+      if (!event.recipient_email) throw new EmailDeliveryError("invalid_message");
+      const payload = object(event.payload);
+      const template = config.templates[event.event_type];
+      if (!payload || !template) throw new Error("EMAIL_TEMPLATE_INVALID");
+      const rendered = renderEmailTemplate(template, templateValues(event, payload));
+      const result = await send(
+        provider,
+        {
+          to: event.recipient_email,
+          ...rendered,
+          fromName: config.senderName,
+          ...(config.replyToEmail ? { replyTo: config.replyToEmail } : {}),
+        },
+        { pipelineAccepted: true, enabled: true },
+      );
+      providerMessageId = result.providerMessageId;
+    } catch (error) {
+      const failure = deliveryFailure(error);
+      errorCode = failure.code;
+      retryable = failure.retryable;
+    }
+
+    const finishResult = await database.rpc("finish_notification_email_delivery", {
+      p_outbox_id: event.id,
+      p_lease_token: event.lease_token,
+      p_provider: provider.provider,
+      p_provider_message_id: providerMessageId,
+      p_error_code: errorCode,
+      p_retryable: retryable,
+    });
+    if (finishResult.error || typeof finishResult.data !== "boolean")
+      throw new Error("EMAIL_DELIVERY_RESULT_WRITE_FAILED");
+    if (finishResult.data === false) {
+      stale += 1;
+      continue;
+    }
+    if (!errorCode) sent += 1;
+    else if (retryable) retrying += 1;
+    else failed += 1;
+  }
+  return {
+    status: "processed",
+    claimed: claimedResult.data.length,
+    sent,
+    retrying,
+    failed,
+    stale,
+  };
+}
+
+export function emailWorkerSecretMatches(presented: string | null, configured: string | undefined) {
+  if (
+    !presented ||
+    !configured ||
+    presented.length > 512 ||
+    configured.length > 512 ||
+    configured.length < 32
+  )
+    return false;
+  const providedBuffer = Buffer.from(presented);
+  const configuredBuffer = Buffer.from(configured);
+  if (providedBuffer.byteLength !== configuredBuffer.byteLength) return false;
+  return timingSafeEqual(providedBuffer, configuredBuffer);
+}

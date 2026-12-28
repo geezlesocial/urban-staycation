@@ -1,0 +1,65 @@
+import { describe, expect, it } from "vitest";
+import {
+  defaultEmailTemplates,
+  emailTemplateVariables,
+  renderEmailTemplate,
+  validateEmailTemplate,
+} from "@/lib/email-templates";
+
+describe("email notification templates", () => {
+  it("defines bounded variables for each currently enqueued event", () => {
+    expect(emailTemplateVariables("payment.confirmed")).toEqual(["bookingReference", "amount"]);
+    expect(emailTemplateVariables("booking.amended")).toEqual([
+      "bookingReference",
+      "arrival",
+      "departure",
+      "total",
+    ]);
+    for (const template of Object.values(defaultEmailTemplates))
+      expect(validateEmailTemplate(template.eventType, template.subject, template.text)).toEqual(
+        [],
+      );
+  });
+
+  it("rejects unsupported variables, malformed braces, long fields and header injection", () => {
+    expect(
+      validateEmailTemplate("payment.confirmed", "Hi {{email}}", "Payment {{amount}}"),
+    ).toContain("Variable {{email}} is not available here.");
+    expect(validateEmailTemplate("payment.confirmed", "Bad {token}", "Text")).toContain(
+      "Template braces must form a valid {{variable}} token.",
+    );
+    expect(validateEmailTemplate("payment.confirmed", `x${"a".repeat(180)}`, "Text")).toContain(
+      "Subject must be 1–180 characters and contain no line breaks.",
+    );
+    expect(validateEmailTemplate("payment.confirmed", "Hi\r\nBcc: x", "Text")).toContain(
+      "Subject must be 1–180 characters and contain no line breaks.",
+    );
+  });
+
+  it("renders plain text and escaped HTML from the same safe template", () => {
+    const rendered = renderEmailTemplate(
+      {
+        eventType: "payment.confirmed",
+        subject: "Payment for {{bookingReference}}",
+        text: "Hello {{bookingReference}}\n{{amount}}",
+      },
+      { bookingReference: "MUS-ABC12345 <script>", amount: "$10.00 & tax" },
+    );
+    expect(rendered.subject).toBe("Payment for MUS-ABC12345 <script>");
+    expect(rendered.text).toBe("Hello MUS-ABC12345 <script>\n$10.00 & tax");
+    expect(rendered.html).toBe("<p>Hello MUS-ABC12345 &lt;script&gt;<br>$10.00 &amp; tax</p>");
+  });
+
+  it("fails closed for missing or header-breaking render values", () => {
+    const template = defaultEmailTemplates["payment.confirmed"];
+    expect(() => renderEmailTemplate(template, { bookingReference: "MUS-12345678" })).toThrow(
+      "EMAIL_TEMPLATE_VALUE_MISSING",
+    );
+    expect(() =>
+      renderEmailTemplate(template, {
+        bookingReference: "MUS-12345678\r\nBcc: x@example.test",
+        amount: "$10.00",
+      }),
+    ).toThrow("EMAIL_TEMPLATE_VALUE_MISSING");
+  });
+});

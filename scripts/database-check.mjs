@@ -14,6 +14,7 @@ import { basename, dirname, join } from "node:path";
 import postgres from "postgres";
 import { runHostedAuthorizationBaselineCheck } from "./hosted-authorization-baseline-check.mjs";
 import { runVendorApplicationFoundationCheck } from "./vendor-application-foundation-check.mjs";
+import { runEmailDeliveryFoundationCheck } from "./email-delivery-foundation-check.mjs";
 
 const root = realpathSync(tmpdir());
 const work = mkdtempSync(join(root, "urban-isolated-"));
@@ -2381,6 +2382,7 @@ try {
   } finally {
     await restored.end();
   }
+  await runEmailDeliveryFoundationCheck(db);
 } catch (error) {
   const logPath = join(work, "postgres.log");
   if (existsSync(logPath)) {

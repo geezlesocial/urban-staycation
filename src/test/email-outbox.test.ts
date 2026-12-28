@@ -1,0 +1,197 @@
+import { describe, expect, it, vi } from "vitest";
+import { EmailDeliveryError } from "@/lib/email-provider.server";
+import {
+  emailWorkerSecretMatches,
+  runNotificationEmailWorker,
+  type EmailWorkerDatabase,
+} from "@/lib/email-outbox.server";
+
+const secret = "scheduler-secret-".padEnd(40, "x");
+const env = {
+  EMAIL_WORKER_ENABLED: "true",
+  EMAIL_DELIVERY_PIPELINE_ACCEPTED: "true",
+  EMAIL_WORKER_SECRET: secret,
+  SUPABASE_SERVICE_ROLE_KEY: `sb_secret_${"s".repeat(40)}`,
+  EMAIL_DELIVERY_PROVIDER: "resend",
+  EMAIL_API_PROVIDER: "resend",
+  EMAIL_API_KEY: "synthetic-api-key",
+  EMAIL_FROM: "environment@example.test",
+};
+
+const config = {
+  provider: "resend",
+  enabled: true,
+  pipelineAccepted: true,
+  senderName: "My Urban Staycation",
+  senderEmail: "stay@example.test",
+  replyToEmail: "help@example.test",
+  templates: {
+    "payment.confirmed": {
+      eventType: "payment.confirmed",
+      subject: "Payment {{bookingReference}}",
+      text: "Received {{amount}} for {{bookingReference}}",
+    },
+  },
+};
+
+const event = {
+  id: "42",
+  event_key: "synthetic-email-event",
+  event_type: "payment.confirmed",
+  booking_reference: "MUS-12345678",
+  recipient_email: "guest@example.test",
+  payload: { amount_minor: 12500, currency: "PHP" },
+  attempt_number: 1,
+  lease_token: "synthetic-lease-token",
+};
+
+function makeDatabase(rows: unknown[] = [event]) {
+  const rpc = vi.fn(async (name: string) => {
+    if (name === "read_notification_email_worker_config") return { data: config, error: null };
+    if (name === "claim_notification_email_batch") return { data: rows, error: null };
+    if (name === "finish_notification_email_delivery") return { data: true, error: null };
+    return { data: null, error: new Error("unexpected rpc") };
+  });
+  return { database: { rpc } as EmailWorkerDatabase, rpc };
+}
+
+describe("notification email worker", () => {
+  it("fails closed before database access when the worker switch is off", async () => {
+    const { database, rpc } = makeDatabase();
+    const result = await runNotificationEmailWorker({
+      database,
+      env: { ...env, EMAIL_WORKER_ENABLED: "false" },
+    });
+    expect(result).toEqual({ status: "disabled", reason: "worker_switch_off" });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("does not claim messages when provider selection or pipeline acceptance mismatches", async () => {
+    const mismatch = makeDatabase();
+    const mismatchResult = await runNotificationEmailWorker({
+      database: mismatch.database,
+      env: { ...env, EMAIL_DELIVERY_PROVIDER: "postmark" },
+    });
+    expect(mismatchResult).toEqual({
+      status: "not_ready",
+      reason: "provider_secret_or_selection_mismatch",
+    });
+    expect(mismatch.rpc).toHaveBeenCalledTimes(1);
+
+    const notAccepted = makeDatabase();
+    const notAcceptedResult = await runNotificationEmailWorker({
+      database: notAccepted.database,
+      env: { ...env, EMAIL_DELIVERY_PIPELINE_ACCEPTED: "false" },
+    });
+    expect(notAcceptedResult).toEqual({ status: "disabled", reason: "pipeline_not_accepted" });
+    expect(notAccepted.rpc).not.toHaveBeenCalled();
+  });
+
+  it("renders one claimed event, includes configured sender identity, and records delivery", async () => {
+    const { database, rpc } = makeDatabase();
+    const send = vi.fn(async () => ({
+      provider: "resend" as const,
+      providerMessageId: "synthetic-id",
+    }));
+    const result = await runNotificationEmailWorker({ database, env, send });
+    expect(result).toEqual({
+      status: "processed",
+      claimed: 1,
+      sent: 1,
+      retrying: 0,
+      failed: 0,
+      stale: 0,
+    });
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: "resend", from: "stay@example.test" }),
+      expect.objectContaining({
+        to: "guest@example.test",
+        subject: "Payment MUS-12345678",
+        text: "Received PHP 125.00 for MUS-12345678",
+        fromName: "My Urban Staycation",
+        replyTo: "help@example.test",
+      }),
+      { pipelineAccepted: true, enabled: true },
+    );
+    expect(rpc).toHaveBeenCalledWith(
+      "finish_notification_email_delivery",
+      expect.objectContaining({
+        p_outbox_id: event.id,
+        p_lease_token: event.lease_token,
+        p_provider_message_id: "synthetic-id",
+        p_error_code: null,
+        p_retryable: false,
+      }),
+    );
+  });
+
+  it("records transient provider failure as retryable without exposing provider details", async () => {
+    const { database, rpc } = makeDatabase();
+    const send = vi.fn(async () => {
+      throw new EmailDeliveryError("provider_unavailable");
+    });
+    const result = await runNotificationEmailWorker({ database, env, send });
+    expect(result).toEqual({
+      status: "processed",
+      claimed: 1,
+      sent: 0,
+      retrying: 1,
+      failed: 0,
+      stale: 0,
+    });
+    expect(rpc).toHaveBeenCalledWith(
+      "finish_notification_email_delivery",
+      expect.objectContaining({
+        p_error_code: "provider_unavailable",
+        p_retryable: true,
+        p_provider_message_id: null,
+      }),
+    );
+  });
+
+  it("sends no message and records invalid templates as terminal failures", async () => {
+    const brokenConfig = {
+      ...config,
+      templates: {
+        "payment.confirmed": {
+          eventType: "payment.confirmed",
+          subject: "Receipt {{privateEmail}}",
+          text: "Payment complete",
+        },
+      },
+    };
+    const rpc = vi.fn(async (name: string) => {
+      if (name === "read_notification_email_worker_config")
+        return { data: brokenConfig, error: null };
+      if (name === "claim_notification_email_batch") return { data: [event], error: null };
+      if (name === "finish_notification_email_delivery") return { data: true, error: null };
+      return { data: null, error: null };
+    });
+    const send = vi.fn();
+    const result = await runNotificationEmailWorker({
+      database: { rpc } as EmailWorkerDatabase,
+      env,
+      send: send as never,
+    });
+    expect(result).toEqual({
+      status: "processed",
+      claimed: 1,
+      sent: 0,
+      retrying: 0,
+      failed: 1,
+      stale: 0,
+    });
+    expect(send).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledWith(
+      "finish_notification_email_delivery",
+      expect.objectContaining({ p_error_code: "template_invalid", p_retryable: false }),
+    );
+  });
+
+  it("uses a bounded bearer secret check", () => {
+    expect(emailWorkerSecretMatches(secret, secret)).toBe(true);
+    expect(emailWorkerSecretMatches(`${secret}x`, secret)).toBe(false);
+    expect(emailWorkerSecretMatches(secret.slice(0, 20), secret.slice(0, 20))).toBe(false);
+    expect(emailWorkerSecretMatches(null, secret)).toBe(false);
+  });
+});
