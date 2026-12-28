@@ -1614,10 +1614,14 @@ try {
   const stayRequestKey = randomUUID();
   const stayRequestDetails = { requested_time: "12:30", note: "A later departure would help." };
   const submitStayRequest = (user, key, details = stayRequestDetails) =>
-    asUser(user, async (sql) =>
-      (await sql`select public.submit_guest_stay_request(
+    asUser(
+      user,
+      async (sql) =>
+        (
+          await sql`select public.submit_guest_stay_request(
         ${stayRequestBookingId},${key}::uuid,'late_check_out',${sql.json(details)}::jsonb
-      ) as id`)[0].id,
+      ) as id`
+        )[0].id,
     );
   const stayRequestId = await submitStayRequest(guest, stayRequestKey);
   assert.equal(await submitStayRequest(guest, stayRequestKey), stayRequestId);
@@ -1625,35 +1629,51 @@ try {
     submitStayRequest(guest, stayRequestKey, { requested_time: "13:45" }),
     /GUEST_STAY_REQUEST_IDEMPOTENCY_CONFLICT/,
   );
+  await assert.rejects(submitStayRequest(other, randomUUID()), /GUEST_STAY_REQUEST_FORBIDDEN/);
   await assert.rejects(
-    submitStayRequest(other, randomUUID()),
-    /GUEST_STAY_REQUEST_FORBIDDEN/,
-  );
-  await assert.rejects(
-    asUser(guest, (sql) => sql`select public.submit_guest_stay_request(
+    asUser(
+      guest,
+      (sql) => sql`select public.submit_guest_stay_request(
       ${stayRequestBookingId},${randomUUID()}::uuid,'late_check_out',
-      '{"requested_time":"28:90","unexpected":"field"}'::jsonb)`),
+      '{"requested_time":"28:90","unexpected":"field"}'::jsonb)`,
+    ),
     /GUEST_STAY_REQUEST_INPUT_INVALID/,
   );
   await assert.rejects(
-    asUser(guest, (sql) => sql`select public.submit_guest_stay_request(
-      ${stayRequestBookingId},${randomUUID()}::uuid,'unit_change','{"note":"Please move us."}'::jsonb)`),
+    asUser(
+      guest,
+      (sql) => sql`select public.submit_guest_stay_request(
+      ${stayRequestBookingId},${randomUUID()}::uuid,'unit_change','{"note":"Please move us."}'::jsonb)`,
+    ),
     /GUEST_STAY_REQUEST_INPUT_INVALID/,
     "A unit change without unit IDs must fail closed.",
   );
   await assert.rejects(
-    asUser(guest, (sql) => sql`select public.submit_guest_stay_request(
-      ${stayRequestBookingId},${randomUUID()}::uuid,'additional_services','{"unexpected":[]}'::jsonb)`),
+    asUser(
+      guest,
+      (sql) => sql`select public.submit_guest_stay_request(
+      ${stayRequestBookingId},${randomUUID()}::uuid,'additional_services','{"unexpected":[]}'::jsonb)`,
+    ),
     /GUEST_STAY_REQUEST_INPUT_INVALID/,
     "An additional-services request without service IDs must fail closed.",
   );
   assert.equal(
-    (await asUser(guest, (sql) => sql`select id from guest_stay_requests where id=${stayRequestId}`)).length,
+    (
+      await asUser(
+        guest,
+        (sql) => sql`select id from guest_stay_requests where id=${stayRequestId}`,
+      )
+    ).length,
     1,
     "The requesting guest can read the request.",
   );
   assert.equal(
-    (await asUser(other, (sql) => sql`select id from guest_stay_requests where id=${stayRequestId}`)).length,
+    (
+      await asUser(
+        other,
+        (sql) => sql`select id from guest_stay_requests where id=${stayRequestId}`,
+      )
+    ).length,
     0,
     "Another guest cannot read the request.",
   );
@@ -1666,43 +1686,63 @@ try {
     values(${unrelatedPropertyStaff},'staff',${unrelatedProperty})`;
   assert.equal(
     (
-      await asUser(unrelatedPropertyStaff, (sql) =>
-        sql`select id from guest_stay_requests where id=${stayRequestId}`,
+      await asUser(
+        unrelatedPropertyStaff,
+        (sql) => sql`select id from guest_stay_requests where id=${stayRequestId}`,
       )
     ).length,
     0,
     "Staff from another property cannot read the request.",
   );
   await assert.rejects(
-    asUser(unrelatedPropertyStaff, (sql) => sql`select public.review_guest_stay_request(
-      ${stayRequestId},1,'decline','Cross-property review must be denied.')`),
+    asUser(
+      unrelatedPropertyStaff,
+      (sql) => sql`select public.review_guest_stay_request(
+      ${stayRequestId},1,'decline','Cross-property review must be denied.')`,
+    ),
     /GUEST_STAY_REVIEW_FORBIDDEN/,
   );
   await assert.rejects(
-    asUser(guest, (sql) => sql`update guest_stay_requests set status='approved_pending_reconciliation'
-      where id=${stayRequestId}`),
+    asUser(
+      guest,
+      (sql) => sql`update guest_stay_requests set status='approved_pending_reconciliation'
+      where id=${stayRequestId}`,
+    ),
     /permission denied/,
   );
-  const requestInformationVersion = await asUser(owner, async (sql) =>
-    (await sql`select public.review_guest_stay_request(
-      ${stayRequestId},1,'request_information','Please confirm the reason for your requested time.') as version`)[0]
-      .version,
+  const requestInformationVersion = await asUser(
+    owner,
+    async (sql) =>
+      (
+        await sql`select public.review_guest_stay_request(
+      ${stayRequestId},1,'request_information','Please confirm the reason for your requested time.') as version`
+      )[0].version,
   );
   assert.equal(requestInformationVersion, 2);
   await assert.rejects(
-    asUser(owner, (sql) => sql`select public.review_guest_stay_request(
-      ${stayRequestId},1,'decline','This is a stale decision.')`),
+    asUser(
+      owner,
+      (sql) => sql`select public.review_guest_stay_request(
+      ${stayRequestId},1,'decline','This is a stale decision.')`,
+    ),
     /GUEST_STAY_REQUEST_VERSION_CONFLICT/,
   );
-  const responseVersion = await asUser(guest, async (sql) =>
-    (await sql`select public.respond_guest_stay_request(
-      ${stayRequestId},2,'We are coordinating transport and need additional time.') as version`)[0]
-      .version,
+  const responseVersion = await asUser(
+    guest,
+    async (sql) =>
+      (
+        await sql`select public.respond_guest_stay_request(
+      ${stayRequestId},2,'We are coordinating transport and need additional time.') as version`
+      )[0].version,
   );
   assert.equal(responseVersion, 3);
-  const approvedRequestVersion = await asUser(owner, async (sql) =>
-    (await sql`select public.review_guest_stay_request(
-      ${stayRequestId},3,'approve_pending_reconciliation',null) as version`)[0].version,
+  const approvedRequestVersion = await asUser(
+    owner,
+    async (sql) =>
+      (
+        await sql`select public.review_guest_stay_request(
+      ${stayRequestId},3,'approve_pending_reconciliation',null) as version`
+      )[0].version,
   );
   assert.equal(approvedRequestVersion, 4);
   const stayRequestResult = (
@@ -1722,24 +1762,32 @@ try {
     "Approving a request must not mutate inventory.",
   );
   assert.equal(
-    (await db`select count(*)::int as count from payments where booking_id=${stayRequestBookingId}`)[0]
-      .count,
+    (
+      await db`select count(*)::int as count from payments where booking_id=${stayRequestBookingId}`
+    )[0].count,
     requestPaymentCountBefore,
     "Approving a request must not create or change a financial transaction.",
   );
   assert.equal(
-    (await db`select count(*)::int as count from guest_stay_request_events where request_id=${stayRequestId}`)[0]
-      .count,
+    (
+      await db`select count(*)::int as count from guest_stay_request_events where request_id=${stayRequestId}`
+    )[0].count,
     4,
   );
-  const withdrawalRequestId = await asUser(guest, async (sql) =>
-    (await sql`select public.submit_guest_stay_request(
+  const withdrawalRequestId = await asUser(
+    guest,
+    async (sql) =>
+      (
+        await sql`select public.submit_guest_stay_request(
       ${stayRequestBookingId},${randomUUID()}::uuid,'cancellation_refund',
-      '{"reason":"Please review this cancellation request."}'::jsonb) as id`)[0].id,
+      '{"reason":"Please review this cancellation request."}'::jsonb) as id`
+      )[0].id,
   );
-  const withdrawnVersion = await asUser(guest, async (sql) =>
-    (await sql`select public.withdraw_guest_stay_request(${withdrawalRequestId},1) as version`)[0]
-      .version,
+  const withdrawnVersion = await asUser(
+    guest,
+    async (sql) =>
+      (await sql`select public.withdraw_guest_stay_request(${withdrawalRequestId},1) as version`)[0]
+        .version,
   );
   assert.equal(withdrawnVersion, 2);
   assert.equal(
@@ -1748,15 +1796,23 @@ try {
   );
   const concurrentRequestKey = randomUUID();
   const concurrentSubmissions = await Promise.all([
-    asUser(guest, async (sql) =>
-      (await sql`select public.submit_guest_stay_request(
+    asUser(
+      guest,
+      async (sql) =>
+        (
+          await sql`select public.submit_guest_stay_request(
         ${stayRequestBookingId},${concurrentRequestKey}::uuid,'guest_count',
-        '{"adults":2,"children":1,"infants":0}'::jsonb) as id`)[0].id,
+        '{"adults":2,"children":1,"infants":0}'::jsonb) as id`
+        )[0].id,
     ),
-    asUser(guest, async (sql) =>
-      (await sql`select public.submit_guest_stay_request(
+    asUser(
+      guest,
+      async (sql) =>
+        (
+          await sql`select public.submit_guest_stay_request(
         ${stayRequestBookingId},${concurrentRequestKey}::uuid,'guest_count',
-        '{"adults":2,"children":1,"infants":0}'::jsonb) as id`)[0].id,
+        '{"adults":2,"children":1,"infants":0}'::jsonb) as id`
+        )[0].id,
     ),
   ]);
   assert.equal(concurrentSubmissions[0], concurrentSubmissions[1]);
@@ -1769,10 +1825,16 @@ try {
   );
   const raceRequestVersion = 1;
   const reviewRace = await Promise.allSettled([
-    asUser(owner, (sql) => sql`select public.review_guest_stay_request(
-      ${concurrentSubmissions[0]},${raceRequestVersion},'approve_pending_reconciliation',null)`),
-    asUser(owner, (sql) => sql`select public.review_guest_stay_request(
-      ${concurrentSubmissions[0]},${raceRequestVersion},'decline','A concurrent decision.')`),
+    asUser(
+      owner,
+      (sql) => sql`select public.review_guest_stay_request(
+      ${concurrentSubmissions[0]},${raceRequestVersion},'approve_pending_reconciliation',null)`,
+    ),
+    asUser(
+      owner,
+      (sql) => sql`select public.review_guest_stay_request(
+      ${concurrentSubmissions[0]},${raceRequestVersion},'decline','A concurrent decision.')`,
+    ),
   ]);
   assert.equal(reviewRace.filter((item) => item.status === "fulfilled").length, 1);
   assert.match(
@@ -1780,8 +1842,11 @@ try {
     /GUEST_STAY_REQUEST_VERSION_CONFLICT/,
   );
   await assert.rejects(
-    asUser(guest, (sql) => sql`select public.review_guest_stay_request(
-      ${concurrentSubmissions[0]},2,'decline','Guest cannot review this request.')`),
+    asUser(
+      guest,
+      (sql) => sql`select public.review_guest_stay_request(
+      ${concurrentSubmissions[0]},2,'decline','Guest cannot review this request.')`,
+    ),
     /GUEST_STAY_REVIEW_MFA_REQUIRED/,
   );
   await db.begin(async (sql) => {
@@ -1790,8 +1855,11 @@ try {
     await sql`update bookings set status='completed' where id=${stayRequestBookingId}`;
   });
   await assert.rejects(
-    asUser(owner, (sql) => sql`select public.review_guest_stay_request(
-      ${stayRequestId},4,'decline','A closed stay cannot be reviewed.')`),
+    asUser(
+      owner,
+      (sql) => sql`select public.review_guest_stay_request(
+      ${stayRequestId},4,'decline','A closed stay cannot be reviewed.')`,
+    ),
     /GUEST_STAY_REQUEST_STAY_NOT_OPEN/,
   );
   console.log(

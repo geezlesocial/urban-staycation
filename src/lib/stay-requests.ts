@@ -22,20 +22,24 @@ const requestVariants = z.discriminatedUnion("requestType", [
     requestedTime: time,
     note,
   }),
-  z.object({
-    bookingId: requestId,
-    idempotencyKey: requestId,
-    requestType: z.literal("stay_extension"),
-    ...stayDates.shape,
-    note,
-  }).refine((value) => value.arrival < value.departure, "Departure must follow arrival."),
-  z.object({
-    bookingId: requestId,
-    idempotencyKey: requestId,
-    requestType: z.literal("date_change"),
-    ...stayDates.shape,
-    note,
-  }).refine((value) => value.arrival < value.departure, "Departure must follow arrival."),
+  z
+    .object({
+      bookingId: requestId,
+      idempotencyKey: requestId,
+      requestType: z.literal("stay_extension"),
+      ...stayDates.shape,
+      note,
+    })
+    .refine((value) => value.arrival < value.departure, "Departure must follow arrival."),
+  z
+    .object({
+      bookingId: requestId,
+      idempotencyKey: requestId,
+      requestType: z.literal("date_change"),
+      ...stayDates.shape,
+      note,
+    })
+    .refine((value) => value.arrival < value.departure, "Departure must follow arrival."),
   z.object({
     bookingId: requestId,
     idempotencyKey: requestId,
@@ -73,7 +77,11 @@ export const guestStayRequestCommand = requestVariants.transform((command) => {
     "requestedTime" in fields
       ? { requested_time: fields.requestedTime, ...(fields.note ? { note: fields.note } : {}) }
       : "arrival" in fields
-        ? { arrival: fields.arrival, departure: fields.departure, ...(fields.note ? { note: fields.note } : {}) }
+        ? {
+            arrival: fields.arrival,
+            departure: fields.departure,
+            ...(fields.note ? { note: fields.note } : {}),
+          }
         : "unitIds" in fields
           ? { unit_ids: fields.unitIds, ...(fields.note ? { note: fields.note } : {}) }
           : "serviceIds" in fields

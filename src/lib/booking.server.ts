@@ -237,41 +237,42 @@ export async function viewBooking(reference: string, token: string | undefined) 
     const again = await sb.from("bookings").select("*").eq("id", b.id).single();
     if (again.data) b = again.data;
   }
-  const [prop, events, payments, review, bookedUnits, propertyUnits, serviceOptions] = await Promise.all([
-    sb
-      .from("properties")
-      .select(
-        "name,slug,cover_image,neighbourhood,timezone,instant_book,house_rules,accessibility,amenities,destination:destinations(name)",
-      )
-      .eq("id", b.property_id)
-      .single(),
-    sb
-      .from("booking_events")
-      .select("to_status,note,created_at")
-      .eq("booking_id", b.id)
-      .order("created_at"),
-    sb
-      .from("payments")
-      .select("kind,status,amount_minor,currency,provider,created_at")
-      .eq("booking_id", b.id)
-      .order("created_at"),
-    user && user.id === b.user_id && b.status === "completed"
-      ? sb.from("reviews").select("status").eq("booking_id", b.id).maybeSingle()
-      : null,
-    sb.from("booking_units").select("unit_id,unit_name").eq("booking_id", b.id).order("unit_id"),
-    sb
-      .from("units")
-      .select("id,name,max_guests,is_active")
-      .eq("property_id", b.property_id)
-      .eq("is_active", true)
-      .order("name"),
-    sb
-      .from("addons")
-      .select("id,name,description,price_minor,charge_per")
-      .eq("property_id", b.property_id)
-      .eq("is_active", true)
-      .order("name"),
-  ]);
+  const [prop, events, payments, review, bookedUnits, propertyUnits, serviceOptions] =
+    await Promise.all([
+      sb
+        .from("properties")
+        .select(
+          "name,slug,cover_image,neighbourhood,timezone,instant_book,house_rules,accessibility,amenities,destination:destinations(name)",
+        )
+        .eq("id", b.property_id)
+        .single(),
+      sb
+        .from("booking_events")
+        .select("to_status,note,created_at")
+        .eq("booking_id", b.id)
+        .order("created_at"),
+      sb
+        .from("payments")
+        .select("kind,status,amount_minor,currency,provider,created_at")
+        .eq("booking_id", b.id)
+        .order("created_at"),
+      user && user.id === b.user_id && b.status === "completed"
+        ? sb.from("reviews").select("status").eq("booking_id", b.id).maybeSingle()
+        : null,
+      sb.from("booking_units").select("unit_id,unit_name").eq("booking_id", b.id).order("unit_id"),
+      sb
+        .from("units")
+        .select("id,name,max_guests,is_active")
+        .eq("property_id", b.property_id)
+        .eq("is_active", true)
+        .order("name"),
+      sb
+        .from("addons")
+        .select("id,name,description,price_minor,charge_per")
+        .eq("property_id", b.property_id)
+        .eq("is_active", true)
+        .order("name"),
+    ]);
   if (
     prop.error ||
     events.error ||
@@ -364,13 +365,14 @@ export async function viewBooking(reference: string, token: string | undefined) 
     stayRequestsEnabled,
     stayRequests,
     unitIds: bookedUnits.data.map((unit) => unit.unit_id),
-    unitOptions: amendmentReady || stayRequestsEnabled
-      ? propertyUnits.data.map((unit) => ({
-          id: unit.id,
-          name: unit.name,
-          maxGuests: unit.max_guests,
-        }))
-      : [],
+    unitOptions:
+      amendmentReady || stayRequestsEnabled
+        ? propertyUnits.data.map((unit) => ({
+            id: unit.id,
+            name: unit.name,
+            maxGuests: unit.max_guests,
+          }))
+        : [],
     serviceOptions: stayRequestsEnabled
       ? serviceOptions.data.map((service) => ({
           id: service.id,

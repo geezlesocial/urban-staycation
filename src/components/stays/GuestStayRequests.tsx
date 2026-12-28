@@ -87,7 +87,9 @@ export function GuestStayRequests({ booking, verified }: { booking: Booking; ver
   return (
     <section aria-labelledby="stay-request-title" className="space-y-4 border-t pt-4">
       <div>
-        <h2 id="stay-request-title" className="text-lg font-bold">Stay requests</h2>
+        <h2 id="stay-request-title" className="text-lg font-bold">
+          Stay requests
+        </h2>
         <p className="mt-1 text-muted-foreground">
           Requests are reviewed by the property team. Approval does not change the reservation,
           availability, price, payment, or refund until reconciliation is completed separately.
@@ -144,7 +146,9 @@ export function GuestStayRequests({ booking, verified }: { booking: Booking; ver
               onChange={(event) => setKind(event.target.value as keyof typeof requestLabels)}
             >
               {Object.entries(requestLabels).map(([value, label]) => (
-                <option key={value} value={value}>{label}</option>
+                <option key={value} value={value}>
+                  {label}
+                </option>
               ))}
             </select>
           </label>
@@ -176,7 +180,9 @@ export function GuestStayRequests({ booking, verified }: { booking: Booking; ver
                 </label>
               ))}
               {!booking.unitOptions.length && (
-                <p className="text-sm text-muted-foreground">Contact the host to discuss unit options.</p>
+                <p className="text-sm text-muted-foreground">
+                  Contact the host to discuss unit options.
+                </p>
               )}
             </fieldset>
           )}
@@ -198,9 +204,39 @@ export function GuestStayRequests({ booking, verified }: { booking: Booking; ver
           )}
           {kind === "guest_count" && (
             <>
-              <label className="grid gap-1.5 text-sm font-semibold">Adults<Input name="adults" type="number" min="1" max="20" defaultValue={booking.adults} required /></label>
-              <label className="grid gap-1.5 text-sm font-semibold">Children<Input name="children" type="number" min="0" max="20" defaultValue={booking.children} required /></label>
-              <label className="grid gap-1.5 text-sm font-semibold">Infants<Input name="infants" type="number" min="0" max="20" defaultValue={booking.infants} required /></label>
+              <label className="grid gap-1.5 text-sm font-semibold">
+                Adults
+                <Input
+                  name="adults"
+                  type="number"
+                  min="1"
+                  max="20"
+                  defaultValue={booking.adults}
+                  required
+                />
+              </label>
+              <label className="grid gap-1.5 text-sm font-semibold">
+                Children
+                <Input
+                  name="children"
+                  type="number"
+                  min="0"
+                  max="20"
+                  defaultValue={booking.children}
+                  required
+                />
+              </label>
+              <label className="grid gap-1.5 text-sm font-semibold">
+                Infants
+                <Input
+                  name="infants"
+                  type="number"
+                  min="0"
+                  max="20"
+                  defaultValue={booking.infants}
+                  required
+                />
+              </label>
             </>
           )}
           {kind === "cancellation_refund" ? (
@@ -214,7 +250,11 @@ export function GuestStayRequests({ booking, verified }: { booking: Booking; ver
               <Textarea name="note" maxLength={1000} />
             </label>
           )}
-          <Button type="submit" disabled={submit.isPending} className="sm:col-span-2 sm:justify-self-start">
+          <Button
+            type="submit"
+            disabled={submit.isPending}
+            className="sm:col-span-2 sm:justify-self-start"
+          >
             {submit.isPending ? "Sending request…" : "Send request for review"}
           </Button>
         </form>
@@ -245,7 +285,9 @@ function StayRequestItem({
           </div>
         ))}
       </dl>
-      {request.applicant_response && <p className="mt-2">Your response: {request.applicant_response}</p>}
+      {request.applicant_response && (
+        <p className="mt-2">Your response: {request.applicant_response}</p>
+      )}
       {request.review_message && <p className="mt-2">Property team: {request.review_message}</p>}
       {request.status === "information_requested" && (
         <form
@@ -258,13 +300,23 @@ function StayRequestItem({
         >
           <label className="grid gap-1.5 text-sm font-semibold">
             Reply to the property team
-            <Textarea value={response} onChange={(event) => setResponse(event.target.value)} minLength={10} maxLength={2000} required />
+            <Textarea
+              value={response}
+              onChange={(event) => setResponse(event.target.value)}
+              minLength={10}
+              maxLength={2000}
+              required
+            />
           </label>
-          <Button type="submit" variant="outline">Send response</Button>
+          <Button type="submit" variant="outline">
+            Send response
+          </Button>
         </form>
       )}
       {["submitted", "information_requested"].includes(request.status) && (
-        <Button className="mt-3" variant="outline" onClick={onWithdraw}>Withdraw request</Button>
+        <Button className="mt-3" variant="outline" onClick={onWithdraw}>
+          Withdraw request
+        </Button>
       )}
     </li>
   );

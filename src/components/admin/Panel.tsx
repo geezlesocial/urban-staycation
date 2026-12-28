@@ -319,12 +319,19 @@ function Reservations({
                     <p className="font-semibold">{request.request_type.replaceAll("_", " ")}</p>
                     <p className="mt-1">Status: {request.status.replaceAll("_", " ")}</p>
                     <p className="mt-1 text-xs">
-                      {Object.entries(request.details).map(([name, value]) =>
-                        `${name.replaceAll("_", " ")}: ${Array.isArray(value) ? value.join(", ") : String(value)}`,
-                      ).join(" · ")}
+                      {Object.entries(request.details)
+                        .map(
+                          ([name, value]) =>
+                            `${name.replaceAll("_", " ")}: ${Array.isArray(value) ? value.join(", ") : String(value)}`,
+                        )
+                        .join(" · ")}
                     </p>
-                    {request.applicant_response && <p className="mt-2">Guest response: {request.applicant_response}</p>}
-                    {request.review_message && <p className="mt-2">Previous review note: {request.review_message}</p>}
+                    {request.applicant_response && (
+                      <p className="mt-2">Guest response: {request.applicant_response}</p>
+                    )}
+                    {request.review_message && (
+                      <p className="mt-2">Previous review note: {request.review_message}</p>
+                    )}
                     {["submitted", "information_requested"].includes(request.status) && (
                       <form
                         className="mt-3 grid gap-2"
@@ -334,27 +341,59 @@ function Reservations({
                           const submitter = (event.nativeEvent as SubmitEvent)
                             .submitter as HTMLButtonElement | null;
                           const decision = submitter?.value;
-                          if (!decision || ![
-                            "request_information",
-                            "approve_pending_reconciliation",
-                            "decline",
-                          ].includes(decision)) return;
+                          if (
+                            !decision ||
+                            ![
+                              "request_information",
+                              "approve_pending_reconciliation",
+                              "decline",
+                            ].includes(decision)
+                          )
+                            return;
                           requestReview.mutate({
                             requestId: request.id,
                             expectedVersion: request.version,
-                            decision: decision as Parameters<typeof reviewStayRequest>[0]["data"]["decision"],
+                            decision: decision as Parameters<
+                              typeof reviewStayRequest
+                            >[0]["data"]["decision"],
                             message: text(fields, "requestMessage") || undefined,
                           });
                         }}
                       >
-                        <Field name="requestMessage" label="Review note (required for information requests and declines)" optional type="textarea" />
+                        <Field
+                          name="requestMessage"
+                          label="Review note (required for information requests and declines)"
+                          optional
+                          type="textarea"
+                        />
                         <div className="flex flex-wrap gap-2">
-                          <Button type="submit" value="request_information" variant="outline" disabled={requestReview.isPending}>Request information</Button>
-                          <Button type="submit" value="approve_pending_reconciliation" disabled={requestReview.isPending}>Approve for reconciliation</Button>
-                          <Button type="submit" value="decline" variant="destructive" disabled={requestReview.isPending}>Decline</Button>
+                          <Button
+                            type="submit"
+                            value="request_information"
+                            variant="outline"
+                            disabled={requestReview.isPending}
+                          >
+                            Request information
+                          </Button>
+                          <Button
+                            type="submit"
+                            value="approve_pending_reconciliation"
+                            disabled={requestReview.isPending}
+                          >
+                            Approve for reconciliation
+                          </Button>
+                          <Button
+                            type="submit"
+                            value="decline"
+                            variant="destructive"
+                            disabled={requestReview.isPending}
+                          >
+                            Decline
+                          </Button>
                         </div>
                         <p className="text-xs text-muted-foreground">
-                          An approval does not change dates, unit allocation, price, payment, or refund.
+                          An approval does not change dates, unit allocation, price, payment, or
+                          refund.
                         </p>
                       </form>
                     )}

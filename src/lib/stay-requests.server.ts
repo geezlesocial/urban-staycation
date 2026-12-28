@@ -2,10 +2,7 @@ import type { Json } from "@/integrations/supabase/types";
 import type { Caller } from "./access.server";
 import { requireStaff } from "./access.server";
 import { currentPolicy, limitActions, securityEvent } from "./policy.server";
-import {
-  type GuestStayRequestCommand,
-  type StayRequestRecord,
-} from "./stay-requests";
+import { type GuestStayRequestCommand, type StayRequestRecord } from "./stay-requests";
 
 type RpcError = { code?: string; message?: string };
 type RpcResult<T> = { data: T | null; error: RpcError | null };
@@ -22,13 +19,22 @@ type StayRequestRpc = {
 type StayRequestReader = {
   from(name: "guest_stay_requests"): {
     select(columns: string): {
-      eq(column: "booking_id", value: string): {
-        order(column: "created_at", options: { ascending: boolean }): Promise<{
+      eq(
+        column: "booking_id",
+        value: string,
+      ): {
+        order(
+          column: "created_at",
+          options: { ascending: boolean },
+        ): Promise<{
           data: StayRequestRecord[] | null;
           error: RpcError | null;
         }>;
       };
-      in(column: "booking_id", values: string[]): Promise<{
+      in(
+        column: "booking_id",
+        values: string[],
+      ): Promise<{
         data: Array<StayRequestRecord & { booking_id: string }> | null;
         error: RpcError | null;
       }>;
@@ -42,7 +48,9 @@ export function guestStayRequestsReady() {
 
 function requireReady() {
   if (!guestStayRequestsReady())
-    throw new Error("Stay-change requests are unavailable until the managed security contract is accepted.");
+    throw new Error(
+      "Stay-change requests are unavailable until the managed security contract is accepted.",
+    );
 }
 
 function rpcClient(caller: Caller) {
@@ -51,10 +59,14 @@ function rpcClient(caller: Caller) {
 
 function mutationMessage(error: RpcError | null) {
   const message = error?.message ?? "";
-  if (message.includes("VERSION_CONFLICT")) return "This request changed in another session. Refresh before continuing.";
-  if (message.includes("MFA_REQUIRED")) return "Verify your authenticator with MFA before reviewing requests.";
-  if (message.includes("ALREADY_OPEN")) return "A request of this type is already open for this stay.";
-  if (message.includes("INPUT_INVALID")) return "Some request details are invalid. Review the fields and try again.";
+  if (message.includes("VERSION_CONFLICT"))
+    return "This request changed in another session. Refresh before continuing.";
+  if (message.includes("MFA_REQUIRED"))
+    return "Verify your authenticator with MFA before reviewing requests.";
+  if (message.includes("ALREADY_OPEN"))
+    return "A request of this type is already open for this stay.";
+  if (message.includes("INPUT_INVALID"))
+    return "Some request details are invalid. Review the fields and try again.";
   if (message.includes("FORBIDDEN")) return "You are not authorized to access this request.";
   return "The stay request was not changed. Refresh and try again.";
 }
@@ -70,7 +82,9 @@ export async function readGuestStayRequests(caller: Caller, bookingId: string) {
   const client = caller.supabase as unknown as StayRequestReader;
   const result = await client
     .from("guest_stay_requests")
-        .select("id,request_type,details,applicant_response,review_message,status,version,created_at,updated_at")
+    .select(
+      "id,request_type,details,applicant_response,review_message,status,version,created_at,updated_at",
+    )
     .eq("booking_id", bookingId)
     .order("created_at", { ascending: true });
   if (result.error) throw new Error("Stay request history is unavailable.");
@@ -83,7 +97,9 @@ export async function readStayRequestsForBookings(caller: Caller, bookingIds: st
   const client = caller.supabase as unknown as StayRequestReader;
   const result = await client
     .from("guest_stay_requests")
-    .select("id,booking_id,request_type,details,applicant_response,review_message,status,version,created_at,updated_at")
+    .select(
+      "id,booking_id,request_type,details,applicant_response,review_message,status,version,created_at,updated_at",
+    )
     .in("booking_id", bookingIds);
   if (result.error) throw new Error("Stay requests could not be loaded.");
   return result.data ?? [];
@@ -92,7 +108,12 @@ export async function readStayRequestsForBookings(caller: Caller, bookingIds: st
 export async function submitGuestStayRequest(caller: Caller, command: GuestStayRequestCommand) {
   requireReady();
   const { data, error } = await caller.supabase.auth.getUser();
-  if (error || data.user?.id !== caller.userId || !data.user.email_confirmed_at || data.user.is_anonymous)
+  if (
+    error ||
+    data.user?.id !== caller.userId ||
+    !data.user.email_confirmed_at ||
+    data.user.is_anonymous
+  )
     throw new Error("Verify your account before requesting a stay change.");
   const result = await checkedRpc(
     rpcClient(caller).rpc("submit_guest_stay_request", {
@@ -111,7 +132,11 @@ export type StayRequestDecisionInput = {
   decision: "request_information" | "approve_pending_reconciliation" | "decline";
   message?: string | undefined;
 };
-export type StayRequestResponseInput = { requestId: string; expectedVersion: number; response: string };
+export type StayRequestResponseInput = {
+  requestId: string;
+  expectedVersion: number;
+  response: string;
+};
 export type StayRequestWithdrawalInput = { requestId: string; expectedVersion: number };
 
 export async function reviewGuestStayRequest(caller: Caller, command: StayRequestDecisionInput) {
@@ -133,7 +158,12 @@ export async function reviewGuestStayRequest(caller: Caller, command: StayReques
 export async function respondGuestStayRequest(caller: Caller, command: StayRequestResponseInput) {
   requireReady();
   const { data, error } = await caller.supabase.auth.getUser();
-  if (error || data.user?.id !== caller.userId || !data.user.email_confirmed_at || data.user.is_anonymous)
+  if (
+    error ||
+    data.user?.id !== caller.userId ||
+    !data.user.email_confirmed_at ||
+    data.user.is_anonymous
+  )
     throw new Error("Verify your account before replying to a stay request.");
   await checkedRpc(
     rpcClient(caller).rpc("respond_guest_stay_request", {
@@ -145,10 +175,18 @@ export async function respondGuestStayRequest(caller: Caller, command: StayReque
   return true;
 }
 
-export async function withdrawGuestStayRequest(caller: Caller, command: StayRequestWithdrawalInput) {
+export async function withdrawGuestStayRequest(
+  caller: Caller,
+  command: StayRequestWithdrawalInput,
+) {
   requireReady();
   const { data, error } = await caller.supabase.auth.getUser();
-  if (error || data.user?.id !== caller.userId || !data.user.email_confirmed_at || data.user.is_anonymous)
+  if (
+    error ||
+    data.user?.id !== caller.userId ||
+    !data.user.email_confirmed_at ||
+    data.user.is_anonymous
+  )
     throw new Error("Verify your account before withdrawing a stay request.");
   await checkedRpc(
     rpcClient(caller).rpc("withdraw_guest_stay_request", {

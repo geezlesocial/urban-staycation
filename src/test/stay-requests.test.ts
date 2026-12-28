@@ -80,6 +80,8 @@ describe("guest stay request contract", () => {
         decision: "approve_pending_reconciliation",
       }),
     ).toThrow();
-    expect(stayRequestStatusLabel.approved_pending_reconciliation).toMatch(/pending.*reconciliation/i);
+    expect(stayRequestStatusLabel.approved_pending_reconciliation).toMatch(
+      /pending.*reconciliation/i,
+    );
   });
 });
