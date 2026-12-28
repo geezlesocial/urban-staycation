@@ -311,10 +311,10 @@ function Reservations({
                 )}
               </>
             )}
-            {row.stay_requests.length > 0 && (
+            {(row.stay_requests ?? []).length > 0 && (
               <section aria-label="Guest stay requests" className="space-y-3 border-t pt-4">
                 <h3 className="font-bold">Guest stay requests</h3>
-                {row.stay_requests.map((request) => (
+                {(row.stay_requests ?? []).map((request) => (
                   <article key={request.id} className="rounded-xl bg-secondary p-4">
                     <p className="font-semibold">{request.request_type.replaceAll("_", " ")}</p>
                     <p className="mt-1">Status: {request.status.replaceAll("_", " ")}</p>
