@@ -51,6 +51,8 @@ const emailHistorySchema = z.array(
     provider: z.enum(["smtp", "resend", "postmark"]).nullable(),
     provider_message_id: z.string().nullable(),
     error_code: z.string().nullable(),
+    manual_retry_count: z.int().nonnegative().optional(),
+    can_manual_retry: z.boolean().optional(),
   }),
 );
 
@@ -75,6 +77,10 @@ function emailMutationError(error: EmailRpcError | null) {
     return "Delivery cannot be enabled until the notification pipeline is accepted.";
   if (message.includes("EMAIL_NOTIFICATION_TEMPLATE_VERSION_CONFLICT"))
     return "This template changed in another session. Refresh and try again.";
+  if (message.includes("EMAIL_MANUAL_RETRY_DELIVERY_GATE_CLOSED"))
+    return "Manual email retry is unavailable while delivery gates are closed.";
+  if (message.includes("EMAIL_MANUAL_RETRY_INPUT_INVALID"))
+    return "This email retry request is invalid. Refresh the delivery history.";
   if (
     message.includes("EMAIL_DELIVERY_SETTINGS_INVALID") ||
     message.includes("EMAIL_NOTIFICATION_TEMPLATE_INVALID")
@@ -561,6 +567,21 @@ export async function edit(caller: Caller, command: Edit) {
       });
       if (result.error || typeof result.data !== "number")
         throw new Error(emailMutationError(result.error));
+      break;
+    }
+    case "email_manual_retry": {
+      const result = await emailRpc(caller, "request_notification_email_manual_retry", {
+        p_event_key: command.eventKey,
+        p_expected_attempts: command.expectedAttempts,
+        p_expected_manual_retry_count: command.expectedManualRetryCount,
+      });
+      if (result.error || result.data !== true) {
+        throw new Error(
+          result.error
+            ? emailMutationError(result.error)
+            : "This delivery changed or is not eligible for a safe manual retry.",
+        );
+      }
       break;
     }
     case "content_item":

@@ -1095,6 +1095,14 @@ export type Database = {
         }
         Returns: number
       }
+      request_notification_email_manual_retry: {
+        Args: {
+          p_event_key: string
+          p_expected_attempts: number
+          p_expected_manual_retry_count: number
+        }
+        Returns: boolean
+      }
       available_unit_ids: {
         Args: { p_arrival: string; p_departure: string; p_property: string }
         Returns: string[]

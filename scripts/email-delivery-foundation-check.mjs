@@ -29,6 +29,10 @@ const emailPreferencesProposal = readFileSync(
   new URL("../docs/managed-proposals/020_user_email_notification_preferences.sql", import.meta.url),
   "utf8",
 );
+const emailDeadLetterProposal = readFileSync(
+  new URL("../docs/managed-proposals/021_email_dead_letter_retry.sql", import.meta.url),
+  "utf8",
+);
 
 function proposalBody(source, label) {
   const lines = source.replace(/^\uFEFF/, "").split(/\r?\n/);
@@ -69,6 +73,9 @@ export async function runEmailDeliveryFoundationCheck(db) {
   );
   await db.begin((sql) =>
     sql.unsafe(proposalBody(emailPreferencesProposal, "Email notification preferences proposal")),
+  );
+  await db.begin((sql) =>
+    sql.unsafe(proposalBody(emailDeadLetterProposal, "Email dead-letter retry proposal")),
   );
 
   const [ownerRow] = await db`
@@ -470,7 +477,8 @@ export async function runEmailDeliveryFoundationCheck(db) {
   )[0];
   assert.deepEqual(retryState, { attempts: 1, delayed: true, not_failed: true, lease_clear: true });
 
-  const finalId = await insertOutbox(`synthetic-email-final:${randomUUID()}`, 7);
+  const finalKey = `synthetic-email-final:${randomUUID()}`;
+  const finalId = await insertOutbox(finalKey, 7);
   const finalRow = (await claim())[0];
   assert.equal(finalRow.id, finalId);
   assert.equal((await finish(finalRow, "provider_unavailable", true))[0].accepted, true);
@@ -732,7 +740,81 @@ export async function runEmailDeliveryFoundationCheck(db) {
   );
   assert(optInClaims.some((row) => row.event_key === preferenceReviewNotice.event_key));
   assert(optInClaims.some((row) => row.event_key === suppressedKey));
+
+  await db`update public.notification_outbox set failed_at=clock_timestamp()
+    where delivered_at is null and failed_at is null and lease_token is null`;
+  await db`update public.notification_delivery_settings
+    set enabled=true,pipeline_accepted=true where singleton`;
+  const manualRetryKey = `synthetic-email-manual-retry:${randomUUID()}`;
+  const manualRetryId = await insertOutbox(manualRetryKey);
+  const manualRetryFirstAttempt = (await claim())[0];
+  assert.equal(manualRetryFirstAttempt.id, manualRetryId);
+  assert.equal(
+    (await finish(manualRetryFirstAttempt, "provider_rejected", false))[0].accepted,
+    true,
+  );
+  await assert.rejects(
+    ownerCall(
+      (sql) =>
+        sql`select public.request_notification_email_manual_retry(
+          ${manualRetryKey},1,0)`,
+      "aal1",
+    ),
+    /EMAIL_DELIVERY_ADMIN_MFA_REQUIRED/,
+  );
+  await assert.rejects(
+    guestCall(
+      (sql) =>
+        sql`select public.request_notification_email_manual_retry(
+          ${manualRetryKey},1,0)`,
+    ),
+    /EMAIL_DELIVERY_ADMIN_MFA_REQUIRED/,
+  );
+  const [manualRetryAccepted] = await ownerCall(
+    (sql) =>
+      sql`select public.request_notification_email_manual_retry(
+        ${manualRetryKey},1,0) as accepted`,
+  );
+  assert.equal(manualRetryAccepted.accepted, true);
+  const [manualRetryState] = await db`
+    select attempts,manual_retry_count,failed_at,available_at<=clock_timestamp() as ready
+    from public.notification_outbox where id=${manualRetryId}`;
+  assert.deepEqual(manualRetryState, {
+    attempts: 1,
+    manual_retry_count: 1,
+    failed_at: null,
+    ready: true,
+  });
+  const [staleManualRetry] = await ownerCall(
+    (sql) =>
+      sql`select public.request_notification_email_manual_retry(
+        ${manualRetryKey},1,0) as accepted`,
+  );
+  assert.equal(staleManualRetry.accepted, false);
+  const [ambiguousRetry] = await ownerCall(
+    (sql) =>
+      sql`select public.request_notification_email_manual_retry(
+        ${finalKey},8,0) as accepted`,
+  );
+  assert.equal(ambiguousRetry.accepted, false, "Ambiguous provider timeouts must not be replayed.");
+  const manualRetryHistory = await ownerCall(
+    (sql) => sql`select * from public.read_notification_delivery_history(100)`,
+  );
+  const manualRetryEntry = manualRetryHistory.find((entry) => entry.event_key === manualRetryKey);
+  assert.equal(manualRetryEntry?.manual_retry_count, 1);
+  assert.equal(manualRetryEntry?.can_manual_retry, false);
+  const manualRetrySecondAttempt = (await claim())[0];
+  assert.equal(manualRetrySecondAttempt.id, manualRetryId);
+  assert.equal(manualRetrySecondAttempt.attempt_number, 2);
+  assert.equal((await finish(manualRetrySecondAttempt))[0].accepted, true);
+  assert.equal(
+    (
+      await db`select count(*)::int as count from public.notification_delivery_audit
+        where action='manual_retry_requested' and target='delivery'`
+    )[0].count,
+    1,
+  );
   console.log(
-    "PASS recipient-controlled optional email preferences: default-on, own-account RPC access, optimistic version conflicts, no direct table access, and delivery suppression/re-enable",
+    "PASS recipient-controlled optional email preferences and AAL2 dead-letter handling: default-on, own-account RPC access, optimistic version conflicts, no direct table access, delivery suppression/re-enable, audited explicit-rejection retry, and ambiguous-timeout replay denied",
   );
 }

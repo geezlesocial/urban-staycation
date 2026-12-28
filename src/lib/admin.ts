@@ -401,6 +401,12 @@ export const editSchema = z.discriminatedUnion("kind", [
       for (const message of validateEmailTemplate(command.eventType, command.subject, command.text))
         context.addIssue({ code: "custom", path: ["text"], message });
     }),
+  z.object({
+    kind: z.literal("email_manual_retry"),
+    eventKey: z.string().trim().min(1).max(240),
+    expectedAttempts: z.int().min(1).max(32),
+    expectedManualRetryCount: z.int().min(0).max(2),
+  }),
   z
     .object({
       kind: z.literal("content_item"),
@@ -519,6 +525,7 @@ export const permission: Record<Edit["kind"], Section> = {
   settings: "settings",
   email_settings: "settings",
   email_template: "settings",
+  email_manual_retry: "settings",
   content_item: "content",
   content_archive: "content",
 };

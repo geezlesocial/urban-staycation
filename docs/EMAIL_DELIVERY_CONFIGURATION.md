@@ -9,7 +9,7 @@ not editable through the application. SMTP host allowlisting and DNS/SSRF
 checks are required before any future operator-supplied host could be trusted.
 
 The transactional notification schema and worker contract are represented by
-managed proposals 016–020. Proposal 018 extends the booking outbox for
+managed proposals 016–021. Proposal 018 extends the booking outbox for
 confirmation, accepted amendments, check-in/out events, due-time reminders, and
 eligible review invitations. Proposal 019 adds recipient-scoped vendor
 application, support status, and unread-message notices. Business events,
@@ -17,6 +17,9 @@ outbox insertion, and event-key deduplication share their database transaction.
 Proposal 020 adds account-scoped, versioned opt-outs for review invitations and
 unread-message email. Booking and operational notices remain mandatory and are
 not disabled by these optional preferences.
+Proposal 021 adds an audited, owner/AAL2 manual retry for an explicit provider
+rejection. Transport timeouts are excluded because the provider may already
+have accepted the message; retries keep the original deduplicated outbox event.
 The proposals are exercised only in disposable PostgreSQL tests; none is a
 hosted deployment approval. Demo bookings and demo properties are suppressed.
 
@@ -58,9 +61,10 @@ verify a credential with the provider, verify a sender domain, or send email.
 - No real provider credential verification or test-email action is exposed.
 - Sender-domain/DNS verification and provider webhook signature/replay
   protection are not implemented.
-- There is no manual retry/requeue or dead-letter resolution workflow.
 - A complete refund authorization/settlement contract does not exist yet, so
   confirmed full/partial refund notifications cannot safely be queued.
+- Manual retry is intentionally limited to explicit provider rejection; broader
+  dead-letter resolution and administrative suppression remain incomplete.
 - Real outbound delivery stays disabled until managed proposals are approved,
   provider configuration is reviewed, sender domain is verified, and synthetic
   then explicitly approved delivery acceptance passes.

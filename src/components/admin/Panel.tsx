@@ -985,6 +985,43 @@ function Content({ data, save, decide, role }: { data: DeskData; role: StaffRole
                                 Delivery code: {entry.error_code}
                               </p>
                             )}
+                            {(entry.manual_retry_count ?? 0) > 0 && (
+                              <p className="text-muted-foreground">
+                                Manual retry cycle(s): {entry.manual_retry_count}
+                              </p>
+                            )}
+                            {entry.can_manual_retry === true && (
+                              <Form
+                                action="Queue safe retry"
+                                submit={(fields) =>
+                                  save({
+                                    kind: "email_manual_retry",
+                                    eventKey: text(fields, "eventKey"),
+                                    expectedAttempts: number(fields, "expectedAttempts"),
+                                    expectedManualRetryCount: number(
+                                      fields,
+                                      "expectedManualRetryCount",
+                                    ),
+                                  })
+                                }
+                              >
+                                <input type="hidden" name="eventKey" value={entry.event_key} />
+                                <input
+                                  type="hidden"
+                                  name="expectedAttempts"
+                                  value={entry.attempts}
+                                />
+                                <input
+                                  type="hidden"
+                                  name="expectedManualRetryCount"
+                                  value={entry.manual_retry_count ?? 0}
+                                />
+                                <p className="text-xs text-muted-foreground">
+                                  Only an explicit provider rejection is retryable here. Timeouts
+                                  are not replayed because delivery may already have occurred.
+                                </p>
+                              </Form>
+                            )}
                           </div>
                           <time
                             className="text-xs text-muted-foreground"
