@@ -10,10 +10,15 @@ const notificationProposal = readFileSync(
   new URL("../docs/managed-proposals/026_unit_operations_notifications.sql", import.meta.url),
   "utf8",
 );
+const assigneeDirectoryProposal = readFileSync(
+  new URL("../docs/managed-proposals/027_unit_operation_assignee_directory.sql", import.meta.url),
+  "utf8",
+);
 
 export async function runUnitOperationalFoundationCheck(db) {
   await db.unsafe(proposal);
   await db.unsafe(notificationProposal);
+  await db.unsafe(assigneeDirectoryProposal);
   const [ownerRow] = await db`
     select r.user_id from public.user_roles r
     join auth.users u on u.id=r.user_id
@@ -55,6 +60,13 @@ export async function runUnitOperationalFoundationCheck(db) {
       'UTC','USD','published','00:01'
     )`;
   await db`
+    insert into public.properties(
+      id,slug,name,property_type,destination_id,timezone,currency,status,check_out_time
+    ) values(
+      ${otherProperty},${`ops-${otherProperty}`},'Other Operations Test Stay','apartment',
+      ${destination},'UTC','USD','published','00:01'
+    )`;
+  await db`
     insert into public.units(id,property_id,name,base_price_minor)
     values(${firstUnit},${property},'Turnover Unit',9000),
       (${secondUnit},${property},'Maintenance Unit',9000)`;
@@ -72,6 +84,46 @@ export async function runUnitOperationalFoundationCheck(db) {
     });
   const managerCall = (action, aal = "aal2") => asUser(manager, aal, action);
   const housekeeperCall = (action, aal = "aal2") => asUser(housekeeper, aal, action);
+
+  const directory = await managerCall(
+    (sql) => sql`select property_id,user_id,display_name,role
+      from public.list_unit_operation_assignees(${property})`,
+  );
+  assert(directory.some((candidate) => candidate.user_id === manager));
+  assert(directory.some((candidate) => candidate.user_id === housekeeper));
+  assert.equal(
+    directory.some((candidate) => candidate.user_id === otherManager),
+    false,
+    "the assignee directory must exclude users scoped to another property",
+  );
+  assert(directory.every((candidate) => candidate.property_id === property));
+  await assert.rejects(
+    managerCall(
+      (sql) => sql`select * from public.list_unit_operation_assignees(${property})`,
+      "aal1",
+    ),
+    /UNIT_OPERATION_ASSIGNEE_DIRECTORY_MFA_ACTIVE_IDENTITY_REQUIRED/,
+  );
+  await assert.rejects(
+    asUser(
+      otherManager,
+      "aal2",
+      (sql) => sql`select * from public.list_unit_operation_assignees(${property})`,
+    ),
+    /UNIT_OPERATION_ASSIGNEE_DIRECTORY_FORBIDDEN/,
+  );
+  const [directoryAcl] = await db`
+    select has_function_privilege('authenticated',
+      'public.list_unit_operation_assignees(uuid)','execute') as authenticated_execute,
+      has_function_privilege('anon',
+      'public.list_unit_operation_assignees(uuid)','execute') as anon_execute,
+      has_function_privilege('service_role',
+      'public.list_unit_operation_assignees(uuid)','execute') as service_execute`;
+  assert.deepEqual(directoryAcl, {
+    authenticated_execute: true,
+    anon_execute: false,
+    service_execute: false,
+  });
 
   const booking = randomUUID();
   const bookingReference = `OPS-${booking.replaceAll("-", "").slice(0, 14).toUpperCase()}`;
@@ -397,6 +449,6 @@ export async function runUnitOperationalFoundationCheck(db) {
   );
 
   console.log(
-    "PASS housekeeping and maintenance operations: atomic checkout tasks, property-scoped transactional notifications, turnover check-in gate, AAL2 authorization, assignment, inspection/rework, idempotency, version conflict, maintenance inventory exclusion and concurrent duplicate suppression",
+    "PASS housekeeping and maintenance operations: atomic checkout tasks, transactional notifications, task-history isolation, AAL2 assignee directory, function ACLs, assignment, inspection/rework, idempotency, version conflict, inventory exclusion and concurrent duplicate suppression",
   );
 }

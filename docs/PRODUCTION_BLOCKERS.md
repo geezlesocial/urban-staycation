@@ -23,6 +23,7 @@ Production is **not ready**. No production deployment, live payment, hosted data
 - Keep `MANAGED_GUEST_STAY_REQUEST_RPC_READY` unset until proposal 022 is reconciled and its exact hosted authorization, AAL2, RLS, concurrency, audit, and rollback acceptance checks pass.
 - Keep `MANAGED_BOOKING_OPERATIONS_RPC_READY` unset until proposals 001, 012, 022, and 023 are reconciled and hosted role-scope/AAL2, inventory, payment-ledger, idempotency, and state-transition checks pass.
 - Keep `MANAGED_UNIT_OPERATIONS_RPC_READY` unset until proposal 025 and its exact dependencies pass hosted property isolation, MFA/AAL2, checkout task creation, inspection, inventory exclusion, and check-in readiness acceptance.
+- Keep `MANAGED_UNIT_ASSIGNMENT_DIRECTORY_READY` unset until proposal 027 passes hosted AAL2, confirmed-identity, property-scope, eligible-role filtering, and function ACL checks; it also requires the unit-operations gate.
 - Keep uploads disabled without tested bucket policies.
 - Do not use production credentials in CI or test databases.
 - Do not enable live provider keys, deploy, cut over databases or transfer customer records.

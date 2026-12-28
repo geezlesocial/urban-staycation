@@ -6,9 +6,16 @@ export function unitOperationsReady() {
   return process.env["MANAGED_UNIT_OPERATIONS_RPC_READY"] === "true" && currentPolicy().allowed;
 }
 
+export function unitAssignmentDirectoryReady() {
+  return (
+    process.env["MANAGED_UNIT_ASSIGNMENT_DIRECTORY_READY"] === "true" && currentPolicy().allowed
+  );
+}
+
 export type UnitOperationalTask = {
   id: string;
   unit_id: string;
+  property_id: string;
   booking_id: string | null;
   task_type: "housekeeping" | "maintenance";
   status: "pending" | "assigned" | "in_progress" | "needs_inspection" | "completed";
@@ -34,8 +41,16 @@ export type UnitOperationalTaskEvent = {
 
 export type UnitOperationsUnit = {
   id: string;
+  property_id: string;
   name: string;
   property_name: string;
+};
+
+export type UnitOperationsAssignee = {
+  property_id: string;
+  user_id: string;
+  display_name: string;
+  role: string;
 };
 
 type RpcError = { message?: string };
@@ -47,7 +62,9 @@ type TaskReader = {
         options: { ascending: boolean },
       ): {
         limit(count: number): Promise<{
-          data: Array<Omit<UnitOperationalTask, "unit_name" | "property_name">> | null;
+          data: Array<
+            Omit<UnitOperationalTask, "unit_name" | "property_name" | "property_id" | "history">
+          > | null;
           error: RpcError | null;
         }>;
       };
@@ -80,7 +97,10 @@ type TaskReader = {
     };
   };
   rpc(
-    name: "create_unit_maintenance_task" | "transition_unit_operational_task",
+    name:
+      | "create_unit_maintenance_task"
+      | "transition_unit_operational_task"
+      | "list_unit_operation_assignees",
     args: Record<string, unknown>,
   ): Promise<{ data: unknown; error: RpcError | null }>;
 };
@@ -119,7 +139,14 @@ function operationError(error: RpcError | null) {
 }
 
 export async function loadUnitOperations(caller: Caller) {
-  if (!unitOperationsReady()) return { ready: false, tasks: [], units: [] } as const;
+  if (!unitOperationsReady())
+    return {
+      ready: false,
+      assignmentDirectoryReady: false,
+      tasks: [],
+      units: [],
+      assignees: [],
+    } as const;
   const client = reader(caller);
   const result = await client
     .from("unit_operational_tasks")
@@ -150,19 +177,23 @@ export async function loadUnitOperations(caller: Caller) {
     eventsByTask.set(event.task_id, events);
   }
   const unitsResult = unitIds.length
-    ? await caller.supabase.from("units").select("id,name,properties(name)").in("id", unitIds)
+    ? await caller.supabase
+        .from("units")
+        .select("id,name,property_id,properties(name)")
+        .in("id", unitIds)
     : { data: [], error: null };
   if (unitsResult.error) throw new Error("Property unit details could not be loaded.");
   const unitMap = new Map(
     (unitsResult.data ?? []).map((unit) => [
       unit.id,
-      { name: unit.name, property: unit.properties.name },
+      { name: unit.name, property: unit.properties.name, property_id: unit.property_id },
     ]),
   );
   const shapedTasks = tasks.map((task) => {
     const unit = unitMap.get(task.unit_id);
     return {
       ...task,
+      property_id: unit?.property_id ?? "",
       unit_name: unit?.name ?? "Unit details unavailable",
       property_name: unit?.property ?? "Property details unavailable",
       history: eventsByTask.get(task.id) ?? [],
@@ -170,16 +201,62 @@ export async function loadUnitOperations(caller: Caller) {
   });
   const availableUnits = await caller.supabase
     .from("units")
-    .select("id,name,properties(name)")
+    .select("id,name,property_id,properties(name)")
     .eq("is_active", true)
     .order("name")
     .limit(100);
   if (availableUnits.error) throw new Error("Available property units could not be loaded.");
+  const assignmentDirectoryReady = unitAssignmentDirectoryReady();
+  const assignees: UnitOperationsAssignee[] = [];
+  if (assignmentDirectoryReady) {
+    const propertyIds = [...new Set(shapedTasks.map((task) => task.property_id).filter(Boolean))];
+    const directories: Array<{ data: unknown; error: RpcError | null }> = [];
+    for (let offset = 0; offset < propertyIds.length; offset += 10) {
+      directories.push(
+        ...(await Promise.all(
+          propertyIds
+            .slice(offset, offset + 10)
+            .map((propertyId) =>
+              client.rpc("list_unit_operation_assignees", { p_property: propertyId }),
+            ),
+        )),
+      );
+    }
+    for (const directory of directories) {
+      if (directory.error || !Array.isArray(directory.data))
+        throw new Error("Eligible property assignees could not be loaded.");
+      for (const value of directory.data) {
+        if (
+          !value ||
+          typeof value !== "object" ||
+          !("property_id" in value) ||
+          !("user_id" in value) ||
+          !("display_name" in value) ||
+          !("role" in value) ||
+          typeof value.property_id !== "string" ||
+          typeof value.user_id !== "string" ||
+          typeof value.display_name !== "string" ||
+          typeof value.role !== "string"
+        ) {
+          throw new Error("Eligible property assignee data was invalid.");
+        }
+        assignees.push({
+          property_id: value.property_id,
+          user_id: value.user_id,
+          display_name: value.display_name,
+          role: value.role,
+        });
+      }
+    }
+  }
   return {
     ready: true,
+    assignmentDirectoryReady,
     tasks: shapedTasks,
+    assignees,
     units: (availableUnits.data ?? []).map((unit) => ({
       id: unit.id,
+      property_id: unit.property_id,
       name: unit.name,
       property_name: unit.properties.name,
     })),

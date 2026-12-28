@@ -251,12 +251,13 @@ function UnitOperationsQueue({
     action: "assign" | "start" | "work_completed" | "inspection_pass" | "inspection_fail",
     expectedVersion: number,
     note?: string,
+    assigneeId?: string,
   ) =>
     save({
       kind: "unit_task",
       taskId,
       action,
-      ...(action === "assign" ? { assigneeId: userId } : {}),
+      ...(action === "assign" ? { assigneeId: assigneeId ?? userId } : {}),
       expectedVersion,
       operationKey: crypto.randomUUID(),
       ...(note ? { note } : {}),
@@ -337,11 +338,55 @@ function UnitOperationsQueue({
             </details>
             {task.status !== "completed" && (
               <div className="flex flex-wrap gap-2">
-                {task.status === "pending" && (
+                {task.status === "pending" && !operations.assignmentDirectoryReady && (
                   <Button onClick={() => void transition(task.id, "assign", task.version)}>
                     Assign to me
                   </Button>
                 )}
+                {operations.assignmentDirectoryReady &&
+                  (task.status === "pending" || task.status === "assigned") &&
+                  (() => {
+                    const eligible = operations.assignees.filter(
+                      (assignee) => assignee.property_id === task.property_id,
+                    );
+                    const selected = eligible.some(
+                      (assignee) => assignee.user_id === task.assigned_user_id,
+                    )
+                      ? task.assigned_user_id
+                      : eligible.some((assignee) => assignee.user_id === userId)
+                        ? userId
+                        : (eligible[0]?.user_id ?? "");
+                    return (
+                      <form
+                        className="flex min-w-0 flex-wrap items-end gap-2"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          const assigneeId = text(new FormData(event.currentTarget), "assigneeId");
+                          if (!assigneeId) {
+                            toast.error("Choose an eligible property team member.");
+                            return;
+                          }
+                          void transition(task.id, "assign", task.version, undefined, assigneeId);
+                        }}
+                      >
+                        <Field
+                          label="Assign to"
+                          name="assigneeId"
+                          value={selected}
+                          optional={!eligible.length}
+                        >
+                          {eligible.map((assignee) => (
+                            <option key={assignee.user_id} value={assignee.user_id}>
+                              {assignee.display_name} · {assignee.role}
+                            </option>
+                          ))}
+                        </Field>
+                        <Button type="submit" disabled={!eligible.length}>
+                          {task.status === "assigned" ? "Reassign" : "Assign task"}
+                        </Button>
+                      </form>
+                    );
+                  })()}
                 {task.status === "assigned" && (
                   <Button onClick={() => void transition(task.id, "start", task.version)}>
                     Start work
@@ -586,10 +631,7 @@ function Reservations({
                     return;
                   if (["check_in", "check_out", "complete", "no_show"].includes(button.value)) {
                     const operation = button.value as
-                      | "check_in"
-                      | "check_out"
-                      | "complete"
-                      | "no_show";
+                      "check_in" | "check_out" | "complete" | "no_show";
                     const guestVerified =
                       operation === "check_in" &&
                       new FormData(event.currentTarget).get("guestVerified") === "on";

@@ -78,9 +78,16 @@ checked_out -> completed` and `confirmed -> no_show`, with terminal states
   email worker remains disabled unless its existing delivery gates pass.
 - The administrator queue displays append-only task history and staff notes
   under the same property-scoped RLS contract.
+- Proposal 027 adds a property-scoped, read-only eligible assignee directory.
+  The directory requires a confirmed identity and AAL2, returns only IDs,
+  display names and scoped roles, and grants execution only to `authenticated`.
+  The admin UI can assign or reassign work to eligible team members when its
+  separate readiness gate is accepted; otherwise the existing assign-to-self
+  control remains in use.
 - Disposable PostgreSQL tests verify task event/outbox transaction coupling,
   recipient property isolation, idempotent assignment notices, property-scoped
-  history reads, and each task decision event. No provider delivery is attempted.
+  history reads, directory MFA and tenant isolation, directory ACLs, and each
+  task decision event. No provider delivery is attempted.
 
 ## Disposable PostgreSQL evidence
 
@@ -101,8 +108,8 @@ hosted MFA/RLS behavior, or activate outbound delivery.
 
 ## Remaining operations work
 
-- Proposals 025 and 026 define property-scoped housekeeping and maintenance
-  operations, transactional task notices, and the protected administrator
+- Proposals 025–027 define property-scoped housekeeping and maintenance
+  operations, transactional task notices, eligible staff assignment, and the protected administrator
   queue. The admin features remain gated pending managed acceptance. Renter
   readiness and operational decision history, vendor operations screens,
   operational calendars, and hosted acceptance remain open.
