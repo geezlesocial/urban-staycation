@@ -12,6 +12,10 @@ import {
   type decisionSchema,
 } from "./admin";
 import { localToday } from "./catalog.server";
+import {
+  buildOperationsSchedule,
+  type OperationsScheduleSource,
+} from "./admin-operations-schedule";
 import { paymongoConfigured, comparePayment } from "./payments/paymongo.server";
 import { paymentGatewayReadiness } from "./payments/payment-registry.server";
 import { draftPreviews, uploadsEnabled } from "./media.server";
@@ -871,6 +875,8 @@ export async function loadAdmin(
         section === "bookings"
           ? await loadUnitOperations(caller)
           : { ready: false as const, tasks: [], units: [] };
+      const operationsSchedule =
+        section === "bookings" ? await readOperationsSchedule(caller) : undefined;
       const stayRequests = guestStayRequestsReady()
         ? await readStayRequestsForBookings(
             caller,
@@ -886,6 +892,7 @@ export async function loadAdmin(
       return {
         section,
         unitOperations,
+        ...(operationsSchedule ? { operationsSchedule } : {}),
         rows: bookingRows.map((row) => ({
           ...row,
           stay_requests: (requestsByBooking.get(row.id) ?? []).sort((a, b) =>
@@ -1117,4 +1124,44 @@ export async function loadAdmin(
     case "messages":
       return { section, userId: caller.userId } as const;
   }
+}
+
+function dateOffset(day: string, offset: number) {
+  const date = new Date(`${day}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + offset);
+  return date.toISOString().slice(0, 10);
+}
+
+async function readOperationsSchedule(caller: Caller) {
+  const today = new Date().toISOString().slice(0, 10);
+  // Stored booking dates are property-local calendar dates. Include two days of
+  // timezone margin, then filter each row using its property's own timezone.
+  const start = dateOffset(today, -2);
+  const until = dateOffset(today, 17);
+  const read = async (dateColumn: "arrival" | "departure", status: "confirmed" | "checked_in") => {
+    const all: OperationsScheduleSource[] = [];
+    for (let offset = 0; offset < 10_000; offset += 500) {
+      const result = checked(
+        await caller.supabase
+          .from("bookings")
+          .select(
+            "id,reference,status,arrival,departure,guest_name,properties(name,timezone),booking_units(unit_name),booking_events(to_status)",
+          )
+          .eq("status", status)
+          .gte(dateColumn, start)
+          .lt(dateColumn, until)
+          .order(dateColumn, { ascending: true })
+          .order("id", { ascending: true })
+          .range(offset, offset + 499),
+      ) as unknown as OperationsScheduleSource[];
+      all.push(...result);
+      if (result.length < 500) return all;
+    }
+    throw new Error("The 14-day stay operations schedule exceeds the supported read window.");
+  };
+  const [arrivals, departures] = await Promise.all([
+    read("arrival", "confirmed"),
+    read("departure", "checked_in"),
+  ]);
+  return buildOperationsSchedule([...arrivals, ...departures]);
 }

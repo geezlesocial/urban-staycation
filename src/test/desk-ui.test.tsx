@@ -132,6 +132,7 @@ describe("Staff desk forms", () => {
         units: [],
         assignees: [],
       },
+      operationsSchedule: { arrivals: [], departures: [] },
     });
     render(<Panel section="bookings" userId={id} role="staff" />, { wrapper: wrapper() });
     fireEvent.click(await screen.findByText(/MUS-12345678/));
@@ -187,6 +188,7 @@ describe("Staff desk forms", () => {
           },
         ],
       },
+      operationsSchedule: { arrivals: [], departures: [] },
     });
     render(<Panel section="bookings" userId={id} role="admin" />, { wrapper: wrapper() });
     const assignee = await screen.findByLabelText("Assign to");
@@ -205,6 +207,50 @@ describe("Staff desk forms", () => {
         },
       }),
     );
+  });
+
+  it("shows the caller-scoped arrival and departure schedule", async () => {
+    api.load.mockResolvedValue({
+      section: "bookings",
+      rows: [],
+      unitOperations: {
+        ready: false,
+        assignmentDirectoryReady: false,
+        tasks: [],
+        units: [],
+        assignees: [],
+      },
+      operationsSchedule: {
+        arrivals: [
+          {
+            id,
+            reference: "MUS-ARRIVAL",
+            guestName: "Synthetic arrival guest",
+            propertyName: "City Home",
+            unitNames: ["Suite 1"],
+            date: "2030-05-01",
+            kind: "arrival",
+          },
+        ],
+        departures: [
+          {
+            id: propertyId,
+            reference: "MUS-DEPARTURE",
+            guestName: "Synthetic departure guest",
+            propertyName: "Garden Home",
+            unitNames: ["Unit 2"],
+            date: "2030-05-02",
+            kind: "departure",
+          },
+        ],
+      },
+    });
+    render(<Panel section="bookings" userId={id} role="admin" />, { wrapper: wrapper() });
+    expect(
+      await screen.findByRole("region", { name: "Arrival and departure schedule" }),
+    ).toBeTruthy();
+    expect(screen.getByText(/City Home · Synthetic arrival guest/)).toBeTruthy();
+    expect(screen.getByText(/Garden Home · Synthetic departure guest/)).toBeTruthy();
   });
 });
 

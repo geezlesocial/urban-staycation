@@ -25,6 +25,7 @@ import { occupiedNights } from "@/lib/availability";
 import { Inbox } from "@/components/messages/Inbox";
 import { CurrencyRates } from "@/components/admin/CurrencyRates";
 import { ContentManager } from "@/components/admin/ContentManager";
+import type { OperationsScheduleEntry } from "@/lib/admin-operations-schedule";
 import {
   emailTemplateVariables,
   renderEmailTemplate,
@@ -33,6 +34,66 @@ import {
 
 type Decision = Parameters<typeof decideBooking>[0]["data"];
 type Actions = { save: Save; decide: (command: Decision) => void };
+
+function OperationsSchedule({
+  schedule,
+}: {
+  schedule: { arrivals: OperationsScheduleEntry[]; departures: OperationsScheduleEntry[] };
+}) {
+  const lists = [
+    {
+      title: "Arrivals · next 14 days",
+      entries: schedule.arrivals,
+      empty: "No upcoming arrivals.",
+    },
+    {
+      title: "Departures · next 14 days",
+      entries: schedule.departures,
+      empty: "No upcoming departures.",
+    },
+  ];
+  return (
+    <section aria-label="Arrival and departure schedule" className={`${card} mb-5`}>
+      <div>
+        <h2 className="text-lg font-semibold">Stay operations schedule</h2>
+        <p className="text-muted-foreground">
+          Confirmed arrivals and active stays due to depart. Dates follow each property’s local
+          timezone.
+        </p>
+      </div>
+      <div className="grid gap-5 lg:grid-cols-2">
+        {lists.map(({ title, entries, empty }) => (
+          <section key={title} aria-label={title}>
+            <h3 className="font-semibold">{title}</h3>
+            {entries.length === 0 ? (
+              <p className="mt-2 text-muted-foreground">{empty}</p>
+            ) : (
+              <ol className="mt-2 divide-y rounded-xl border">
+                {entries.map((entry) => (
+                  <li key={entry.id} className="grid gap-1 px-3 py-3 sm:grid-cols-[7rem_1fr]">
+                    <time className="font-semibold" dateTime={entry.date}>
+                      {formatDate(entry.date)}
+                    </time>
+                    <div className="min-w-0">
+                      <p className="font-semibold">
+                        {entry.propertyName} · {entry.guestName}
+                      </p>
+                      <p className="text-muted-foreground">
+                        {entry.reference}
+                        {entry.unitNames.length ? ` · ${entry.unitNames.join(", ")}` : ""}
+                      </p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 const emailEventLabels: Record<string, string> = {
   "payment.confirmed": "Payment confirmation",
   "booking.amended": "Reservation update",
@@ -806,6 +867,7 @@ function Content({
     case "notifications":
       return (
         <>
+          {data.section === "bookings" && <OperationsSchedule schedule={data.operationsSchedule} />}
           {data.section === "notifications" && (
             <p>Booking requests and arrivals awaiting a host decision</p>
           )}

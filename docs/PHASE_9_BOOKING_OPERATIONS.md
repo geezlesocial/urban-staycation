@@ -78,6 +78,11 @@ checked_out -> completed` and `confirmed -> no_show`, with terminal states
   email worker remains disabled unless its existing delivery gates pass.
 - The administrator queue displays append-only task history and staff notes
   under the same property-scoped RLS contract.
+- The administrator bookings view includes caller-scoped arrival and
+  departure schedules for the next 14 property-local days. It shows confirmed
+  arrivals not already checked in and active stays awaiting departure. Guest
+  contact details are not selected for this read path. Booking decisions
+  remain protected by proposal 023 and its separate managed readiness gate.
 - Proposal 027 adds a property-scoped, read-only eligible assignee directory.
   The directory requires a confirmed identity and AAL2, returns only IDs,
   display names and scoped roles, and grants execution only to `authenticated`.
@@ -110,9 +115,10 @@ hosted MFA/RLS behavior, or activate outbound delivery.
 
 - Proposals 025–027 define property-scoped housekeeping and maintenance
   operations, transactional task notices, eligible staff assignment, and the protected administrator
-  queue. The admin features remain gated pending managed acceptance. Renter
-  readiness and operational decision history, vendor operations screens,
-  operational calendars, and hosted acceptance remain open.
+  queue. The admin actions remain gated pending managed acceptance. Renter
+  operational decision history, vendor operations screens, inventory calendars
+  beyond the existing unit allocation calendar, and hosted acceptance remain
+  open.
 - Proposal 025 uses scheduled maintenance inventory blocks and a `maintenance`
   state for units out of service; it does not model work-order parts, vendor
   invoices, or repair-cost accounting.
