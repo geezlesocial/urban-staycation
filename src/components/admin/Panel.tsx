@@ -29,6 +29,21 @@ import { emailTemplateVariables, renderEmailTemplate } from "@/lib/email-templat
 
 type Decision = Parameters<typeof decideBooking>[0]["data"];
 type Actions = { save: Save; decide: (command: Decision) => void };
+const emailEventLabels: Record<string, string> = {
+  "payment.confirmed": "Payment confirmation",
+  "booking.amended": "Reservation update",
+};
+const emailDeliveryStatusLabels: Record<string, string> = {
+  queued: "Queued",
+  processing: "Processing",
+  sent: "Sent",
+  failed: "Failed",
+};
+const emailProviderLabels: Record<string, string> = {
+  smtp: "SMTP",
+  resend: "Resend",
+  postmark: "Postmark",
+};
 const actionLabels = {
   confirmed: "Approve request",
   declined: "Decline request",
@@ -858,9 +873,11 @@ function Content({ data, save, decide, role }: { data: DeskData; role: StaffRole
                   </h3>
                   {Object.values(data.emailSettings.settings.templates).map((template) => (
                     <div className="rounded-xl border p-4" key={template.eventType}>
-                      <h4 className="font-medium">{label(template.eventType)}</h4>
+                      <h4 className="font-medium">{label(emailEventLabels, template.eventType)}</h4>
                       <p className="mt-1 text-xs text-muted-foreground">
-                        Available variables: {emailTemplateVariables(template.eventType).map((key) => `{{${key}}}`).join(", ")}
+                        Available variables: {emailTemplateVariables(template.eventType)
+                          .map((key) => `{{${key}}}`)
+                          .join(", ")}
                       </p>
                       <Form
                         action="Save template"
@@ -902,10 +919,14 @@ function Content({ data, save, decide, role }: { data: DeskData; role: StaffRole
                         >
                           <div>
                             <p className="font-medium">
-                              {label(entry.event_type)} · {label(entry.delivery_status)}
+                              {label(emailEventLabels, entry.event_type)} ·{" "}
+                              {label(emailDeliveryStatusLabels, entry.delivery_status)}
                             </p>
                             <p className="text-muted-foreground">
-                              {entry.provider ? label(entry.provider) : "Provider not selected"} · {entry.attempts} attempt(s)
+                              {entry.provider
+                                ? label(emailProviderLabels, entry.provider)
+                                : "Provider not selected"}{" "}
+                              · {entry.attempts} attempt(s)
                             </p>
                             {entry.error_code && (
                               <p className="text-muted-foreground">Delivery code: {entry.error_code}</p>

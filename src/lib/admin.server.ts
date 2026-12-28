@@ -938,7 +938,8 @@ export async function loadAdmin(
             settings: z.infer<typeof emailSettingsSnapshotSchema>;
             history: z.infer<typeof emailHistorySchema>;
           }
-        | { status: "not_installed" | "mfa_required" };
+        | { status: "not_installed" }
+        | { status: "mfa_required" };
       if (!emailResult.error) {
         const parsedEmailSettings = emailSettingsSnapshotSchema.safeParse(emailResult.data);
         if (!parsedEmailSettings.success) throw new Error("Email settings returned an invalid shape.");

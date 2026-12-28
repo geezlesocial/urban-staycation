@@ -32,7 +32,7 @@ type WorkerConfig = {
 type ClaimedEmail = {
   id: number | string;
   event_key: string;
-  event_type: string;
+  event_type: EmailNotificationEvent;
   booking_reference: string;
   recipient_email: string | null;
   payload: unknown;
@@ -54,13 +54,17 @@ function object(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
+function isEmailNotificationEvent(value: unknown): value is EmailNotificationEvent {
+  return value === "payment.confirmed" || value === "booking.amended";
+}
+
 function isClaimedEmail(value: unknown): value is ClaimedEmail {
   const row = object(value);
   return Boolean(
     row &&
     (typeof row["id"] === "number" || typeof row["id"] === "string") &&
     typeof row["event_key"] === "string" &&
-    (row["event_type"] === "payment.confirmed" || row["event_type"] === "booking.amended") &&
+    isEmailNotificationEvent(row["event_type"]) &&
     typeof row["booking_reference"] === "string" &&
     (row["recipient_email"] === null || typeof row["recipient_email"] === "string") &&
     object(row["payload"]) &&
@@ -127,7 +131,7 @@ function amountLabel(amountMinor: unknown, currency: unknown) {
     const digits = new Intl.NumberFormat("en", {
       style: "currency",
       currency,
-    }).resolvedOptions().maximumFractionDigits;
+    }).resolvedOptions().maximumFractionDigits ?? 2;
     return new Intl.NumberFormat("en", { style: "currency", currency }).format(
       amount / 10 ** digits,
     );
