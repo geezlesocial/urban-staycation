@@ -41,6 +41,10 @@ const emailProviderWebhookProposal = readFileSync(
   new URL("../docs/managed-proposals/028_email_provider_webhook_ingestion.sql", import.meta.url),
   "utf8",
 );
+const postmarkWebhookProposal = readFileSync(
+  new URL("../docs/managed-proposals/031_postmark_webhook_ingestion.sql", import.meta.url),
+  "utf8",
+);
 
 function proposalBody(source, label) {
   const lines = source.replace(/^\uFEFF/, "").split(/\r?\n/);
@@ -91,6 +95,7 @@ export async function runEmailDeliveryFoundationCheck(db) {
     sql.unsafe(proposalBody(emailDeadLetterProposal, "Email dead-letter retry proposal")),
   );
   await db.unsafe(emailProviderWebhookProposal);
+  await db.unsafe(postmarkWebhookProposal);
 
   const [ownerRow] = await db`
     select r.user_id from public.user_roles r
@@ -1098,15 +1103,52 @@ export async function runEmailDeliveryFoundationCheck(db) {
         'execute') as worker_read_rpc_execute,
       has_function_privilege('authenticated',
         'public.record_notification_provider_event(text,text,text,text,timestamp with time zone,text)',
-        'execute') as user_rpc_execute`;
+        'execute') as user_rpc_execute,
+      has_function_privilege('service_role',
+        'public.record_postmark_notification_provider_event(text,text,text,timestamp with time zone,text)',
+        'execute') as postmark_worker_rpc_execute,
+      has_function_privilege('authenticated',
+        'public.record_postmark_notification_provider_event(text,text,text,timestamp with time zone,text)',
+        'execute') as postmark_user_rpc_execute`;
   assert.deepEqual(providerWebhookRights[0], {
     worker_table_read: false,
     worker_table_insert: false,
     worker_rpc_execute: true,
     worker_read_rpc_execute: false,
     user_rpc_execute: false,
+    postmark_worker_rpc_execute: true,
+    postmark_user_rpc_execute: false,
+  });
+  const postmarkKey = `postmark:${randomUUID()}`;
+  const postmarkEvent = (type, digest = payloadHash) =>
+    serviceCall(
+      (sql) =>
+        sql`select public.record_postmark_notification_provider_event(
+          ${postmarkKey},${type},'postmark-synthetic-message',${occurredAt},${digest}) as inserted`,
+    );
+  const [postmarkInserted] = await postmarkEvent("email.delivered");
+  assert.equal(postmarkInserted.inserted, true);
+  const [postmarkDuplicate] = await postmarkEvent("email.delivered");
+  assert.equal(postmarkDuplicate.inserted, false);
+  await assert.rejects(postmarkEvent("email.bounced"), /EMAIL_PROVIDER_EVENT_IDEMPOTENCY_CONFLICT/);
+  await assert.rejects(
+    ownerCall(
+      (sql) =>
+        sql`select public.record_postmark_notification_provider_event(
+          ${`unauthorized:${randomUUID()}`},'email.delivered','postmark-synthetic-message',
+          ${occurredAt},${payloadHash})`,
+    ),
+    /permission denied/,
+  );
+  const [postmarkStored] = await db`
+    select provider,provider_event_type,delivery_state
+    from public.notification_provider_events where provider_event_key=${postmarkKey}`;
+  assert.deepEqual(postmarkStored, {
+    provider: "postmark",
+    provider_event_type: "email.delivered",
+    delivery_state: "delivered",
   });
   console.log(
-    "PASS email provider webhook storage: synthetic event persistence, exact duplicate suppression, changed-content conflict, unsupported-event rejection, AAL2 diagnostics and no direct service-role table access",
+    "PASS email provider webhook storage: Resend and Postmark synthetic event persistence, exact duplicate suppression, changed-content conflict, unsupported-event rejection, AAL2 diagnostics and no direct service-role table access",
   );
 }

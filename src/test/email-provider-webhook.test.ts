@@ -1,7 +1,9 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
+  parsePostmarkEmailProviderEvent,
   parseResendEmailProviderEvent,
+  verifyPostmarkWebhookBasicAuth,
   verifyResendEmailWebhookSignature,
 } from "@/lib/email-provider-webhook.server";
 
@@ -91,5 +93,86 @@ describe("Resend provider webhook verification", () => {
     expect(parsed).not.toHaveProperty("subject");
     expect(parsed?.payloadSha256).toMatch(/^[0-9a-f]{64}$/);
     expect(parseResendEmailProviderEvent(new TextEncoder().encode("not json"))).toBeNull();
+  });
+});
+
+describe("Postmark provider webhook intake", () => {
+  it("accepts only the current or rotation-window Basic Auth pair", () => {
+    const header = `Basic ${Buffer.from("synthetic-user:synthetic-password").toString("base64")}`;
+    expect(
+      verifyPostmarkWebhookBasicAuth({
+        authorizationHeader: header,
+        credentialPairs: [
+          { username: "old-user", password: "old-password" },
+          { username: "synthetic-user", password: "synthetic-password" },
+        ],
+      }),
+    ).toBe(true);
+    expect(
+      verifyPostmarkWebhookBasicAuth({
+        authorizationHeader: header,
+        credentialPairs: [{ username: "synthetic-user", password: "wrong-password" }],
+      }),
+    ).toBe(false);
+    expect(
+      verifyPostmarkWebhookBasicAuth({
+        authorizationHeader: "Bearer synthetic-password",
+        credentialPairs: [{ username: "synthetic-user", password: "synthetic-password" }],
+      }),
+    ).toBe(false);
+  });
+
+  it("normalizes supported events and never returns the recipient", () => {
+    const body = new TextEncoder().encode(
+      JSON.stringify({
+        RecordType: "Delivery",
+        MessageID: "synthetic-postmark-message",
+        Recipient: "private@example.test",
+        DeliveredAt: "2026-12-28T11:59:30.000Z",
+        Subject: "Must not be returned or stored",
+      }),
+    );
+    const parsed = parsePostmarkEmailProviderEvent(body, "synthetic-trace-id");
+    expect(parsed).toMatchObject({
+      eventType: "email.delivered",
+      deliveryState: "delivered",
+      providerMessageId: "synthetic-postmark-message",
+      occurredAt: "2026-12-28T11:59:30.000Z",
+    });
+    expect(parsed?.providerEventKey).toMatch(/^postmark:[0-9a-f]{64}$/);
+    expect(parsed).not.toHaveProperty("recipient");
+    expect(parsed).not.toHaveProperty("subject");
+    expect(parsePostmarkEmailProviderEvent(body, "synthetic-trace-id")?.providerEventKey).toBe(
+      parsed?.providerEventKey,
+    );
+    expect(parsePostmarkEmailProviderEvent(body, null)?.providerEventKey).toMatch(
+      /^postmark:[0-9a-f]{64}$/,
+    );
+  });
+
+  it("normalizes bounce and complaint records and rejects unsupported or incomplete payloads", () => {
+    const makeBody = (record: Record<string, unknown>) =>
+      new TextEncoder().encode(JSON.stringify(record));
+    const base = {
+      MessageID: "synthetic-postmark-message",
+      Recipient: "private@example.test",
+      BouncedAt: "2026-12-28T11:59:30.000Z",
+    };
+    expect(
+      parsePostmarkEmailProviderEvent(makeBody({ ...base, RecordType: "Bounce" }), null)?.eventType,
+    ).toBe("email.bounced");
+    expect(
+      parsePostmarkEmailProviderEvent(makeBody({ ...base, RecordType: "SpamComplaint" }), null)
+        ?.eventType,
+    ).toBe("email.complained");
+    expect(
+      parsePostmarkEmailProviderEvent(makeBody({ ...base, RecordType: "Open" }), null),
+    ).toBeNull();
+    expect(
+      parsePostmarkEmailProviderEvent(
+        makeBody({ ...base, RecordType: "Delivery", DeliveredAt: undefined }),
+        null,
+      ),
+    ).toBeNull();
   });
 });

@@ -31,11 +31,21 @@ synthetic fixtures only.
 
 Postmark does not provide HMAC-signed webhooks. Its documented controls are an
 HTTPS endpoint with HTTP Basic Authentication and an ingress IP allowlist, plus
-idempotent event processing. This application does not currently accept
-Postmark callbacks. A Postmark endpoint must remain disabled until the hosting
-ingress can enforce the provider IP allowlist and a separately reviewed Basic
-Auth handler and replay-safe event contract are accepted. It must not reuse the
-Resend signature-verification path.
+idempotent event processing. The local endpoint uses Basic Auth with a
+current/previous server-secret pair for rotation, bounds the body, accepts only
+delivery, bounce, and spam-complaint shapes, and persists normalized facts via
+a separate service-role RPC in Proposal 031. It hashes the Postmark trace ID,
+or a normalized fallback tuple when the trace header is absent, into the event
+key. Recipient, subject, raw body, and provider credentials are never stored.
+It must not reuse the Resend signature-verification path. The application does
+not trust forwarded client-IP headers; IP filtering must be configured at a
+trusted hosting edge.
+
+`POSTMARK_WEBHOOKS_ENABLED` and `POSTMARK_WEBHOOK_RPC_READY` are independent
+server-side gates and both
+default off. Proposal 031 remains proposal-only; no Postmark webhook is
+activated until the managed schema, hosting ingress allowlist, secret rotation
+and callback acceptance are reviewed and approved.
 
 ## Verification and activation
 
@@ -45,6 +55,9 @@ Resend signature-verification path.
   signatures with local synthetic bodies.
 - Verify duplicate delivery is idempotent and a provider event ID reused with
   changed contents raises a conflict.
+- Verify Postmark Basic Auth rotation, body validation, trace-key/fallback-key
+  deduplication, event conflict handling, and service-only RPC access with
+  synthetic payloads.
 - Verify only a global MFA/AAL2 manager can read normalized diagnostics and
   unauthenticated, anonymous, ordinary authenticated, and service-role direct
   table reads are denied.

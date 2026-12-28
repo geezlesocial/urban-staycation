@@ -32,6 +32,10 @@ hosting secret manager and are read only on the server:
   `SMTP_USERNAME`, `SMTP_PASSWORD`, explicit `SMTP_TLS_MODE`, and `EMAIL_FROM`.
 - Resend/Postmark: `EMAIL_DELIVERY_PROVIDER` and `EMAIL_API_PROVIDER` set to
   the same provider, `EMAIL_API_KEY`, and `EMAIL_FROM`.
+- Postmark inbound delivery callbacks use a separate Basic Auth credential pair
+  (`POSTMARK_WEBHOOK_BASIC_USERNAME` and `POSTMARK_WEBHOOK_BASIC_PASSWORD`) with
+  an optional previous pair during rotation. These values are server-only and
+  are not the Postmark sending API token.
 
 The SMTP adapter requires implicit TLS or mandatory STARTTLS, verifies peer
 certificates, bounds requests, and disables file and URL access for message
@@ -59,10 +63,16 @@ verify a credential with the provider, verify a sender domain, or send email.
 ## Still incomplete or externally gated
 
 - No real provider credential verification or test-email action is exposed.
-- Sender-domain/DNS verification and provider webhook signature/replay
-  protection are not implemented.
-- A complete refund authorization/settlement contract does not exist yet, so
-  confirmed full/partial refund notifications cannot safely be queued.
+- Sender-domain/DNS verification and provider credential verification are not
+  implemented. Resend callbacks use their Svix HMAC signature. Postmark does
+  not support HMAC-signed webhooks; its callback uses HTTPS Basic Auth, strict
+  event normalization, and stable trace-key deduplication. Proposal 031 adds
+  least-privilege normalized event storage. The Postmark endpoint and proposal
+  remain disabled/unapplied pending separate hosted acceptance. IP filtering
+  must be configured at a trusted hosting edge; forwarded client headers are
+  not accepted as proof of origin.
+- Proposal 030 adds the proposal-only refund authorization/settlement contract
+  and settlement-only notice. No live or sandbox provider refund was sent.
 - Manual retry is intentionally limited to explicit provider rejection; broader
   dead-letter resolution and administrative suppression remain incomplete.
 - Real outbound delivery stays disabled until managed proposals are approved,

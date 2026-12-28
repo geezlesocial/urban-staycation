@@ -37,6 +37,7 @@ import { Route as AuthenticatedAdminVendorApplicationsRouteImport } from './rout
 import { Route as ApiInternalEmailWorkerRouteImport } from './routes/api/internal/email-worker'
 import { Route as ApiPublicCmsMediaIdRouteImport } from './routes/api/public/cms-media/$id'
 import { Route as ApiPublicWebhooksPaymongoRouteImport } from './routes/api/public/webhooks/paymongo'
+import { Route as ApiPublicWebhooksPostmarkEmailRouteImport } from './routes/api/public/webhooks/postmark-email'
 import { Route as ApiPublicWebhooksResendEmailRouteImport } from './routes/api/public/webhooks/resend-email'
 import { Route as ApiPublicPhotosPropertyIdNameRouteImport } from './routes/api/public/photos/$propertyId/$name'
 
@@ -190,6 +191,12 @@ const ApiPublicWebhooksPaymongoRoute =
     path: '/api/public/webhooks/paymongo',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicWebhooksPostmarkEmailRoute =
+  ApiPublicWebhooksPostmarkEmailRouteImport.update({
+    id: '/api/public/webhooks/postmark-email',
+    path: '/api/public/webhooks/postmark-email',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicWebhooksResendEmailRoute =
   ApiPublicWebhooksResendEmailRouteImport.update({
     id: '/api/public/webhooks/resend-email',
@@ -231,6 +238,7 @@ export interface FileRoutesByFullPath {
   '/admin/': typeof AuthenticatedAdminIndexRoute
   '/api/public/cms-media/$id': typeof ApiPublicCmsMediaIdRoute
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
+  '/api/public/webhooks/postmark-email': typeof ApiPublicWebhooksPostmarkEmailRoute
   '/api/public/webhooks/resend-email': typeof ApiPublicWebhooksResendEmailRoute
   '/api/public/photos/$propertyId/$name': typeof ApiPublicPhotosPropertyIdNameRoute
 }
@@ -261,6 +269,7 @@ export interface FileRoutesByTo {
   '/admin': typeof AuthenticatedAdminIndexRoute
   '/api/public/cms-media/$id': typeof ApiPublicCmsMediaIdRoute
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
+  '/api/public/webhooks/postmark-email': typeof ApiPublicWebhooksPostmarkEmailRoute
   '/api/public/webhooks/resend-email': typeof ApiPublicWebhooksResendEmailRoute
   '/api/public/photos/$propertyId/$name': typeof ApiPublicPhotosPropertyIdNameRoute
 }
@@ -294,6 +303,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
   '/api/public/cms-media/$id': typeof ApiPublicCmsMediaIdRoute
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
+  '/api/public/webhooks/postmark-email': typeof ApiPublicWebhooksPostmarkEmailRoute
   '/api/public/webhooks/resend-email': typeof ApiPublicWebhooksResendEmailRoute
   '/api/public/photos/$propertyId/$name': typeof ApiPublicPhotosPropertyIdNameRoute
 }
@@ -327,6 +337,7 @@ export interface FileRouteTypes {
     | '/admin/'
     | '/api/public/cms-media/$id'
     | '/api/public/webhooks/paymongo'
+    | '/api/public/webhooks/postmark-email'
     | '/api/public/webhooks/resend-email'
     | '/api/public/photos/$propertyId/$name'
   fileRoutesByTo: FileRoutesByTo
@@ -357,6 +368,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/api/public/cms-media/$id'
     | '/api/public/webhooks/paymongo'
+    | '/api/public/webhooks/postmark-email'
     | '/api/public/webhooks/resend-email'
     | '/api/public/photos/$propertyId/$name'
   id:
@@ -389,6 +401,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/'
     | '/api/public/cms-media/$id'
     | '/api/public/webhooks/paymongo'
+    | '/api/public/webhooks/postmark-email'
     | '/api/public/webhooks/resend-email'
     | '/api/public/photos/$propertyId/$name'
   fileRoutesById: FileRoutesById
@@ -409,6 +422,7 @@ export interface RootRouteChildren {
   ApiInternalEmailWorkerRoute: typeof ApiInternalEmailWorkerRoute
   ApiPublicCmsMediaIdRoute: typeof ApiPublicCmsMediaIdRoute
   ApiPublicWebhooksPaymongoRoute: typeof ApiPublicWebhooksPaymongoRoute
+  ApiPublicWebhooksPostmarkEmailRoute: typeof ApiPublicWebhooksPostmarkEmailRoute
   ApiPublicWebhooksResendEmailRoute: typeof ApiPublicWebhooksResendEmailRoute
   ApiPublicPhotosPropertyIdNameRoute: typeof ApiPublicPhotosPropertyIdNameRoute
 }
@@ -611,6 +625,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicWebhooksPaymongoRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/webhooks/postmark-email': {
+      id: '/api/public/webhooks/postmark-email'
+      path: '/api/public/webhooks/postmark-email'
+      fullPath: '/api/public/webhooks/postmark-email'
+      preLoaderRoute: typeof ApiPublicWebhooksPostmarkEmailRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/webhooks/resend-email': {
       id: '/api/public/webhooks/resend-email'
       path: '/api/public/webhooks/resend-email'
@@ -701,6 +722,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiInternalEmailWorkerRoute: ApiInternalEmailWorkerRoute,
   ApiPublicCmsMediaIdRoute: ApiPublicCmsMediaIdRoute,
   ApiPublicWebhooksPaymongoRoute: ApiPublicWebhooksPaymongoRoute,
+  ApiPublicWebhooksPostmarkEmailRoute: ApiPublicWebhooksPostmarkEmailRoute,
   ApiPublicWebhooksResendEmailRoute: ApiPublicWebhooksResendEmailRoute,
   ApiPublicPhotosPropertyIdNameRoute: ApiPublicPhotosPropertyIdNameRoute,
 }

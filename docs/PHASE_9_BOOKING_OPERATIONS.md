@@ -169,13 +169,15 @@ hosted MFA/RLS behavior, or activate outbound delivery.
   full request history and host-provided arrival/access instructions still need
   a dedicated booking-detail flow. The vendor operations UI remains blocked by
   its existing marketplace gate.
-- Proposals 016–021 and 024–029 provide a disabled transactional email
+- Proposals 016–021 and 024–031 provide a disabled transactional email
   foundation, booking and stay-request events, account preferences, audited
   retry protections, operational task notices, and disabled Resend delivery
-  diagnostics. Sender/domain verification, an authorized synthetic test-email
-  workflow, provider configuration acceptance, and Postmark callback intake
-  remain open. Proposal 030 adds a refund-settled template and queue event,
-  but provider delivery and hosted activation remain gated.
+  diagnostics. The Postmark callback now has a strict parser, HTTPS Basic Auth,
+  and normalized idempotent storage proposal; Postmark does not support HMAC
+  signatures. Sender/domain verification, provider credential verification,
+  trusted-edge IP filtering, an authorized synthetic test-email workflow, and
+  hosted callback acceptance remain open. Proposal 030 adds a refund-settled
+  template and queue event, but provider delivery and hosted activation remain gated.
   Ambiguous provider outcomes must never be retried automatically.
 - The booking transition requires settled ledger total to equal the quoted
   amount exactly. Any future fees, deposits, refunds, or credits need a
