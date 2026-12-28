@@ -34,6 +34,7 @@ import { Route as AuthenticatedAccountWishlistRouteImport } from './routes/_auth
 import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin/index'
 import { Route as AuthenticatedAdminSectionRouteImport } from './routes/_authenticated/admin/$section'
 import { Route as AuthenticatedAdminVendorApplicationsRouteImport } from './routes/_authenticated/admin/vendor-applications'
+import { Route as ApiInternalEmailWorkerRouteImport } from './routes/api/internal/email-worker'
 import { Route as ApiPublicCmsMediaIdRouteImport } from './routes/api/public/cms-media/$id'
 import { Route as ApiPublicWebhooksPaymongoRouteImport } from './routes/api/public/webhooks/paymongo'
 import { Route as ApiPublicPhotosPropertyIdNameRouteImport } from './routes/api/public/photos/$propertyId/$name'
@@ -172,6 +173,11 @@ const AuthenticatedAdminVendorApplicationsRoute =
     path: '/vendor-applications',
     getParentRoute: () => AuthenticatedAdminRouteRoute,
   } as any)
+const ApiInternalEmailWorkerRoute = ApiInternalEmailWorkerRouteImport.update({
+  id: '/api/internal/email-worker',
+  path: '/api/internal/email-worker',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicCmsMediaIdRoute = ApiPublicCmsMediaIdRouteImport.update({
   id: '/api/public/cms-media/$id',
   path: '/api/public/cms-media/$id',
@@ -213,6 +219,7 @@ export interface FileRoutesByFullPath {
   '/account/wishlist': typeof AuthenticatedAccountWishlistRoute
   '/admin/$section': typeof AuthenticatedAdminSectionRoute
   '/admin/vendor-applications': typeof AuthenticatedAdminVendorApplicationsRoute
+  '/api/internal/email-worker': typeof ApiInternalEmailWorkerRoute
   '/account/': typeof AuthenticatedAccountIndexRoute
   '/admin/': typeof AuthenticatedAdminIndexRoute
   '/api/public/cms-media/$id': typeof ApiPublicCmsMediaIdRoute
@@ -241,6 +248,7 @@ export interface FileRoutesByTo {
   '/account/wishlist': typeof AuthenticatedAccountWishlistRoute
   '/admin/$section': typeof AuthenticatedAdminSectionRoute
   '/admin/vendor-applications': typeof AuthenticatedAdminVendorApplicationsRoute
+  '/api/internal/email-worker': typeof ApiInternalEmailWorkerRoute
   '/account': typeof AuthenticatedAccountIndexRoute
   '/admin': typeof AuthenticatedAdminIndexRoute
   '/api/public/cms-media/$id': typeof ApiPublicCmsMediaIdRoute
@@ -272,6 +280,7 @@ export interface FileRoutesById {
   '/_authenticated/account/wishlist': typeof AuthenticatedAccountWishlistRoute
   '/_authenticated/admin/$section': typeof AuthenticatedAdminSectionRoute
   '/_authenticated/admin/vendor-applications': typeof AuthenticatedAdminVendorApplicationsRoute
+  '/api/internal/email-worker': typeof ApiInternalEmailWorkerRoute
   '/_authenticated/account/': typeof AuthenticatedAccountIndexRoute
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
   '/api/public/cms-media/$id': typeof ApiPublicCmsMediaIdRoute
@@ -303,6 +312,7 @@ export interface FileRouteTypes {
     | '/account/wishlist'
     | '/admin/$section'
     | '/admin/vendor-applications'
+    | '/api/internal/email-worker'
     | '/account/'
     | '/admin/'
     | '/api/public/cms-media/$id'
@@ -331,6 +341,7 @@ export interface FileRouteTypes {
     | '/account/wishlist'
     | '/admin/$section'
     | '/admin/vendor-applications'
+    | '/api/internal/email-worker'
     | '/account'
     | '/admin'
     | '/api/public/cms-media/$id'
@@ -361,6 +372,7 @@ export interface FileRouteTypes {
     | '/_authenticated/account/wishlist'
     | '/_authenticated/admin/$section'
     | '/_authenticated/admin/vendor-applications'
+    | '/api/internal/email-worker'
     | '/_authenticated/account/'
     | '/_authenticated/admin/'
     | '/api/public/cms-media/$id'
@@ -381,6 +393,7 @@ export interface RootRouteChildren {
   BookingReferenceRoute: typeof BookingReferenceRoute
   PagesSlugRoute: typeof PagesSlugRoute
   StaysSlugRoute: typeof StaysSlugRoute
+  ApiInternalEmailWorkerRoute: typeof ApiInternalEmailWorkerRoute
   ApiPublicCmsMediaIdRoute: typeof ApiPublicCmsMediaIdRoute
   ApiPublicWebhooksPaymongoRoute: typeof ApiPublicWebhooksPaymongoRoute
   ApiPublicPhotosPropertyIdNameRoute: typeof ApiPublicPhotosPropertyIdNameRoute
@@ -563,6 +576,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminVendorApplicationsRouteImport
       parentRoute: typeof AuthenticatedAdminRouteRoute
     }
+    '/api/internal/email-worker': {
+      id: '/api/internal/email-worker'
+      path: '/api/internal/email-worker'
+      fullPath: '/api/internal/email-worker'
+      preLoaderRoute: typeof ApiInternalEmailWorkerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/cms-media/$id': {
       id: '/api/public/cms-media/$id'
       path: '/api/public/cms-media/$id'
@@ -657,6 +677,7 @@ const rootRouteChildren: RootRouteChildren = {
   BookingReferenceRoute: BookingReferenceRoute,
   PagesSlugRoute: PagesSlugRoute,
   StaysSlugRoute: StaysSlugRoute,
+  ApiInternalEmailWorkerRoute: ApiInternalEmailWorkerRoute,
   ApiPublicCmsMediaIdRoute: ApiPublicCmsMediaIdRoute,
   ApiPublicWebhooksPaymongoRoute: ApiPublicWebhooksPaymongoRoute,
   ApiPublicPhotosPropertyIdNameRoute: ApiPublicPhotosPropertyIdNameRoute,
@@ -664,13 +685,3 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { startInstance } from './start.ts'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>
-  }
-}
