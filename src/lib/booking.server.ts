@@ -288,17 +288,19 @@ export async function viewBooking(reference: string, token: string | undefined) 
     user?.id === b.user_id &&
     b.status === "confirmed" &&
     payments.data.every((payment) => payment.status === "failed");
-  const amendmentIdentity = amendmentCandidate ? await verifiedOptionalUser() : null;
+  const stayRequestCandidate = user?.id === b.user_id && guestStayRequestsReady();
+  const verifiedIdentity =
+    amendmentCandidate || stayRequestCandidate ? await verifiedOptionalUser() : null;
   const amendmentReady =
     amendmentCandidate &&
-    amendmentIdentity?.id === user?.id &&
-    Boolean(amendmentIdentity.emailConfirmedAt) &&
-    !amendmentIdentity.isAnonymous;
+    verifiedIdentity?.id === user?.id &&
+    Boolean(verifiedIdentity.emailConfirmedAt) &&
+    !verifiedIdentity.isAnonymous;
   const stayRequestsEnabled =
-    user?.id === b.user_id &&
-    !!user.email_confirmed_at &&
-    !user.is_anonymous &&
-    guestStayRequestsReady();
+    stayRequestCandidate &&
+    verifiedIdentity?.id === user?.id &&
+    Boolean(verifiedIdentity.emailConfirmedAt) &&
+    !verifiedIdentity.isAnonymous;
   const stayRequests = stayRequestsEnabled
     ? await readGuestStayRequests({ supabase: sb, userId: user?.id ?? "" }, b.id)
     : [];

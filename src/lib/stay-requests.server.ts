@@ -109,7 +109,7 @@ export type StayRequestDecisionInput = {
   requestId: string;
   expectedVersion: number;
   decision: "request_information" | "approve_pending_reconciliation" | "decline";
-  message?: string;
+  message?: string | undefined;
 };
 export type StayRequestResponseInput = { requestId: string; expectedVersion: number; response: string };
 export type StayRequestWithdrawalInput = { requestId: string; expectedVersion: number };

@@ -71,5 +71,5 @@ export const changeAdmin = createServerFn({ method: "POST" })
 
 export const reviewStayRequest = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((data) => stayRequestDecision.parse(data))
+  .validator(stayRequestDecision)
   .handler(({ data, context }) => reviewGuestStayRequest(context, data));

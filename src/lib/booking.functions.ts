@@ -54,17 +54,17 @@ export const submitGuestAction = createServerFn({ method: "POST" })
 
 export const submitStayRequest = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((data) => guestStayRequestCommand.parse(data))
+  .validator(guestStayRequestCommand)
   .handler(({ data, context }) => submitGuestStayRequest(context, data));
 
 export const respondToStayRequest = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((data) => stayRequestResponse.parse(data))
+  .validator(stayRequestResponse)
   .handler(({ data, context }) => respondGuestStayRequest(context, data));
 
 export const withdrawStayRequest = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((data) => stayRequestWithdrawal.parse(data))
+  .validator(stayRequestWithdrawal)
   .handler(({ data, context }) => withdrawGuestStayRequest(context, data));
 
 export const confirmBooking = createServerFn({ method: "POST" })
