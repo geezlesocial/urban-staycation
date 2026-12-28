@@ -14,11 +14,16 @@ const assigneeDirectoryProposal = readFileSync(
   new URL("../docs/managed-proposals/027_unit_operation_assignee_directory.sql", import.meta.url),
   "utf8",
 );
+const noShowNotificationProposal = readFileSync(
+  new URL("../docs/managed-proposals/029_booking_no_show_notification.sql", import.meta.url),
+  "utf8",
+);
 
 export async function runUnitOperationalFoundationCheck(db) {
   await db.unsafe(proposal);
   await db.unsafe(notificationProposal);
   await db.unsafe(assigneeDirectoryProposal);
+  await db.unsafe(noShowNotificationProposal);
   const [ownerRow] = await db`
     select r.user_id from public.user_roles r
     join auth.users u on u.id=r.user_id
@@ -448,7 +453,66 @@ export async function runUnitOperationalFoundationCheck(db) {
     1,
   );
 
+  const noShowBooking = randomUUID();
+  const noShowKey = randomUUID();
+  await db`
+    insert into public.bookings(
+      id,reference,property_id,user_id,guest_name,guest_email,guest_token_hash,status,
+      arrival,departure,currency,total_minor,deposit_minor,quote
+    ) values(
+      ${noShowBooking},${`OPS-${noShowBooking.replaceAll("-", "").slice(0, 14).toUpperCase()}`},
+      ${property},${guest},'Synthetic Guest','unit-guest@example.test','synthetic-only','confirmed',
+      current_date-2,current_date-1,'USD',5000,5000,'{}'::jsonb
+    )`;
+  const [noShow] = await managerCall(
+    (sql) => sql`select public.perform_staff_booking_operation(
+      ${noShowBooking},'no_show',${noShowKey},false) as status`,
+  );
+  assert.equal(noShow.status, "no_show");
+  const [noShowNotice] = await db`
+    select event_key,event_type,payload from public.notification_outbox
+    where booking_id=${noShowBooking} and event_type='booking.no_show'`;
+  assert.equal(noShowNotice?.event_type, "booking.no_show");
+  assert.equal(noShowNotice?.event_key, `booking-no-show:${noShowBooking}`);
+  assert.equal(noShowNotice?.payload.propertyName, "Operations Test Stay");
+  const [noShowReplay] = await managerCall(
+    (sql) => sql`select public.perform_staff_booking_operation(
+      ${noShowBooking},'no_show',${noShowKey},false) as status`,
+  );
+  assert.equal(noShowReplay.status, "no_show");
+  assert.equal(
+    (
+      await db`select count(*)::int as count from public.notification_outbox
+        where booking_id=${noShowBooking} and event_type='booking.no_show'`
+    )[0].count,
+    1,
+    "idempotent no-show replay must not duplicate the customer notice",
+  );
+
+  const demoNoShowBooking = randomUUID();
+  await db`
+    insert into public.bookings(
+      id,reference,property_id,user_id,guest_name,guest_email,guest_token_hash,status,
+      arrival,departure,currency,total_minor,deposit_minor,quote,is_demo
+    ) values(
+      ${demoNoShowBooking},${`OPS-${demoNoShowBooking.replaceAll("-", "").slice(0, 14).toUpperCase()}`},
+      ${property},${guest},'Synthetic Guest','unit-guest@example.test','synthetic-only','confirmed',
+      current_date-2,current_date-1,'USD',5000,5000,'{}'::jsonb,true
+    )`;
+  await managerCall(
+    (sql) => sql`select public.perform_staff_booking_operation(
+      ${demoNoShowBooking},'no_show',${randomUUID()},false)`,
+  );
+  assert.equal(
+    (
+      await db`select count(*)::int as count from public.notification_outbox
+        where booking_id=${demoNoShowBooking} and event_type='booking.no_show'`
+    )[0].count,
+    0,
+    "demo no-show events must not enqueue customer email",
+  );
+
   console.log(
-    "PASS housekeeping and maintenance operations: atomic checkout tasks, transactional notifications, task-history isolation, AAL2 assignee directory, function ACLs, assignment, inspection/rework, idempotency, version conflict, inventory exclusion and concurrent duplicate suppression",
+    "PASS housekeeping, maintenance, and no-show notifications: atomic checkout tasks, transactional notices, task-history isolation, AAL2 assignee directory, function ACLs, assignment, inspection/rework, no-show idempotency, demo suppression, version conflict, inventory exclusion and concurrent duplicate suppression",
   );
 }

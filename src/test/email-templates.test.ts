@@ -34,6 +34,7 @@ describe("email notification templates", () => {
       "bookingReference",
       "propertyName",
     ]);
+    expect(emailTemplateVariables("booking.no_show")).toEqual(["bookingReference", "propertyName"]);
     expect(emailTemplateVariables("review.invitation")).toEqual([
       "bookingReference",
       "propertyName",
@@ -115,6 +116,14 @@ describe("email notification templates", () => {
     expect(rendered.subject).toBe("Payment for MUS-ABC12345 <script>");
     expect(rendered.text).toBe("Hello MUS-ABC12345 <script>\n$10.00 & tax");
     expect(rendered.html).toBe("<p>Hello MUS-ABC12345 &lt;script&gt;<br>$10.00 &amp; tax</p>");
+  });
+
+  it("keeps no-show email factual and separate from payment or refund outcomes", () => {
+    const template = defaultEmailTemplates["booking.no_show"];
+    expect(template.subject).toContain("{{bookingReference}}");
+    expect(template.text).toContain("{{propertyName}}");
+    expect(template.text).toContain("after reconciliation");
+    expect(validateEmailTemplate(template.eventType, template.subject, template.text)).toEqual([]);
   });
 
   it("renders a cancellation from booking identity and dates only", () => {

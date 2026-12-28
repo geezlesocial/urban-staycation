@@ -103,6 +103,7 @@ const emailEventLabels: Record<string, string> = {
   "booking.checked_in": "Check-in confirmation",
   "booking.check_out_reminder": "Check-out reminder",
   "booking.checked_out": "Check-out confirmation",
+  "booking.no_show": "No-show recorded",
   "review.invitation": "Post-stay review invitation",
   "vendor.application_submitted": "Vendor application received",
   "vendor.application_needs_information": "Vendor information requested",

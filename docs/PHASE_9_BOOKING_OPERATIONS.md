@@ -78,6 +78,12 @@ checked_out -> completed` and `confirmed -> no_show`, with terminal states
   email worker remains disabled unless its existing delivery gates pass.
 - The administrator queue displays append-only task history and staff notes
   under the same property-scoped RLS contract.
+- Proposal 029 adds a disabled-by-default email outbox event for a committed
+  `no_show` booking event. The notice is deduplicated by booking, suppresses
+  demo bookings/properties, and states that payment/refund information is
+  separate pending reconciliation. It never creates or changes a financial
+  record. Disposable PostgreSQL checks cover the authorized transition,
+  idempotent replay, and demo suppression.
 - The administrator bookings view includes caller-scoped arrival and
   departure schedules for the next 14 property-local days. It shows confirmed
   arrivals not already checked in and active stays awaiting departure. Guest
@@ -151,13 +157,15 @@ hosted MFA/RLS behavior, or activate outbound delivery.
   full request history and host-provided arrival/access instructions still need
   a dedicated booking-detail flow. The vendor operations UI remains blocked by
   its existing marketplace gate.
-- Proposals 016–021 and 024–028 provide a disabled transactional email
+- Proposals 016–021 and 024–029 provide a disabled transactional email
   foundation, booking and stay-request events, account preferences, audited
   retry protections, operational task notices, and disabled Resend delivery
   diagnostics. Sender/domain verification, an authorized synthetic test-email
   workflow, provider configuration acceptance, and Postmark callback intake
   remain open. Refund notices are intentionally blocked until a reconciled
   refund contract exists.
+  The new no-show notice is proposal-only and does not close the refund-notice
+  gap.
   Ambiguous provider outcomes must never be retried automatically.
 - The booking transition requires settled ledger total to equal the quoted
   amount exactly. Any future fees, deposits, refunds, or credits need a

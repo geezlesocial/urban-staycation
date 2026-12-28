@@ -200,7 +200,11 @@ function templateValues(
       checkOutTime: requiredText("checkOutTime"),
     };
   }
-  if (event.event_type === "booking.checked_out" || event.event_type === "review.invitation") {
+  if (
+    event.event_type === "booking.checked_out" ||
+    event.event_type === "booking.no_show" ||
+    event.event_type === "review.invitation"
+  ) {
     return {
       bookingReference: event.booking_reference,
       propertyName: requiredText("propertyName"),

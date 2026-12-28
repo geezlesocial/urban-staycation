@@ -41,6 +41,11 @@ const config = {
       subject: "Your stay at {{propertyName}} starts {{arrival}}",
       text: "Check-in is {{checkInTime}}.",
     },
+    "booking.no_show": {
+      eventType: "booking.no_show",
+      subject: "No-show recorded for {{bookingReference}}",
+      text: "The property recorded {{bookingReference}} at {{propertyName}} as a no-show.",
+    },
     "vendor.application_submitted": {
       eventType: "vendor.application_submitted",
       subject: "Vendor application {{applicationReference}} received",
@@ -307,6 +312,30 @@ describe("notification email worker", () => {
       expect.objectContaining({
         subject: "More information requested for REQ-ABC1234567",
         text: "Your early_check_in for MUS-STAY12345 at Sample Stay is information_requested (version 3).",
+      }),
+      { pipelineAccepted: true, enabled: true },
+    );
+  });
+
+  it("renders a no-show notice without treating it as a payment or refund confirmation", async () => {
+    const noShow = {
+      ...event,
+      event_key: "synthetic-booking-no-show",
+      event_type: "booking.no_show" as const,
+      payload: { propertyName: "Sample Stay", amount_minor: 12500, refund_status: "paid" },
+    };
+    const { database } = makeDatabase([noShow]);
+    const send = vi.fn(async () => ({
+      provider: "resend" as const,
+      providerMessageId: "synthetic-no-show-event-id",
+    }));
+    const result = await runNotificationEmailWorker({ database, env, send });
+    expect(result).toMatchObject({ status: "processed", claimed: 1, sent: 1, failed: 0 });
+    expect(send).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        subject: "No-show recorded for MUS-12345678",
+        text: "The property recorded MUS-12345678 at Sample Stay as a no-show.",
       }),
       { pipelineAccepted: true, enabled: true },
     );

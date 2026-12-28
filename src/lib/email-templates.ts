@@ -7,6 +7,7 @@ export const emailNotificationEvents = [
   "booking.checked_in",
   "booking.check_out_reminder",
   "booking.checked_out",
+  "booking.no_show",
   "review.invitation",
   "vendor.application_submitted",
   "vendor.application_needs_information",
@@ -52,6 +53,7 @@ const variables: Record<EmailNotificationEvent, readonly string[]> = {
   "booking.checked_in": ["bookingReference", "propertyName", "departure", "checkOutTime"],
   "booking.check_out_reminder": ["bookingReference", "propertyName", "departure", "checkOutTime"],
   "booking.checked_out": ["bookingReference", "propertyName"],
+  "booking.no_show": ["bookingReference", "propertyName"],
   "review.invitation": ["bookingReference", "propertyName"],
   "vendor.application_submitted": ["applicationReference"],
   "vendor.application_needs_information": ["applicationReference"],
@@ -153,6 +155,12 @@ export const defaultEmailTemplates: Record<EmailNotificationEvent, EmailTemplate
     eventType: "booking.checked_out",
     subject: "Check-out recorded for {{bookingReference}}",
     text: "Check-out from {{propertyName}} is recorded. Thank you for staying with us.",
+    version: 1,
+  },
+  "booking.no_show": {
+    eventType: "booking.no_show",
+    subject: "No-show recorded for reservation {{bookingReference}}",
+    text: "The property recorded reservation {{bookingReference}} at {{propertyName}} as a no-show. Contact the property team if you believe this is incorrect. Any payment or refund update will be shared separately after reconciliation.",
     version: 1,
   },
   "review.invitation": {
