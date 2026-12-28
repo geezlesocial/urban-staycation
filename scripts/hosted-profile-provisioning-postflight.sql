@@ -70,7 +70,7 @@ trigger_state AS (
         AND other_trigger.tgrelid <> o.users_oid) AS function_reused_elsewhere_count
   FROM profile_object o
   LEFT JOIN pg_catalog.pg_trigger t ON t.tgrelid = o.users_oid
-  GROUP BY o.function_oid
+  GROUP BY o.function_oid, o.users_oid
 ),
 data_state AS (
   SELECT
