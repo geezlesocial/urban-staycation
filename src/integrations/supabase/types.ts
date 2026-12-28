@@ -1083,6 +1083,18 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      read_my_email_notification_preferences: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      save_my_email_notification_preferences: {
+        Args: {
+          p_expected_version: number
+          p_review_invitation_email: boolean
+          p_unread_message_email: boolean
+        }
+        Returns: number
+      }
       available_unit_ids: {
         Args: { p_arrival: string; p_departure: string; p_property: string }
         Returns: string[]

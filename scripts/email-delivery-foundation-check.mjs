@@ -25,6 +25,10 @@ const vendorApplicationProposal = readFileSync(
   new URL("../docs/managed-proposals/014_vendor_application_foundation.sql", import.meta.url),
   "utf8",
 );
+const emailPreferencesProposal = readFileSync(
+  new URL("../docs/managed-proposals/020_user_email_notification_preferences.sql", import.meta.url),
+  "utf8",
+);
 
 function proposalBody(source, label) {
   const lines = source.replace(/^\uFEFF/, "").split(/\r?\n/);
@@ -62,6 +66,9 @@ export async function runEmailDeliveryFoundationCheck(db) {
   await db.unsafe(lifecycleProposal);
   await db.begin((sql) =>
     sql.unsafe(proposalBody(nonBookingProposal, "Non-booking notification proposal")),
+  );
+  await db.begin((sql) =>
+    sql.unsafe(proposalBody(emailPreferencesProposal, "Email notification preferences proposal")),
   );
 
   const [ownerRow] = await db`
@@ -640,4 +647,92 @@ export async function runEmailDeliveryFoundationCheck(db) {
     (row) => row.event_key === `unread-message:${staffMessageId}:${guest}`,
   );
   assert.equal(guestMessageClaim?.recipient_email, "email-guest@example.test");
+
+  const defaultPreferences = await guestCall(
+    (sql) => sql`select public.read_my_email_notification_preferences() as preferences`,
+  );
+  assert.deepEqual(defaultPreferences[0].preferences, {
+    reviewInvitationEmail: true,
+    unreadMessageEmail: true,
+    version: 0,
+  });
+  const otherPreferenceUser = randomUUID();
+  const unconfirmedPreferenceUser = randomUUID();
+  await db`insert into auth.users(id,email,email_confirmed_at,is_anonymous) values
+    (${otherPreferenceUser},'email-preferences-other@example.test',clock_timestamp(),false),
+    (${unconfirmedPreferenceUser},'email-preferences-unconfirmed@example.test',null,false)`;
+  const otherPreferences = await asRole(
+    "authenticated",
+    otherPreferenceUser,
+    "aal1",
+    (sql) => sql`select public.read_my_email_notification_preferences() as preferences`,
+  );
+  assert.deepEqual(otherPreferences[0].preferences, {
+    reviewInvitationEmail: true,
+    unreadMessageEmail: true,
+    version: 0,
+  });
+  await assert.rejects(
+    asRole(
+      "authenticated",
+      unconfirmedPreferenceUser,
+      "aal1",
+      (sql) => sql`select public.read_my_email_notification_preferences()`,
+    ),
+    /EMAIL_PREFERENCE_CONFIRMED_ACCOUNT_REQUIRED/,
+  );
+  await assert.rejects(
+    guestCall((sql) => sql`select user_id from public.user_email_notification_preferences`),
+    /permission denied/,
+  );
+  const [savedPreferences] = await guestCall(
+    (sql) => sql`select public.save_my_email_notification_preferences(false,false,0) as version`,
+  );
+  assert.equal(savedPreferences.version, 1);
+  await assert.rejects(
+    guestCall((sql) => sql`select public.save_my_email_notification_preferences(true,true,0)`),
+    /EMAIL_PREFERENCE_VERSION_CONFLICT/,
+  );
+
+  const preferenceReviewBooking = await makeConfirmedBooking("email-preference-review", 740);
+  await db`update public.bookings set status='completed' where id=${preferenceReviewBooking.id}`;
+  const [preferenceReviewNotice] = await db`
+    select event_key from public.notification_outbox
+    where booking_id=${preferenceReviewBooking.id} and event_type='review.invitation'`;
+  assert(preferenceReviewNotice, "An eligible completed stay must enqueue a review invitation.");
+
+  const readSuppressedMessageId = randomUUID();
+  await ownerCall(
+    (sql) =>
+      sql`insert into public.messages(id,conversation_id,sender_id,sender_role,body)
+      values(${readSuppressedMessageId},${unreadThreadId},${owner},'staff','Preference opt-out test')`,
+  );
+  const suppressedKey = `unread-message:${readSuppressedMessageId}:${guest}`;
+  const optOutClaims = await serviceCall(
+    (sql) => sql`select * from public.claim_notification_email_batch(25,90)`,
+  );
+  assert(!optOutClaims.some((row) => row.event_key === preferenceReviewNotice.event_key));
+  assert(!optOutClaims.some((row) => row.event_key === suppressedKey));
+  const [suppressedMessageState] = await db`
+    select attempts,lease_token,delivered_at,failed_at from public.notification_outbox
+    where event_key=${suppressedKey}`;
+  assert.deepEqual(suppressedMessageState, {
+    attempts: 0,
+    lease_token: null,
+    delivered_at: null,
+    failed_at: null,
+  });
+
+  const [restoredPreferences] = await guestCall(
+    (sql) => sql`select public.save_my_email_notification_preferences(true,true,1) as version`,
+  );
+  assert.equal(restoredPreferences.version, 2);
+  const optInClaims = await serviceCall(
+    (sql) => sql`select * from public.claim_notification_email_batch(25,90)`,
+  );
+  assert(optInClaims.some((row) => row.event_key === preferenceReviewNotice.event_key));
+  assert(optInClaims.some((row) => row.event_key === suppressedKey));
+  console.log(
+    "PASS recipient-controlled optional email preferences: default-on, own-account RPC access, optimistic version conflicts, no direct table access, and delivery suppression/re-enable",
+  );
 }

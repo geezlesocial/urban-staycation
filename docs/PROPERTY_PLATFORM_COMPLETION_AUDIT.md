@@ -18,7 +18,7 @@ preserved and is not repeated here.
 | Pages, blog, categories, publication              | Implemented and disposable browser-tested                                                                                  | Hosted service credential, dedicated durable schema/audit, private uploads, and owner acceptance remain open                                 |
 | Property media                                    | Listing gallery and private property upload paths exist                                                                    | CMS private upload, policy acceptance, processing, and cleanup remain open                                                                   |
 | Payments                                          | Quote and provider adapter groundwork exists; admin status is read-only                                                    | Merchant verification, settlement, refunds, deposits, gateway activation, and payouts are not release-ready                                  |
-| Email/notifications                               | Proposals 016–019 and disposable PostgreSQL tests cover booking, vendor, support, and unread-message notices, recipient scoping, leased claims, bounded retries, and redacted history | Managed schema is not applied; real delivery remains gated. Provider verification/test mail, sender-domain checks, signed webhooks, manual retry, preferences, and refund-event integration remain open |
+| Email/notifications                               | Proposals 016–020 and disposable PostgreSQL tests cover booking, vendor, support, and unread-message notices, recipient scoping, leased claims, bounded retries, redacted history, and optional account preferences | Managed schema is not applied; real delivery remains gated. Provider verification/test mail, sender-domain checks, signed webhooks, manual retry, and refund-event integration remain open |
 | Platform modules/add-ons                          | Architecture and fail-closed activation contract documented                                                                | No registry UI/RPC; vehicle rental remains deferred and absent from customer routes                                                          |
 
 ## Feature inventory
@@ -93,13 +93,14 @@ current authorization.
 
 ## Notification implementation boundary
 
-Managed proposals 016–019 and the disposable integration harness cover payment
+Managed proposals 016–020 and the disposable integration harness cover payment
 confirmation, reservation amendment/cancellation/confirmation, check-in/out,
 due reminders, review invitations, vendor application events, support status
-updates, and unread messages. Proposal-only code is not hosted delivery.
+updates, and unread messages. Proposal 020 enables optional opt-outs for review
+invitations and unread-message emails while core booking and support notices
+remain enabled. Proposal-only code is not hosted delivery.
 Provider credentials remain server-side hosting secrets; there is no provider
-test-send, DNS/domain verification, signed webhook, manual requeue, or
-per-user preference workflow. Refund notices remain blocked on an authorized
+test-send, DNS/domain verification, signed webhook, or manual requeue. Refund notices remain blocked on an authorized
 refund lifecycle and event contract. Do not expose a live send action or claim
 delivery before those gates pass.
 

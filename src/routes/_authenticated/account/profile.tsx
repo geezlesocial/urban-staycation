@@ -11,6 +11,10 @@ import { supabase } from "@/integrations/supabase/client";
 import { SignInSecurity } from "@/components/SignInSecurity";
 import { OwnerBootstrapPanel } from "@/components/OwnerBootstrapPanel";
 import { getStaffAccessStatus } from "@/lib/admin.functions";
+import {
+  parseEmailNotificationPreferences,
+  type EmailNotificationPreferences,
+} from "@/lib/email-notification-preferences";
 
 export const Route = createFileRoute("/_authenticated/account/profile")({
   validateSearch: (search: Record<string, unknown>) =>
@@ -44,10 +48,27 @@ function Profile() {
       return data;
     },
   });
+  const emailPreferencesQuery = useQuery({
+    queryKey: ["email-notification-preferences", userId],
+    enabled: Boolean(user?.email_confirmed_at),
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("read_my_email_notification_preferences");
+      if (error) throw error;
+      return parseEmailNotificationPreferences(data);
+    },
+    retry: false,
+    staleTime: 0,
+  });
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [marketing, setMarketing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [emailPreferences, setEmailPreferences] = useState<EmailNotificationPreferences>({
+    reviewInvitationEmail: true,
+    unreadMessageEmail: true,
+    version: 0,
+  });
+  const [emailPreferencesBusy, setEmailPreferencesBusy] = useState(false);
   const adminAccess = useQuery({
     queryKey: ["admin-access-status", userId],
     queryFn: () => getStaffAccessStatus(),
@@ -62,6 +83,9 @@ function Profile() {
       setMarketing(q.data.marketing_consent);
     }
   }, [q.data]);
+  useEffect(() => {
+    if (emailPreferencesQuery.data) setEmailPreferences(emailPreferencesQuery.data);
+  }, [emailPreferencesQuery.data]);
   return (
     <div className="container-page max-w-2xl py-10 pb-28">
       <p className="eyebrow">Your account</p>
@@ -174,6 +198,100 @@ function Profile() {
           {busy ? "Saving…" : "Save changes"}
         </Button>
       </form>
+      {user?.email_confirmed_at && (
+        <form
+          className="mt-5 grid gap-5 rounded-2xl border border-border bg-card p-6"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            setEmailPreferencesBusy(true);
+            try {
+              const { data, error } = await supabase.rpc("save_my_email_notification_preferences", {
+                p_review_invitation_email: emailPreferences.reviewInvitationEmail,
+                p_unread_message_email: emailPreferences.unreadMessageEmail,
+                p_expected_version: emailPreferences.version,
+              });
+              if (error || typeof data !== "number" || !Number.isInteger(data) || data < 1) {
+                toast.error(
+                  error?.message.includes("EMAIL_PREFERENCE_VERSION_CONFLICT")
+                    ? "Your notification preferences changed in another session. Reload and try again."
+                    : "Your email preferences could not be saved in this environment.",
+                );
+                return;
+              }
+              setEmailPreferences((current) => ({ ...current, version: data }));
+              toast.success("Email preferences saved");
+              void qc.invalidateQueries({ queryKey: ["email-notification-preferences", userId] });
+            } catch {
+              toast.error(
+                "Your email preferences could not be saved. Check your connection and try again.",
+              );
+            } finally {
+              setEmailPreferencesBusy(false);
+            }
+          }}
+        >
+          <div>
+            <h2 className="text-lg font-semibold">Email notification preferences</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Booking confirmations, reservation changes, vendor decisions, and support updates
+              remain on. You can control optional review and unread-message emails here.
+            </p>
+          </div>
+          {emailPreferencesQuery.isError ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              Preference controls are not available in this environment. No notification setting was
+              changed.
+            </p>
+          ) : (
+            <>
+              <label className="flex items-center justify-between gap-4 text-sm">
+                <span>
+                  <span className="font-semibold">Post-stay review invitations</span>
+                  <span className="block text-muted-foreground">
+                    Receive one invitation after an eligible completed stay.
+                  </span>
+                </span>
+                <Switch
+                  checked={emailPreferences.reviewInvitationEmail}
+                  onCheckedChange={(checked) =>
+                    setEmailPreferences((current) => ({
+                      ...current,
+                      reviewInvitationEmail: checked,
+                    }))
+                  }
+                  disabled={emailPreferencesQuery.isPending || emailPreferencesBusy}
+                />
+              </label>
+              <label className="flex items-center justify-between gap-4 text-sm">
+                <span>
+                  <span className="font-semibold">Unread support messages</span>
+                  <span className="block text-muted-foreground">
+                    Receive an email when a new support message is still unread at delivery time.
+                  </span>
+                </span>
+                <Switch
+                  checked={emailPreferences.unreadMessageEmail}
+                  onCheckedChange={(checked) =>
+                    setEmailPreferences((current) => ({ ...current, unreadMessageEmail: checked }))
+                  }
+                  disabled={emailPreferencesQuery.isPending || emailPreferencesBusy}
+                />
+              </label>
+              <Button
+                type="submit"
+                className="h-11 font-bold"
+                disabled={
+                  emailPreferencesQuery.isPending ||
+                  emailPreferencesQuery.isError ||
+                  emailPreferencesBusy
+                }
+              >
+                {emailPreferencesBusy ? "Saving…" : "Save email preferences"}
+              </Button>
+            </>
+          )}
+        </form>
+      )}
       <Button variant="outline" className="mt-6" onClick={() => void signOut()}>
         Sign out
       </Button>
