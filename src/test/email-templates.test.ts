@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   defaultEmailTemplates,
+  emailNotificationEvents,
   emailTemplateVariables,
   renderEmailTemplate,
   validateEmailTemplate,
@@ -50,6 +51,25 @@ describe("email notification templates", () => {
       "status",
     ]);
     expect(emailTemplateVariables("message.unread")).toEqual(["supportReference"]);
+    expect(emailNotificationEvents.slice(-5)).toEqual([
+      "stay_request.submitted",
+      "stay_request.information_requested",
+      "stay_request.approved_pending_reconciliation",
+      "stay_request.declined",
+      "stay_request.withdrawn",
+    ]);
+    for (const eventType of emailNotificationEvents.filter((type) =>
+      type.startsWith("stay_request."),
+    )) {
+      expect(emailTemplateVariables(eventType)).toEqual([
+        "bookingReference",
+        "propertyName",
+        "requestReference",
+        "requestType",
+        "status",
+        "version",
+      ]);
+    }
     for (const template of Object.values(defaultEmailTemplates))
       expect(validateEmailTemplate(template.eventType, template.subject, template.text)).toEqual(
         [],

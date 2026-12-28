@@ -14,6 +14,11 @@ export const emailNotificationEvents = [
   "vendor.application_rejected",
   "support.ticket_updated",
   "message.unread",
+  "stay_request.submitted",
+  "stay_request.information_requested",
+  "stay_request.approved_pending_reconciliation",
+  "stay_request.declined",
+  "stay_request.withdrawn",
 ] as const;
 export type EmailNotificationEvent = (typeof emailNotificationEvents)[number];
 
@@ -49,6 +54,46 @@ const variables: Record<EmailNotificationEvent, readonly string[]> = {
   "vendor.application_rejected": ["applicationReference"],
   "support.ticket_updated": ["supportReference", "status"],
   "message.unread": ["supportReference"],
+  "stay_request.submitted": [
+    "bookingReference",
+    "propertyName",
+    "requestReference",
+    "requestType",
+    "status",
+    "version",
+  ],
+  "stay_request.information_requested": [
+    "bookingReference",
+    "propertyName",
+    "requestReference",
+    "requestType",
+    "status",
+    "version",
+  ],
+  "stay_request.approved_pending_reconciliation": [
+    "bookingReference",
+    "propertyName",
+    "requestReference",
+    "requestType",
+    "status",
+    "version",
+  ],
+  "stay_request.declined": [
+    "bookingReference",
+    "propertyName",
+    "requestReference",
+    "requestType",
+    "status",
+    "version",
+  ],
+  "stay_request.withdrawn": [
+    "bookingReference",
+    "propertyName",
+    "requestReference",
+    "requestType",
+    "status",
+    "version",
+  ],
 };
 
 export const defaultEmailTemplates: Record<EmailNotificationEvent, EmailTemplate> = {
@@ -140,6 +185,36 @@ export const defaultEmailTemplates: Record<EmailNotificationEvent, EmailTemplate
     eventType: "message.unread",
     subject: "New message in support request {{supportReference}}",
     text: "There is a new message in support request {{supportReference}}. Sign in to view it securely.",
+    version: 1,
+  },
+  "stay_request.submitted": {
+    eventType: "stay_request.submitted",
+    subject: "Stay request {{requestReference}} received",
+    text: "We received your {{requestType}} request for reservation {{bookingReference}} at {{propertyName}}.",
+    version: 1,
+  },
+  "stay_request.information_requested": {
+    eventType: "stay_request.information_requested",
+    subject: "More information requested for {{requestReference}}",
+    text: "Our team needs more information about your {{requestType}} request for reservation {{bookingReference}}. Sign in to respond.",
+    version: 1,
+  },
+  "stay_request.approved_pending_reconciliation": {
+    eventType: "stay_request.approved_pending_reconciliation",
+    subject: "Request {{requestReference}} approved for review",
+    text: "Your {{requestType}} request for reservation {{bookingReference}} was approved pending pricing and availability reconciliation. No reservation change has been made yet.",
+    version: 1,
+  },
+  "stay_request.declined": {
+    eventType: "stay_request.declined",
+    subject: "Update to stay request {{requestReference}}",
+    text: "A decision was recorded for your {{requestType}} request for reservation {{bookingReference}}. Sign in to review the status and staff message.",
+    version: 1,
+  },
+  "stay_request.withdrawn": {
+    eventType: "stay_request.withdrawn",
+    subject: "Stay request {{requestReference}} withdrawn",
+    text: "Your {{requestType}} request for reservation {{bookingReference}} was withdrawn.",
     version: 1,
   },
 };

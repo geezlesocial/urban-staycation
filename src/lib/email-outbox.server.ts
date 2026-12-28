@@ -223,6 +223,25 @@ function templateValues(
   if (event.event_type === "message.unread") {
     return { supportReference: requiredText("supportReference") };
   }
+  if (
+    event.event_type === "stay_request.submitted" ||
+    event.event_type === "stay_request.information_requested" ||
+    event.event_type === "stay_request.approved_pending_reconciliation" ||
+    event.event_type === "stay_request.declined" ||
+    event.event_type === "stay_request.withdrawn"
+  ) {
+    const version = payload["version"];
+    if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 1)
+      throw new Error("EMAIL_TEMPLATE_VALUE_MISSING");
+    return {
+      bookingReference: event.booking_reference,
+      propertyName: requiredText("propertyName"),
+      requestReference: requiredText("requestReference"),
+      requestType: requiredText("requestType"),
+      status: requiredText("status"),
+      version: String(version),
+    };
+  }
   throw new Error("EMAIL_TEMPLATE_INVALID");
 }
 

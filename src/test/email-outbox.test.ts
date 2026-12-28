@@ -56,6 +56,11 @@ const config = {
       subject: "New message in {{supportReference}}",
       text: "Sign in to read the new message.",
     },
+    "stay_request.information_requested": {
+      eventType: "stay_request.information_requested",
+      subject: "More information requested for {{requestReference}}",
+      text: "Your {{requestType}} for {{bookingReference}} at {{propertyName}} is {{status}} (version {{version}}).",
+    },
   },
 };
 
@@ -270,6 +275,38 @@ describe("notification email worker", () => {
       expect.objectContaining({
         subject: "Support request SUP-ABC1234567 updated",
         text: "Status: resolved.",
+      }),
+      { pipelineAccepted: true, enabled: true },
+    );
+  });
+
+  it("renders stay-request notices from a safe recipient payload without request messages", async () => {
+    const stayRequest = {
+      ...event,
+      event_key: "synthetic-stay-request-information",
+      event_type: "stay_request.information_requested",
+      booking_reference: "MUS-STAY12345",
+      payload: {
+        propertyName: "Sample Stay",
+        requestReference: "REQ-ABC1234567",
+        requestType: "early_check_in",
+        status: "information_requested",
+        version: 3,
+        message: "Private guest text is not an email template variable.",
+      },
+    };
+    const { database } = makeDatabase([stayRequest]);
+    const send = vi.fn(async () => ({
+      provider: "resend" as const,
+      providerMessageId: "synthetic-stay-request-id",
+    }));
+    const result = await runNotificationEmailWorker({ database, env, send });
+    expect(result).toMatchObject({ status: "processed", claimed: 1, sent: 1, failed: 0 });
+    expect(send).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        subject: "More information requested for REQ-ABC1234567",
+        text: "Your early_check_in for MUS-STAY12345 at Sample Stay is information_requested (version 3).",
       }),
       { pipelineAccepted: true, enabled: true },
     );

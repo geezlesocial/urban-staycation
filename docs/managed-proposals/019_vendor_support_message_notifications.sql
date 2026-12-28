@@ -274,7 +274,8 @@ begin
       returning o.id,o.event_key,o.event_type,o.booking_id,o.recipient_user_id,o.payload,o.attempts,o.lease_token
     )
     select c.id,c.event_key,c.event_type,
-      coalesce(b.reference,c.payload->>'applicationReference',c.payload->>'supportReference'),
+      coalesce(b.reference,c.payload->>'bookingReference',
+        c.payload->>'applicationReference',c.payload->>'supportReference'),
       case when c.booking_id is not null then b.guest_email else u.email end,
       c.payload,c.attempts,c.lease_token
     from claimed c

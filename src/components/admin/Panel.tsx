@@ -25,7 +25,11 @@ import { occupiedNights } from "@/lib/availability";
 import { Inbox } from "@/components/messages/Inbox";
 import { CurrencyRates } from "@/components/admin/CurrencyRates";
 import { ContentManager } from "@/components/admin/ContentManager";
-import { emailTemplateVariables, renderEmailTemplate } from "@/lib/email-templates";
+import {
+  emailTemplateVariables,
+  renderEmailTemplate,
+  type EmailNotificationEvent,
+} from "@/lib/email-templates";
 
 type Decision = Parameters<typeof decideBooking>[0]["data"];
 type Actions = { save: Save; decide: (command: Decision) => void };
@@ -45,6 +49,11 @@ const emailEventLabels: Record<string, string> = {
   "vendor.application_rejected": "Vendor application decision",
   "support.ticket_updated": "Support request update",
   "message.unread": "Unread message",
+  "stay_request.submitted": "Stay request received",
+  "stay_request.information_requested": "Stay request information requested",
+  "stay_request.approved_pending_reconciliation": "Stay request approved for reconciliation",
+  "stay_request.declined": "Stay request declined",
+  "stay_request.withdrawn": "Stay request withdrawn",
 };
 const emailDeliveryStatusLabels: Record<string, string> = {
   queued: "Queued",
@@ -71,22 +80,7 @@ function EmailTemplatePreview({
   template,
 }: {
   template: {
-    eventType:
-      | "payment.confirmed"
-      | "booking.amended"
-      | "booking.cancelled"
-      | "booking.confirmed"
-      | "booking.check_in_reminder"
-      | "booking.checked_in"
-      | "booking.check_out_reminder"
-      | "booking.checked_out"
-      | "review.invitation"
-      | "vendor.application_submitted"
-      | "vendor.application_needs_information"
-      | "vendor.application_approved"
-      | "vendor.application_rejected"
-      | "support.ticket_updated"
-      | "message.unread";
+    eventType: EmailNotificationEvent;
     subject: string;
     text: string;
   };
@@ -99,6 +93,10 @@ function EmailTemplatePreview({
     total: "PHP 18,750.00",
     applicationReference: "APP-DEMO12345",
     supportReference: "SUP-DEMO12345",
+    requestReference: "REQ-DEMO12345",
+    requestType: "Early check-in",
+    propertyName: "Example Stay",
+    version: "2",
     status: "open",
   };
   try {

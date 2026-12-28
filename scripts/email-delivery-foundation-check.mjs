@@ -21,6 +21,10 @@ const nonBookingProposal = readFileSync(
   ),
   "utf8",
 );
+const stayRequestNotificationProposal = readFileSync(
+  new URL("../docs/managed-proposals/024_guest_stay_request_notifications.sql", import.meta.url),
+  "utf8",
+);
 const vendorApplicationProposal = readFileSync(
   new URL("../docs/managed-proposals/014_vendor_application_foundation.sql", import.meta.url),
   "utf8",
@@ -72,6 +76,11 @@ export async function runEmailDeliveryFoundationCheck(db) {
     sql.unsafe(proposalBody(nonBookingProposal, "Non-booking notification proposal")),
   );
   await db.begin((sql) =>
+    sql.unsafe(
+      proposalBody(stayRequestNotificationProposal, "Guest stay request notification proposal"),
+    ),
+  );
+  await db.begin((sql) =>
     sql.unsafe(proposalBody(emailPreferencesProposal, "Email notification preferences proposal")),
   );
   await db.begin((sql) =>
@@ -113,7 +122,7 @@ export async function runEmailDeliveryFoundationCheck(db) {
   assert.equal(initial.enabled, false);
   assert.equal(initial.pipelineAccepted, false);
   assert.equal(initial.senderEmail, "no-reply@example.invalid");
-  assert.equal(Object.keys(initial.templates).length, 15);
+  assert.equal(Object.keys(initial.templates).length, 20);
   await assert.rejects(
     ownerCall((sql) => sql`select public.read_notification_delivery_settings()`, "aal1"),
     /EMAIL_DELIVERY_ADMIN_MFA_REQUIRED/,
@@ -185,6 +194,21 @@ export async function runEmailDeliveryFoundationCheck(db) {
       'Please arrive at {{checkInTime}}.',1) as version`,
   );
   assert.equal(savedReminderTemplate[0].version, 2);
+  for (const eventType of [
+    "stay_request.submitted",
+    "stay_request.information_requested",
+    "stay_request.approved_pending_reconciliation",
+    "stay_request.declined",
+    "stay_request.withdrawn",
+  ]) {
+    const savedStayRequestTemplate = await ownerCall(
+      (sql) =>
+        sql`select public.save_notification_email_template(
+        ${eventType},'Request {{requestReference}} received',
+        'Your {{requestType}} for {{bookingReference}} at {{propertyName}} is {{status}} (version {{version}}).',1) as version`,
+    );
+    assert.equal(savedStayRequestTemplate[0].version, 2);
+  }
   await assert.rejects(
     ownerCall(
       (sql) =>
@@ -207,6 +231,14 @@ export async function runEmailDeliveryFoundationCheck(db) {
         sql`select public.save_notification_email_template(
         'booking.cancelled','Cancellation {{bookingReference}}',
         'Amount {{amount}} was refunded.',2)`,
+    ),
+    /EMAIL_NOTIFICATION_TEMPLATE_INVALID/,
+  );
+  await assert.rejects(
+    ownerCall(
+      (sql) =>
+        sql`select public.save_notification_email_template(
+        'stay_request.submitted','Request {{requestReference}}','Use {{recipientEmail}}.',1)`,
     ),
     /EMAIL_NOTIFICATION_TEMPLATE_INVALID/,
   );
@@ -240,13 +272,16 @@ export async function runEmailDeliveryFoundationCheck(db) {
       await db`select count(*)::int as count from public.notification_delivery_audit
         where actor_user_id=${owner}`
     )[0].count,
-    4,
+    9,
   );
 
   await db.unsafe(`update public.notification_outbox set failed_at=clock_timestamp()
     where event_type in ('payment.confirmed','booking.amended','booking.cancelled',
       'booking.confirmed','booking.check_in_reminder','booking.checked_in',
-      'booking.check_out_reminder','booking.checked_out','review.invitation')
+      'booking.check_out_reminder','booking.checked_out','review.invitation',
+      'stay_request.submitted','stay_request.information_requested',
+      'stay_request.approved_pending_reconciliation','stay_request.declined',
+      'stay_request.withdrawn')
       and delivered_at is null and failed_at is null`);
   const [booking] = await db`select id from public.bookings order by created_at desc limit 1`;
   assert(booking, "The disposable test database must contain one synthetic booking fixture.");
@@ -343,6 +378,147 @@ export async function runEmailDeliveryFoundationCheck(db) {
     await db`update public.bookings set status='confirmed' where id=${created.id}`;
     return created;
   };
+
+  const requestNoticeBooking = await makeConfirmedBooking("email-stay-request", 690);
+  const stayRequestKey = randomUUID();
+  const [stayRequestResult] = await guestCall(
+    (sql) =>
+      sql`select public.submit_guest_stay_request(
+        ${requestNoticeBooking.id},${stayRequestKey}::uuid,'early_check_in',
+        '{"requested_time":"13:00"}'::jsonb) as id`,
+  );
+  const stayRequestId = stayRequestResult.id;
+  const requestReference = `REQ-${stayRequestId.replaceAll("-", "").slice(0, 10).toUpperCase()}`;
+  const submittedStayNotice = await db`
+    select event_key,event_type,booking_id,recipient_user_id,payload
+    from public.notification_outbox
+    where event_type='stay_request.submitted' and recipient_user_id=${guest}
+      and payload->>'requestReference'=${requestReference}`;
+  assert.equal(submittedStayNotice.length, 1);
+  assert.equal(submittedStayNotice[0].booking_id, null);
+  assert.equal(submittedStayNotice[0].payload.bookingReference, requestNoticeBooking.reference);
+  assert.equal(submittedStayNotice[0].payload.requestType, "early_check_in");
+  assert.equal(submittedStayNotice[0].payload.status, "submitted");
+  assert.equal("message" in submittedStayNotice[0].payload, false);
+  assert.equal(
+    (
+      await guestCall(
+        (sql) =>
+          sql`select public.submit_guest_stay_request(
+            ${requestNoticeBooking.id},${stayRequestKey}::uuid,'early_check_in',
+            '{"requested_time":"13:00"}'::jsonb) as id`,
+      )
+    )[0].id,
+    stayRequestId,
+  );
+  assert.equal(
+    (
+      await db`select count(*)::int as count from public.notification_outbox
+        where event_key=${submittedStayNotice[0].event_key}`
+    )[0].count,
+    1,
+    "An idempotent request submission does not enqueue a second email.",
+  );
+  await ownerCall(
+    (sql) =>
+      sql`select public.review_guest_stay_request(
+        ${stayRequestId},1,'request_information','Please explain the requested arrival time.')`,
+  );
+  assert.equal(
+    (
+      await db`select count(*)::int as count from public.notification_outbox
+        where event_type='stay_request.information_requested'
+          and recipient_user_id=${guest} and payload->>'status'='information_requested'`
+    )[0].count,
+    1,
+  );
+  await guestCall(
+    (sql) =>
+      sql`select public.respond_guest_stay_request(
+        ${stayRequestId},2,'We need the earlier time for our travel connection.')`,
+  );
+  assert.equal(
+    (
+      await db`select count(*)::int as count from public.notification_outbox
+        where payload->>'requestReference'=${requestReference}`
+    )[0].count,
+    2,
+    "An applicant response remains available in the request history and does not send a duplicate submission email.",
+  );
+  await ownerCall(
+    (sql) =>
+      sql`select public.review_guest_stay_request(
+        ${stayRequestId},3,'approve_pending_reconciliation',null)`,
+  );
+  assert.equal(
+    (
+      await db`select count(*)::int as count from public.notification_outbox
+        where recipient_user_id=${guest} and payload->>'requestReference'=${requestReference}`
+    )[0].count,
+    3,
+    "Initial submission, information request, and staff decision each enqueue once.",
+  );
+
+  const [declinedRequestResult] = await guestCall(
+    (sql) =>
+      sql`select public.submit_guest_stay_request(
+        ${requestNoticeBooking.id},${randomUUID()}::uuid,'late_check_out',
+        '{"requested_time":"12:00"}'::jsonb) as id`,
+  );
+  const declinedRequestReference =
+    `REQ-${declinedRequestResult.id.replaceAll("-", "").slice(0, 10).toUpperCase()}`;
+  await ownerCall(
+    (sql) =>
+      sql`select public.review_guest_stay_request(
+        ${declinedRequestResult.id},1,'decline','The unit has a confirmed same-day arrival.')`,
+  );
+  assert.deepEqual(
+    Array.from(
+      await db`select event_type from public.notification_outbox
+        where payload->>'requestReference'=${declinedRequestReference}
+        order by event_type`,
+    ).map((row) => row.event_type),
+    ["stay_request.declined", "stay_request.submitted"],
+  );
+
+  const [withdrawnRequestResult] = await guestCall(
+    (sql) =>
+      sql`select public.submit_guest_stay_request(
+        ${requestNoticeBooking.id},${randomUUID()}::uuid,'guest_count',
+        '{"adults":2,"children":0,"infants":0}'::jsonb) as id`,
+  );
+  const withdrawnRequestReference =
+    `REQ-${withdrawnRequestResult.id.replaceAll("-", "").slice(0, 10).toUpperCase()}`;
+  await guestCall(
+    (sql) =>
+      sql`select public.withdraw_guest_stay_request(${withdrawnRequestResult.id},1)`,
+  );
+  assert.deepEqual(
+    Array.from(
+      await db`select event_type from public.notification_outbox
+        where payload->>'requestReference'=${withdrawnRequestReference}
+        order by event_type`,
+    ).map((row) => row.event_type),
+    ["stay_request.submitted", "stay_request.withdrawn"],
+  );
+
+  const demoStayRequestBooking = await makeConfirmedBooking("email-demo-stay-request", 695, true);
+  const [demoStayRequestResult] = await guestCall(
+    (sql) =>
+      sql`select public.submit_guest_stay_request(
+        ${demoStayRequestBooking.id},${randomUUID()}::uuid,'late_check_out',
+        '{"requested_time":"12:00"}'::jsonb) as id`,
+  );
+  const demoStayRequestReference =
+    `REQ-${demoStayRequestResult.id.replaceAll("-", "").slice(0, 10).toUpperCase()}`;
+  assert.equal(
+    (
+      await db`select count(*)::int as count from public.notification_outbox
+        where payload->>'requestReference'=${demoStayRequestReference}`
+    )[0].count,
+    0,
+    "Demo bookings do not enqueue guest stay request email.",
+  );
 
   const lifecycleBooking = await makeConfirmedBooking("email-lifecycle", 700);
   const confirmedNotice = await db`select event_key,payload from public.notification_outbox
@@ -450,6 +626,22 @@ export async function runEmailDeliveryFoundationCheck(db) {
         ${errorCode},${retryable}) as accepted`,
     );
 
+  const claimedStayRequestNotices = await serviceCall(
+    (sql) => sql`select * from public.claim_notification_email_batch(25,90)`,
+  );
+  const stayRequestClaims = claimedStayRequestNotices.filter((row) =>
+    row.event_type.startsWith("stay_request."),
+  );
+  assert.equal(stayRequestClaims.length, 7);
+  for (const row of stayRequestClaims) {
+    assert.equal(row.recipient_email, "email-guest@example.test");
+    assert.equal(row.booking_reference, row.payload.bookingReference);
+    assert.equal("message" in row.payload, false);
+  }
+  for (const row of claimedStayRequestNotices) {
+    assert.equal((await finish(row))[0].accepted, true);
+  }
+
   const successKey = `synthetic-email-success:${randomUUID()}`;
   const successId = await insertOutbox(successKey);
   const claims = await Promise.all([claim(), claim()]);
@@ -508,7 +700,7 @@ export async function runEmailDeliveryFoundationCheck(db) {
   );
 
   const history = await ownerCall(
-    (sql) => sql`select * from public.read_notification_delivery_history(20)`,
+    (sql) => sql`select * from public.read_notification_delivery_history(100)`,
   );
   const deliveredHistory = history.find((entry) => entry.event_key === successKey);
   assert.equal(deliveredHistory?.delivery_status, "sent");

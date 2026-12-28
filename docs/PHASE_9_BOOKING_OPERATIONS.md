@@ -60,7 +60,7 @@ idempotency-key conflict, active guest-request blocking, unpaid-ledger blocking,
 successful settled check-out and completion, no-show timing and inventory
 release, event audit, and direct-write denial. Email foundation tests verify
 that `checked_out` queues the existing checkout notice and `completed` queues
-the review invitation. Tests use synthetic identities and local data only.
+the review invitation. Proposal 024 queues deduplicated renter notices after request submission, staff information requests, approval, decline, and withdrawal. Applicant responses remain in the versioned request history and do not send a misleading second submission email. Tests verify template validation, recipient isolation, idempotent suppression, demo suppression, safe delivery claims, and exclusion of request messages from email payloads. Tests use synthetic identities and local data only.
 
 This evidence does not authorize a hosted schema change, enable a gate, prove
 hosted MFA/RLS behavior, or activate outbound delivery.
