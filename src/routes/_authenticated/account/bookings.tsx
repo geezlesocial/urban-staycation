@@ -9,6 +9,7 @@ import { formatDate, formatMoney, label, STATUS_LABELS, toISODate } from "@/lib/
 import {
   BOOKING_HISTORY_FILTERS,
   bookingHistoryCriteria,
+  latestBookingHistoryEvent,
   type BookingHistoryFilter,
 } from "@/lib/booking-history";
 
@@ -36,7 +37,9 @@ function Bookings() {
       const criteria = bookingHistoryCriteria(filter, toISODate(new Date()));
       let query = supabase
         .from("bookings")
-        .select("reference,status,arrival,departure,total_minor,currency,property:properties(name)")
+        .select(
+          "reference,status,arrival,departure,total_minor,currency,property:properties(name,check_in_time,check_out_time),booking_events(to_status,created_at)",
+        )
         .eq("user_id", userId)
         .order("arrival", { ascending: filter === "upcoming" || filter === "active" })
         .order("id");
@@ -115,31 +118,49 @@ function Bookings() {
       ) : (
         <>
           <ul className="mt-8 grid gap-4">
-            {q.data.slice(0, size).map((b) => (
-              <li
-                key={b.reference}
-                className="relative flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-5"
-              >
-                <div className="min-w-0">
-                  <h2 className="truncate font-sans text-base font-bold">
-                    <Link
-                      to="/booking/$reference"
-                      params={{ reference: b.reference }}
-                      className="after:absolute after:inset-0"
-                    >
-                      {b.property?.name ?? "Your stay"}
-                    </Link>
-                  </h2>
-                  <p className="text-sm text-muted-foreground">
-                    {formatDate(b.arrival)} to {formatDate(b.departure)}
-                  </p>
-                  <p className="mt-1 text-xs font-semibold text-primary">
-                    {label(STATUS_LABELS, b.status)} · {b.reference}
-                  </p>
-                </div>
-                <p className="text-lg font-extrabold">{formatMoney(b.total_minor, b.currency)}</p>
-              </li>
-            ))}
+            {q.data.slice(0, size).map((b) => {
+              const latestEvent = latestBookingHistoryEvent(b.booking_events);
+              return (
+                <li
+                  key={b.reference}
+                  className="relative flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-5"
+                >
+                  <div className="min-w-0">
+                    <h2 className="truncate font-sans text-base font-bold">
+                      <Link
+                        to="/booking/$reference"
+                        params={{ reference: b.reference }}
+                        className="after:absolute after:inset-0"
+                      >
+                        {b.property?.name ?? "Your stay"}
+                      </Link>
+                    </h2>
+                    <p className="text-sm text-muted-foreground">
+                      {formatDate(b.arrival)} to {formatDate(b.departure)}
+                    </p>
+                    {(b.status === "confirmed" || b.status === "checked_in") && b.property && (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Check-in {b.property.check_in_time.slice(0, 5)} · Check-out{" "}
+                        {b.property.check_out_time.slice(0, 5)} · property local time
+                      </p>
+                    )}
+                    <p className="mt-1 text-xs font-semibold text-primary">
+                      {label(STATUS_LABELS, b.status)} · {b.reference}
+                    </p>
+                    {latestEvent && (
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        Latest stay update: {bookingText(latestEvent.to_status)}
+                        <span aria-hidden="true"> · </span>
+                        <time dateTime={latestEvent.created_at}>
+                          {new Date(latestEvent.created_at).toLocaleString()}
+                        </time>
+                      </p>
+                    )}
+                  </div>
+                  <p className="text-lg font-extrabold">{formatMoney(b.total_minor, b.currency)}</p>
+                </li>
+              );
+            })}
           </ul>
           {(page > 0 || q.data.length > size) && (
             <nav aria-label="Booking history" className="mt-4 flex flex-wrap items-center gap-3">

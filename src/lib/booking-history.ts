@@ -15,6 +15,14 @@ export type BookingHistoryCriteria = {
   departureAfter?: string;
 };
 
+export type BookingHistoryEvent = { to_status: string; created_at: string };
+
+export function latestBookingHistoryEvent(events: BookingHistoryEvent[]) {
+  return (
+    [...events].sort((left, right) => right.created_at.localeCompare(left.created_at))[0] ?? null
+  );
+}
+
 /**
  * Booking history filters use persisted booking states and date-only stay boundaries.
  * `today` must be supplied by the caller so the query and its tests share one boundary.
@@ -31,7 +39,7 @@ export function bookingHistoryCriteria(
       };
     case "active":
       return {
-        statuses: ["confirmed"],
+        statuses: ["confirmed", "checked_in"],
         arrivalOnOrBefore: today,
         departureAfter: today,
       };

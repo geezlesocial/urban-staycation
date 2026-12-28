@@ -37,6 +37,10 @@ const emailDeadLetterProposal = readFileSync(
   new URL("../docs/managed-proposals/021_email_dead_letter_retry.sql", import.meta.url),
   "utf8",
 );
+const emailProviderWebhookProposal = readFileSync(
+  new URL("../docs/managed-proposals/028_email_provider_webhook_ingestion.sql", import.meta.url),
+  "utf8",
+);
 
 function proposalBody(source, label) {
   const lines = source.replace(/^\uFEFF/, "").split(/\r?\n/);
@@ -86,6 +90,7 @@ export async function runEmailDeliveryFoundationCheck(db) {
   await db.begin((sql) =>
     sql.unsafe(proposalBody(emailDeadLetterProposal, "Email dead-letter retry proposal")),
   );
+  await db.unsafe(emailProviderWebhookProposal);
 
   const [ownerRow] = await db`
     select r.user_id from public.user_roles r
@@ -109,6 +114,7 @@ export async function runEmailDeliveryFoundationCheck(db) {
       await sql`set local role ${sql(role)}`;
       await sql`select set_config('request.jwt.claim.sub',${user},true)`;
       await sql`select set_config('request.jwt.claim.aal',${aal},true)`;
+      await sql`select set_config('request.jwt.claim.role',${role},true)`;
       return action(sql);
     });
   const ownerCall = (action, aal = "aal2") => asRole("authenticated", owner, aal, action);
@@ -1008,5 +1014,99 @@ export async function runEmailDeliveryFoundationCheck(db) {
   );
   console.log(
     "PASS recipient-controlled optional email preferences and AAL2 dead-letter handling: default-on, own-account RPC access, optimistic version conflicts, no direct table access, delivery suppression/re-enable, audited explicit-rejection retry, and ambiguous-timeout replay denied",
+  );
+
+  const providerEventKey = `synthetic-resend-event:${randomUUID()}`;
+  const providerEventId = `synthetic-email:${randomUUID()}`;
+  const occurredAt = new Date().toISOString();
+  const payloadHash = "a".repeat(64);
+  const recordProviderEvent = (key, type, messageId, eventAt, digest) =>
+    serviceCall(
+      (sql) =>
+        sql`select public.record_notification_provider_event(
+          'resend',${key},${type},${messageId},${eventAt},${digest}) as inserted`,
+    );
+  const [providerEventInserted] = await recordProviderEvent(
+    providerEventKey,
+    "email.delivered",
+    providerEventId,
+    occurredAt,
+    payloadHash,
+  );
+  assert.equal(providerEventInserted.inserted, true);
+  const [providerEventDuplicate] = await recordProviderEvent(
+    providerEventKey,
+    "email.delivered",
+    providerEventId,
+    occurredAt,
+    payloadHash,
+  );
+  assert.equal(providerEventDuplicate.inserted, false);
+  await assert.rejects(
+    recordProviderEvent(
+      providerEventKey,
+      "email.bounced",
+      providerEventId,
+      occurredAt,
+      payloadHash,
+    ),
+    /EMAIL_PROVIDER_EVENT_IDEMPOTENCY_CONFLICT/,
+  );
+  await assert.rejects(
+    recordProviderEvent(
+      `bad:${randomUUID()}`,
+      "email.received",
+      providerEventId,
+      occurredAt,
+      payloadHash,
+    ),
+    /EMAIL_PROVIDER_EVENT_INVALID/,
+  );
+  await assert.rejects(
+    ownerCall(
+      (sql) =>
+        sql`select public.record_notification_provider_event(
+          'resend',${`unauthorized:${randomUUID()}`},'email.delivered',
+          ${providerEventId},${occurredAt},${payloadHash})`,
+    ),
+    /permission denied/,
+  );
+  await assert.rejects(
+    guestCall((sql) => sql`select * from public.read_notification_provider_events(50)`),
+    /EMAIL_DELIVERY_ADMIN_MFA_REQUIRED/,
+  );
+  const providerEvents = await ownerCall(
+    (sql) => sql`select * from public.read_notification_provider_events(50)`,
+  );
+  const acceptedProviderEvent = providerEvents.find(
+    (event) => event.provider_event_key === providerEventKey,
+  );
+  assert.equal(acceptedProviderEvent?.delivery_state, "delivered");
+  assert.equal(acceptedProviderEvent?.provider_message_id, providerEventId);
+  assert.equal("payload_sha256" in (acceptedProviderEvent ?? {}), false);
+  assert.equal("recipient_email" in (acceptedProviderEvent ?? {}), false);
+  const providerWebhookRights = await db`
+    select has_table_privilege('service_role',
+        'public.notification_provider_events','select') as worker_table_read,
+      has_table_privilege('service_role',
+        'public.notification_provider_events','insert') as worker_table_insert,
+      has_function_privilege('service_role',
+        'public.record_notification_provider_event(text,text,text,text,timestamp with time zone,text)',
+        'execute') as worker_rpc_execute,
+      has_function_privilege('service_role',
+        'public.read_notification_provider_events(integer)',
+        'execute') as worker_read_rpc_execute,
+      has_function_privilege('authenticated',
+        'public.record_notification_provider_event(text,text,text,text,timestamp with time zone,text)',
+        'execute') as user_rpc_execute`;
+  assert.deepEqual(providerWebhookRights[0], {
+    worker_table_read: false,
+    worker_table_insert: false,
+    worker_rpc_execute: true,
+    worker_read_rpc_execute: false,
+    user_rpc_execute: false,
+  });
+  console.log(
+    "PASS email provider webhook storage: synthetic event persistence, exact duplicate suppression, changed-content conflict, unsupported-event rejection, AAL2 diagnostics and no direct service-role table access",
   );
 }

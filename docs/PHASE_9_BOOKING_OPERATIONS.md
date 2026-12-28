@@ -94,6 +94,24 @@ checked_out -> completed` and `confirmed -> no_show`, with terminal states
   history reads, directory MFA and tenant isolation, directory ACLs, and each
   task decision event. No provider delivery is attempted.
 
+### Resend provider delivery diagnostics — Proposal 028
+
+- A disabled-by-default callback contract verifies Resend's Svix signature
+  against the exact bounded request bytes, allows current/previous secret
+  rotation, and rejects stale, future-dated, malformed, or altered requests.
+- Only normalized event metadata and a body digest are persisted. Event IDs
+  are idempotent; reusing an ID with changed contents fails. Callbacks update
+  diagnostic history only and cannot change booking, payment, refund, outbox
+  retry, or preference state.
+- The callback writer uses a service-only RPC with no direct table access.
+  AAL2 global managers can read normalized event history; worker and
+  ordinary-user reads are denied. Proposal 028 is local-only and unapplied.
+- Postmark callback intake remains unimplemented because it needs a separate
+  HTTPS, Basic Auth, ingress IP allowlist, and replay-protection design.
+- Synthetic signature, rotation, tampering, timestamp, payload normalization,
+  duplicate, conflict, unsupported-event, and SQL ACL checks use local
+  fixtures only. No email is sent.
+
 ## Disposable PostgreSQL evidence
 
 The repository's isolated PostgreSQL 17.6 harness applies proposals 022 and 023. Proposal 022 covers identity ownership, malformed requests, concurrent
@@ -128,15 +146,18 @@ hosted MFA/RLS behavior, or activate outbound delivery.
   security-deposit settlement.
 - Reservation change requests still need a reviewed quote, inventory and
   settlement reconciliation transaction. Refund requests do not issue refunds.
-- The admin desk has state-aware operation controls; renter screens still need
-  fuller arrival/check-out instructions and operational decision history. The
-  vendor operations UI remains blocked by its existing marketplace gate.
-- Proposals 016–021 and 024–026 provide a disabled transactional email
+- The admin desk has state-aware operation controls. Renter booking cards now
+  include property-local check-in/check-out times and the latest status event;
+  full request history and host-provided arrival/access instructions still need
+  a dedicated booking-detail flow. The vendor operations UI remains blocked by
+  its existing marketplace gate.
+- Proposals 016–021 and 024–028 provide a disabled transactional email
   foundation, booking and stay-request events, account preferences, audited
-  retry protections, and operational task notices. Sender and domain
-  verification, synthetic test email, signed provider webhooks, richer delivery
-  diagnostics, and provider delivery acceptance remain open. Refund notices
-  are intentionally blocked until a reconciled refund contract exists.
+  retry protections, operational task notices, and disabled Resend delivery
+  diagnostics. Sender/domain verification, an authorized synthetic test-email
+  workflow, provider configuration acceptance, and Postmark callback intake
+  remain open. Refund notices are intentionally blocked until a reconciled
+  refund contract exists.
   Ambiguous provider outcomes must never be retried automatically.
 - The booking transition requires settled ledger total to equal the quoted
   amount exactly. Any future fees, deposits, refunds, or credits need a

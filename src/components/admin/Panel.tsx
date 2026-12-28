@@ -867,7 +867,9 @@ function Content({
     case "notifications":
       return (
         <>
-          {data.section === "bookings" && <OperationsSchedule schedule={data.operationsSchedule} />}
+          {data.section === "bookings" && data.operationsSchedule && (
+            <OperationsSchedule schedule={data.operationsSchedule} />
+          )}
           {data.section === "notifications" && (
             <p>Booking requests and arrivals awaiting a host decision</p>
           )}
@@ -1435,6 +1437,42 @@ function Content({
                         </div>
                       ))}
                     </div>
+                  )}
+                </section>
+                <section aria-labelledby="provider-email-events" className="space-y-3">
+                  <h3 id="provider-email-events" className="font-semibold">
+                    Provider delivery events
+                  </h3>
+                  {!data.emailSettings.providerEventsAvailable ? (
+                    <p className="text-sm text-muted-foreground">
+                      Signed Resend event intake is disabled until its managed database and server
+                      acceptance gates pass. Postmark callbacks need a separate HTTPS, Basic Auth,
+                      and ingress IP allowlist review.
+                    </p>
+                  ) : data.emailSettings.providerEvents.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">
+                      No authenticated provider delivery events recorded.
+                    </p>
+                  ) : (
+                    <ol className="divide-y rounded-xl border">
+                      {data.emailSettings.providerEvents.map((entry) => (
+                        <li
+                          className="grid gap-1 p-3 text-sm sm:grid-cols-[1fr_auto]"
+                          key={entry.provider_event_key}
+                        >
+                          <span>
+                            <span className="font-medium">{entry.provider_event_type}</span>
+                            <span className="text-muted-foreground"> · {entry.delivery_state}</span>
+                          </span>
+                          <time
+                            className="text-xs text-muted-foreground"
+                            dateTime={entry.occurred_at}
+                          >
+                            {new Date(entry.occurred_at).toLocaleString()}
+                          </time>
+                        </li>
+                      ))}
+                    </ol>
                   )}
                 </section>
               </>

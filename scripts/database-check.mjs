@@ -108,7 +108,7 @@ try {
       unique(provider,provider_id));
     create table auth.mfa_factors(user_id uuid references auth.users(id),status text,factor_type text);
     create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
-    create function auth.jwt() returns jsonb language sql stable as $$select jsonb_build_object('aal',current_setting('request.jwt.claim.aal',true))$$;
+    create function auth.jwt() returns jsonb language sql stable as $$select jsonb_build_object('aal',current_setting('request.jwt.claim.aal',true),'role',current_setting('request.jwt.claim.role',true))$$;
     grant usage on schema auth to authenticated,anon;
     create schema realtime;
     create table realtime.messages(extension text not null,topic text not null,payload jsonb not null default '{}'::jsonb);

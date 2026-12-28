@@ -65,6 +65,32 @@ const emailHistorySchema = z.array(
     can_manual_retry: z.boolean().optional(),
   }),
 );
+const emailProviderEventsSchema = z.array(
+  z.object({
+    provider_event_key: z.string(),
+    provider_event_type: z.enum([
+      "email.sent",
+      "email.delivered",
+      "email.delivery_delayed",
+      "email.bounced",
+      "email.complained",
+      "email.failed",
+      "email.suppressed",
+    ]),
+    provider_message_id: z.string(),
+    delivery_state: z.enum([
+      "accepted",
+      "delivered",
+      "delayed",
+      "bounced",
+      "complained",
+      "failed",
+      "suppressed",
+    ]),
+    occurred_at: z.string(),
+    received_at: z.string(),
+  }),
+);
 
 type EmailRpcError = { code?: string; message?: string };
 type EmailRpc = (
@@ -1059,6 +1085,8 @@ export async function loadAdmin(
             status: "ready";
             settings: z.infer<typeof emailSettingsSnapshotSchema>;
             history: z.infer<typeof emailHistorySchema>;
+            providerEvents: z.infer<typeof emailProviderEventsSchema>;
+            providerEventsAvailable: boolean;
           }
         | { status: "not_installed" }
         | { status: "mfa_required" };
@@ -1072,10 +1100,26 @@ export async function loadAdmin(
         const parsedHistory = emailHistorySchema.safeParse(historyResult.data);
         if (historyResult.error || !parsedHistory.success)
           throw new Error("Email delivery history could not be loaded.");
+        const providerEventsAvailable =
+          process.env["EMAIL_PROVIDER_WEBHOOK_RPC_READY"] === "true" && currentPolicy().allowed;
+        let providerEvents: z.infer<typeof emailProviderEventsSchema> = [];
+        if (providerEventsAvailable) {
+          const providerEventsResult = await emailRpc(caller, "read_notification_provider_events", {
+            p_limit: 50,
+          });
+          const parsedProviderEvents = emailProviderEventsSchema.safeParse(
+            providerEventsResult.data,
+          );
+          if (providerEventsResult.error || !parsedProviderEvents.success)
+            throw new Error("Provider webhook diagnostics could not be loaded.");
+          providerEvents = parsedProviderEvents.data;
+        }
         emailSettings = {
           status: "ready",
           settings: parsedEmailSettings.data,
           history: parsedHistory.data,
+          providerEvents,
+          providerEventsAvailable,
         };
       } else if (emailResult.error.message?.includes("EMAIL_DELIVERY_ADMIN_MFA_REQUIRED")) {
         emailSettings = { status: "mfa_required" };

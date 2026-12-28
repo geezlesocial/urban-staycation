@@ -37,6 +37,7 @@ import { Route as AuthenticatedAdminVendorApplicationsRouteImport } from './rout
 import { Route as ApiInternalEmailWorkerRouteImport } from './routes/api/internal/email-worker'
 import { Route as ApiPublicCmsMediaIdRouteImport } from './routes/api/public/cms-media/$id'
 import { Route as ApiPublicWebhooksPaymongoRouteImport } from './routes/api/public/webhooks/paymongo'
+import { Route as ApiPublicWebhooksResendEmailRouteImport } from './routes/api/public/webhooks/resend-email'
 import { Route as ApiPublicPhotosPropertyIdNameRouteImport } from './routes/api/public/photos/$propertyId/$name'
 
 const IndexRoute = IndexRouteImport.update({
@@ -189,6 +190,12 @@ const ApiPublicWebhooksPaymongoRoute =
     path: '/api/public/webhooks/paymongo',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicWebhooksResendEmailRoute =
+  ApiPublicWebhooksResendEmailRouteImport.update({
+    id: '/api/public/webhooks/resend-email',
+    path: '/api/public/webhooks/resend-email',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicPhotosPropertyIdNameRoute =
   ApiPublicPhotosPropertyIdNameRouteImport.update({
     id: '/api/public/photos/$propertyId/$name',
@@ -224,6 +231,7 @@ export interface FileRoutesByFullPath {
   '/admin/': typeof AuthenticatedAdminIndexRoute
   '/api/public/cms-media/$id': typeof ApiPublicCmsMediaIdRoute
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
+  '/api/public/webhooks/resend-email': typeof ApiPublicWebhooksResendEmailRoute
   '/api/public/photos/$propertyId/$name': typeof ApiPublicPhotosPropertyIdNameRoute
 }
 export interface FileRoutesByTo {
@@ -253,6 +261,7 @@ export interface FileRoutesByTo {
   '/admin': typeof AuthenticatedAdminIndexRoute
   '/api/public/cms-media/$id': typeof ApiPublicCmsMediaIdRoute
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
+  '/api/public/webhooks/resend-email': typeof ApiPublicWebhooksResendEmailRoute
   '/api/public/photos/$propertyId/$name': typeof ApiPublicPhotosPropertyIdNameRoute
 }
 export interface FileRoutesById {
@@ -285,6 +294,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
   '/api/public/cms-media/$id': typeof ApiPublicCmsMediaIdRoute
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
+  '/api/public/webhooks/resend-email': typeof ApiPublicWebhooksResendEmailRoute
   '/api/public/photos/$propertyId/$name': typeof ApiPublicPhotosPropertyIdNameRoute
 }
 export interface FileRouteTypes {
@@ -317,6 +327,7 @@ export interface FileRouteTypes {
     | '/admin/'
     | '/api/public/cms-media/$id'
     | '/api/public/webhooks/paymongo'
+    | '/api/public/webhooks/resend-email'
     | '/api/public/photos/$propertyId/$name'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -346,6 +357,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/api/public/cms-media/$id'
     | '/api/public/webhooks/paymongo'
+    | '/api/public/webhooks/resend-email'
     | '/api/public/photos/$propertyId/$name'
   id:
     | '__root__'
@@ -377,6 +389,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/'
     | '/api/public/cms-media/$id'
     | '/api/public/webhooks/paymongo'
+    | '/api/public/webhooks/resend-email'
     | '/api/public/photos/$propertyId/$name'
   fileRoutesById: FileRoutesById
 }
@@ -396,6 +409,7 @@ export interface RootRouteChildren {
   ApiInternalEmailWorkerRoute: typeof ApiInternalEmailWorkerRoute
   ApiPublicCmsMediaIdRoute: typeof ApiPublicCmsMediaIdRoute
   ApiPublicWebhooksPaymongoRoute: typeof ApiPublicWebhooksPaymongoRoute
+  ApiPublicWebhooksResendEmailRoute: typeof ApiPublicWebhooksResendEmailRoute
   ApiPublicPhotosPropertyIdNameRoute: typeof ApiPublicPhotosPropertyIdNameRoute
 }
 
@@ -597,6 +611,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicWebhooksPaymongoRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/webhooks/resend-email': {
+      id: '/api/public/webhooks/resend-email'
+      path: '/api/public/webhooks/resend-email'
+      fullPath: '/api/public/webhooks/resend-email'
+      preLoaderRoute: typeof ApiPublicWebhooksResendEmailRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/photos/$propertyId/$name': {
       id: '/api/public/photos/$propertyId/$name'
       path: '/api/public/photos/$propertyId/$name'
@@ -680,6 +701,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiInternalEmailWorkerRoute: ApiInternalEmailWorkerRoute,
   ApiPublicCmsMediaIdRoute: ApiPublicCmsMediaIdRoute,
   ApiPublicWebhooksPaymongoRoute: ApiPublicWebhooksPaymongoRoute,
+  ApiPublicWebhooksResendEmailRoute: ApiPublicWebhooksResendEmailRoute,
   ApiPublicPhotosPropertyIdNameRoute: ApiPublicPhotosPropertyIdNameRoute,
 }
 export const routeTree = rootRouteImport
