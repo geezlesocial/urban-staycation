@@ -7,12 +7,14 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-node_modules
+node_modules*/
 dist
 dist-ssr
 .env
 .env.local
-.env.*.local
+.env.*
+!.env.example
+!.env.*.example
 .cms-service-key.dpapi
 .output
 .output-windows
@@ -21,6 +23,13 @@ dist-ssr
 .tanstack/**
 .nitro
 *.local
+*.dump
+*.dump.gz
+*.backup
+*.backup.gz
+*.hc
+private-recovery/
+recovery-artifacts/
 
 # Wrangler / Cloudflare
 .wrangler/

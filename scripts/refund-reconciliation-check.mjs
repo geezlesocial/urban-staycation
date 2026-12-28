@@ -6,9 +6,14 @@ const proposal = readFileSync(
   new URL("../docs/managed-proposals/030_refund_reconciliation_foundation.sql", import.meta.url),
   "utf8",
 );
+const attemptProposal = readFileSync(
+  new URL("../docs/managed-proposals/032_refund_attempt_quarantine.sql", import.meta.url),
+  "utf8",
+);
 
 export async function runRefundReconciliationCheck(db) {
   await db.unsafe(proposal);
+  await db.unsafe(attemptProposal);
   // Earlier worker tests deliberately turn the pipeline on in this disposable
   // database; reset both synthetic gates before exercising refund behavior.
   await db.unsafe(`update public.notification_delivery_settings
@@ -187,11 +192,32 @@ export async function runRefundReconciliationCheck(db) {
     ),
     /REFUND_PROVIDER_AMOUNT_OR_CURRENCY_MISMATCH/,
   );
+  const [processing] = await service(
+    (sql) => sql`select public.record_booking_refund_provider_result(
+      ${refund.id},'evt-refund-processing','re_synthetic',5000,'PHP','processing',${"e".repeat(64)}) as result`,
+  );
+  assert.equal(processing.result, "processing");
+  assert.deepEqual(
+    (
+      await db`select resolution_state,outcome_code from public.booking_refund_attempts
+      where refund_id=${refund.id}`
+    )[0],
+    { resolution_state: "processing", outcome_code: "provider_response" },
+    "A nonterminal provider response updates the attempt even though the refund remains processing.",
+  );
   const [settled] = await service(
     (sql) => sql`select public.record_booking_refund_provider_result(
       ${refund.id},'evt-refund-settled','re_synthetic',5000,'PHP','completed',${"c".repeat(64)}) as result`,
   );
   assert.equal(settled.result, "completed");
+  assert.deepEqual(
+    (
+      await db`select resolution_state,outcome_code from public.booking_refund_attempts
+      where refund_id=${refund.id}`
+    )[0],
+    { resolution_state: "completed", outcome_code: "provider_response" },
+    "The one-shot attempt records the provider-confirmed terminal result without storing a raw payload.",
+  );
   const [duplicate] = await service(
     (sql) => sql`select public.record_booking_refund_provider_result(
       ${refund.id},'evt-refund-settled','re_synthetic',5000,'PHP','completed',${"c".repeat(64)}) as result`,
@@ -244,6 +270,44 @@ export async function runRefundReconciliationCheck(db) {
     ).length === 1,
     "The full captured amount may be reserved when the booked policy permits it.",
   );
+  const concurrentClaims = await Promise.allSettled([
+    service((sql) => sql`select * from public.claim_booking_refund(${fullRefund.id})`),
+    service((sql) => sql`select * from public.claim_booking_refund(${fullRefund.id})`),
+  ]);
+  assert.equal(
+    concurrentClaims.filter((result) => result.status === "fulfilled").length,
+    1,
+    "A concurrent worker race must produce one atomic claim.",
+  );
+  assert.equal(
+    concurrentClaims.filter((result) => result.status === "rejected").length,
+    1,
+    "The losing worker must stop before provider submission.",
+  );
+  const [quarantined] = await service(
+    (sql) => sql`select public.quarantine_booking_refund_attempt(
+      ${fullRefund.id},'provider_outcome_unknown') as status`,
+  );
+  assert.equal(quarantined.status, "review");
+  assert.deepEqual(
+    (
+      await db`select r.status,r.provider_refund_ref,a.resolution_state,a.outcome_code
+      from public.booking_refunds r join public.booking_refund_attempts a on a.refund_id=r.id
+      where r.id=${fullRefund.id}`
+    )[0],
+    {
+      status: "review",
+      provider_refund_ref: null,
+      resolution_state: "review",
+      outcome_code: "provider_outcome_unknown",
+    },
+    "Ambiguous outcomes must be quarantined without fabricating a provider reference.",
+  );
+  await assert.rejects(
+    service((sql) => sql`select * from public.claim_booking_refund(${fullRefund.id})`),
+    /REFUND_NOT_CLAIMABLE/,
+    "A quarantined outcome must not be automatically retried.",
+  );
   const [refundTemplateVersion] = await admin(
     (sql) => sql`select public.save_notification_email_template(
       'booking.refund_settled','Refund confirmed {{bookingReference}}',
@@ -276,10 +340,21 @@ export async function runRefundReconciliationCheck(db) {
       await db`select
       has_table_privilege('authenticated','public.booking_refunds','select') as user_table_read,
       has_table_privilege('service_role','public.booking_refunds','select') as service_table_read,
+      has_table_privilege('authenticated','public.booking_refund_attempts','select') as user_attempt_read,
       has_function_privilege('authenticated','public.claim_booking_refund(uuid)','execute') as user_claim,
-      has_function_privilege('service_role','public.claim_booking_refund(uuid)','execute') as service_claim`
+      has_function_privilege('service_role','public.claim_booking_refund(uuid)','execute') as service_claim,
+      has_function_privilege('authenticated','public.quarantine_booking_refund_attempt(uuid,text)','execute') as user_quarantine,
+      has_function_privilege('service_role','public.quarantine_booking_refund_attempt(uuid,text)','execute') as service_quarantine`
     )[0],
-    { user_table_read: false, service_table_read: false, user_claim: false, service_claim: true },
+    {
+      user_table_read: false,
+      service_table_read: false,
+      user_attempt_read: false,
+      user_claim: false,
+      service_claim: true,
+      user_quarantine: false,
+      service_quarantine: true,
+    },
   );
   const [emailSettings] = await service(
     (sql) => sql`select public.read_notification_email_worker_config() as config`,
@@ -287,6 +362,6 @@ export async function runRefundReconciliationCheck(db) {
   assert.equal(emailSettings.config.enabled, false);
   assert.equal(emailSettings.config.pipelineAccepted, false);
   console.log(
-    "PASS refund reconciliation: idempotent renter requests and withdrawal, AAL2 review, full/partial booked-policy caps, concurrent cumulative reservation, no duplicate provider claim, exact provider reconciliation, settlement-only outbox, template validation, least-privilege ACLs and closed delivery gates",
+    "PASS refund reconciliation: idempotent renter requests and withdrawal, AAL2 review, full/partial booked-policy caps, concurrent cumulative reservation and claim, exact provider reconciliation, ambiguous-result quarantine without fabricated references or retry, settlement-only outbox, template validation, least-privilege ACLs and closed delivery gates",
   );
 }
