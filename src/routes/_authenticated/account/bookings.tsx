@@ -5,12 +5,13 @@ import { useRef, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
-import { formatDate, formatMoney, label, STATUS_LABELS, toISODate } from "@/lib/format";
+import { formatDate, formatMoney, label, STATUS_LABELS } from "@/lib/format";
 import {
   BOOKING_HISTORY_FILTERS,
   bookingHistoryCriteria,
   formatBookingHistoryTime,
   latestBookingHistoryEvent,
+  propertyLocalDate,
   type BookingHistoryFilter,
 } from "@/lib/booking-history";
 import {
@@ -43,7 +44,34 @@ function Bookings() {
     refetchInterval: 30000,
     gcTime: 0,
     queryFn: async () => {
-      const criteria = bookingHistoryCriteria(filter, toISODate(new Date()));
+      const propertyDates = new Map<string, string>();
+      if (filter === "upcoming" || filter === "active") {
+        const statuses =
+          filter === "upcoming"
+            ? ["hold", "pending_request", "awaiting_payment", "confirmed"]
+            : ["confirmed", "checked_in"];
+        const { data: references, error: referencesError } = await supabase
+          .from("bookings")
+          .select("property_id")
+          .eq("user_id", userId)
+          .in("status", statuses);
+        if (referencesError) throw referencesError;
+        const propertyIds = [...new Set((references ?? []).map((item) => item.property_id))];
+        if (!propertyIds.length) return [];
+        const { data: properties, error: propertiesError } = await supabase
+          .from("properties")
+          .select("id,timezone")
+          .in("id", propertyIds);
+        if (propertiesError) throw propertiesError;
+        const timeZones = new Map(
+          (properties ?? []).map((property) => [property.id, property.timezone]),
+        );
+        const now = new Date();
+        for (const propertyId of propertyIds)
+          propertyDates.set(propertyId, propertyLocalDate(now, timeZones.get(propertyId)));
+      }
+      const criteria = bookingHistoryCriteria(filter, propertyDates);
+      if ((filter === "upcoming" || filter === "active") && !criteria.propertyDateFilter) return [];
       let query = supabase
         .from("bookings")
         .select(
@@ -53,11 +81,7 @@ function Bookings() {
         .order("arrival", { ascending: filter === "upcoming" || filter === "active" })
         .order("id");
       if (criteria.statuses) query = query.in("status", [...criteria.statuses]);
-      if (criteria.confirmedArrivalAfter) {
-        query = query.or(`status.neq.confirmed,arrival.gt.${criteria.confirmedArrivalAfter}`);
-      }
-      if (criteria.arrivalOnOrBefore) query = query.lte("arrival", criteria.arrivalOnOrBefore);
-      if (criteria.departureAfter) query = query.gt("departure", criteria.departureAfter);
+      if (criteria.propertyDateFilter) query = query.or(criteria.propertyDateFilter);
       const { data, error } = await query.range(page * size, (page + 1) * size);
       if (error) throw error;
       const rows = data ?? [];

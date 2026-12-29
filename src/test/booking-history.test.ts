@@ -5,7 +5,11 @@ import {
   formatBookingHistoryTime,
   guestBookingHistory,
   latestBookingHistoryEvent,
+  propertyLocalDate,
 } from "@/lib/booking-history";
+
+const manilaProperty = "9c3b2f3d-55e9-4b02-9c3b-49e7498fba02";
+const londonProperty = "7d2bdc83-d667-41ab-8644-f8ea0a0f2f52";
 
 describe("booking history filters", () => {
   it("exposes all renter booking categories", () => {
@@ -18,18 +22,33 @@ describe("booking history filters", () => {
     ]);
   });
 
-  it("filters upcoming stays by an open booking state and excludes today's confirmed stays", () => {
-    expect(bookingHistoryCriteria("upcoming", "2026-12-27")).toEqual({
+  it("filters upcoming stays using each property's local calendar date", () => {
+    expect(
+      bookingHistoryCriteria(
+        "upcoming",
+        new Map([
+          [manilaProperty, "2026-12-28"],
+          [londonProperty, "2026-12-27"],
+        ]),
+      ),
+    ).toEqual({
       statuses: ["hold", "pending_request", "awaiting_payment", "confirmed"],
-      confirmedArrivalAfter: "2026-12-27",
+      propertyDateFilter: [
+        `and(property_id.eq.${manilaProperty},status.neq.confirmed)`,
+        `and(property_id.eq.${manilaProperty},status.eq.confirmed,arrival.gt.2026-12-28)`,
+        `and(property_id.eq.${londonProperty},status.neq.confirmed)`,
+        `and(property_id.eq.${londonProperty},status.eq.confirmed,arrival.gt.2026-12-27)`,
+      ].join(","),
     });
   });
 
-  it("filters active stays to confirmed and checked-in reservations spanning today", () => {
-    expect(bookingHistoryCriteria("active", "2026-12-27")).toEqual({
+  it("keeps overdue checked-in stays active and bounds confirmed stays by local dates", () => {
+    expect(bookingHistoryCriteria("active", new Map([[manilaProperty, "2026-12-28"]]))).toEqual({
       statuses: ["confirmed", "checked_in"],
-      arrivalOnOrBefore: "2026-12-27",
-      departureAfter: "2026-12-27",
+      propertyDateFilter: [
+        `and(property_id.eq.${manilaProperty},status.eq.checked_in)`,
+        `and(property_id.eq.${manilaProperty},status.eq.confirmed,arrival.lte.2026-12-28,departure.gt.2026-12-28)`,
+      ].join(","),
     });
   });
 
@@ -69,15 +88,33 @@ describe("booking history filters", () => {
   });
 
   it("keeps completed and cancelled views tied to persisted terminal states", () => {
-    expect(bookingHistoryCriteria("completed", "2026-12-27")).toEqual({
+    expect(bookingHistoryCriteria("completed", new Map())).toEqual({
       statuses: ["completed"],
     });
-    expect(bookingHistoryCriteria("cancelled", "2026-12-27")).toEqual({
+    expect(bookingHistoryCriteria("cancelled", new Map())).toEqual({
       statuses: ["cancelled"],
     });
   });
 
   it("leaves the all-bookings query unfiltered", () => {
-    expect(bookingHistoryCriteria("all", "2026-12-27")).toEqual({});
+    expect(bookingHistoryCriteria("all", new Map())).toEqual({});
+  });
+
+  it("ignores malformed property IDs and calendar dates in filter construction", () => {
+    expect(
+      bookingHistoryCriteria(
+        "active",
+        new Map([
+          ["not-a-uuid", "2026-12-28"],
+          [manilaProperty, "not-a-date"],
+        ]),
+      ),
+    ).toEqual({ statuses: ["confirmed", "checked_in"], propertyDateFilter: "" });
+  });
+
+  it("computes the property's local date and falls back to UTC for unknown zones", () => {
+    const now = new Date("2026-12-29T16:30:00.000Z");
+    expect(propertyLocalDate(now, "Asia/Manila")).toBe("2026-12-30");
+    expect(propertyLocalDate(now, "Invalid/Zone")).toBe("2026-12-29");
   });
 });
