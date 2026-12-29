@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { createClient } from "@supabase/supabase-js";
+import sharp from "sharp";
 import { z } from "zod";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { checked, requireStaff, type Caller } from "./access.server";
@@ -9,10 +12,159 @@ import { limitActions } from "./policy.server";
 import { isServiceRoleSupabaseKey } from "./supabase-key";
 import {
   issueMediaUploadTicket,
+  mediaUploadSigningConfigured,
   mediaUploadMaxBytes,
-  privateImageBucketReady,
   verifyMediaUploadTicket,
 } from "./media-upload-session.server";
+
+const maxImagePixels = 25_000_000;
+const maxImageDimension = 8192;
+
+function propertyMediaStorageClient() {
+  const url = process.env["SUPABASE_URL"];
+  const key = process.env["PROPERTY_MEDIA_SERVICE_ROLE_KEY"];
+  if (
+    !url ||
+    !key ||
+    !isServiceRoleSupabaseKey(key) ||
+    process.env["PROPERTY_MEDIA_CREDENTIAL_APPROVED"] !== "true" ||
+    (key === process.env["SUPABASE_SERVICE_ROLE_KEY"] &&
+      !(
+        process.env["URBAN_ENV"] === "test" &&
+        process.env["PROPERTY_MEDIA_ALLOW_SYNTHETIC_KEY_REUSE"] === "true"
+      ))
+  )
+    throw new Error("A separately approved property-media server credential is not configured.");
+  return createClient(url, key, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+}
+
+function propertyMediaServerReady() {
+  return (
+    Boolean(process.env["SUPABASE_URL"]) &&
+    Boolean(process.env["PROPERTY_MEDIA_SERVICE_ROLE_KEY"]) &&
+    isServiceRoleSupabaseKey(process.env["PROPERTY_MEDIA_SERVICE_ROLE_KEY"]) &&
+    process.env["PROPERTY_MEDIA_CREDENTIAL_APPROVED"] === "true" &&
+    (process.env["PROPERTY_MEDIA_SERVICE_ROLE_KEY"] !==
+      process.env["SUPABASE_SERVICE_ROLE_KEY"] ||
+      (process.env["URBAN_ENV"] === "test" &&
+        process.env["PROPERTY_MEDIA_ALLOW_SYNTHETIC_KEY_REUSE"] === "true"))
+  );
+}
+
+type GalleryRpcError = { message?: string; code?: string };
+type GalleryRpcClient = {
+  rpc: (
+    name: string,
+    args: Record<string, unknown>,
+  ) => Promise<{ data: unknown; error: GalleryRpcError | null }>;
+};
+
+type PropertyMediaAsset = {
+  id: string;
+  property_id: string | null;
+  bucket: string;
+  object_path: string;
+  processing_status: string;
+  publication_status: string;
+  visibility: string;
+};
+type PropertyMediaAssetReader = {
+  from: (table: "media_assets") => {
+    select: (columns: string) => {
+      in: (
+        column: "id",
+        values: string[],
+      ) => PromiseLike<{ data: PropertyMediaAsset[] | null; error: { message?: string } | null }>;
+      eq: (
+        column: "id",
+        value: string,
+      ) => {
+        maybeSingle: () => PromiseLike<{
+          data: PropertyMediaAsset | null;
+          error: { message?: string } | null;
+        }>;
+      };
+    };
+  };
+};
+
+async function galleryRpc(caller: Caller, name: string, args: Record<string, unknown>) {
+  const client = caller.supabase as unknown as GalleryRpcClient;
+  const result = await client.rpc(name, args);
+  if (result.error) {
+    if (result.error.message?.includes("PROPERTY_GALLERY_STALE_VERSION"))
+      throw new Error("This gallery changed in another session. Refresh and apply your edit again.");
+    if (result.error.message?.includes("FORBIDDEN"))
+      throw new Error("You no longer have permission to manage this property gallery.");
+    throw new Error("The property gallery was not changed. Refresh and check its current state.");
+  }
+  return result.data;
+}
+
+async function trustedGalleryRpc(name: string, args: Record<string, unknown>) {
+  const client = propertyMediaStorageClient() as unknown as GalleryRpcClient;
+  const result = await client.rpc(name, args);
+  if (result.error) {
+    if (result.error.message?.includes("PROPERTY_GALLERY_STALE_VERSION"))
+      throw new Error("This gallery changed in another session. Refresh and apply your edit again.");
+    if (result.error.message?.includes("FORBIDDEN"))
+      throw new Error("You no longer have permission to manage this property gallery.");
+    throw new Error("The property gallery was not changed. Refresh and check its current state.");
+  }
+  return result.data;
+}
+
+const galleryResultSchema = z.object({
+  updated_at: z.iso.datetime({ offset: true }),
+  image_id: z.uuid().nullable().optional(),
+  purge_job_id: z.uuid().nullable().optional(),
+  purge_job_ids: z.array(z.uuid()).optional(),
+});
+
+async function decodeAndSanitizeImage(input: Buffer, expectedType: string) {
+  const decoder = sharp(input, { failOn: "warning", limitInputPixels: maxImagePixels });
+  const metadata = await decoder.metadata();
+  const expectedFormat = expectedType === "image/jpeg" ? "jpeg" : expectedType.slice("image/".length);
+  if (
+    metadata.format !== expectedFormat
+  )
+    throw new Error("The uploaded file type does not match its decoded image format.");
+  const width = metadata.width ?? 0;
+  const height = metadata.height ?? 0;
+  if (
+    width < 1 ||
+    height < 1 ||
+    width > maxImageDimension ||
+    height > maxImageDimension ||
+    width * height > maxImagePixels ||
+    (metadata.pages ?? 1) > 1
+  )
+    throw new Error("Choose a single-frame image up to 8192 pixels per side and 25 megapixels.");
+  let processed: { data: Buffer; info: { width: number; height: number } };
+  if (expectedType === "image/jpeg")
+    processed = await sharp(input, { failOn: "warning", limitInputPixels: maxImagePixels })
+      .rotate()
+      .jpeg({ quality: 88, mozjpeg: true })
+      .toBuffer({ resolveWithObject: true });
+  else if (expectedType === "image/png")
+    processed = await sharp(input, { failOn: "warning", limitInputPixels: maxImagePixels })
+      .rotate()
+      .png({ compressionLevel: 9 })
+      .toBuffer({ resolveWithObject: true });
+  else
+    processed = await sharp(input, { failOn: "warning", limitInputPixels: maxImagePixels })
+      .rotate()
+      .webp({ quality: 88, effort: 4 })
+      .toBuffer({ resolveWithObject: true });
+  const { data: output, info } = processed;
+  if (!output.length || output.length > mediaUploadMaxBytes)
+    throw new Error("The safely processed image exceeds the 5 MB storage limit.");
+  if (info.width < 1 || info.height < 1 || info.width * info.height > maxImagePixels)
+    throw new Error("The processed image dimensions are invalid.");
+  return { output, width: info.width, height: info.height };
+}
 
 export async function storeImage(
   bucket: "chat-attachments" | "property-images",
@@ -38,7 +190,10 @@ export async function storeImage(
 export function uploadsEnabled() {
   return (
     process.env["PROPERTY_UPLOADS_ENABLED"] === "true" &&
-    isServiceRoleSupabaseKey(process.env["SUPABASE_SERVICE_ROLE_KEY"])
+    process.env["PROPERTY_GALLERY_MANAGED_RPC_READY"] === "true" &&
+    process.env["PROPERTY_MEDIA_CREDENTIAL_APPROVED"] === "true" &&
+    propertyMediaServerReady() &&
+    mediaUploadSigningConfigured()
   );
 }
 
@@ -58,7 +213,16 @@ export async function createPhotoUpload(caller: Caller, input: unknown) {
   await requireStaff(caller, "properties");
   if (!uploadsEnabled()) throw new Error("Property uploads disabled");
   limitActions("mutation", caller.userId, 30, "property-media");
-  if (!(await privateImageBucketReady("property-images")))
+  const storage = propertyMediaStorageClient();
+  const bucket = await storage.storage.getBucket("property-images");
+  if (
+    bucket.error ||
+    !bucket.data ||
+    bucket.data.public !== false ||
+    bucket.data.file_size_limit !== mediaUploadMaxBytes ||
+    bucket.data.allowed_mime_types?.toSorted().join(",") !==
+      ["image/jpeg", "image/png", "image/webp"].join(",")
+  )
     throw new Error("Property uploads need a verified private storage bucket on this server.");
   const request = photoUploadRequestSchema.parse(input);
   const metadataError = propertyImageMetadataError({
@@ -67,8 +231,6 @@ export async function createPhotoUpload(caller: Caller, input: unknown) {
     type: request.type,
   });
   if (metadataError) throw new Error(metadataError);
-  const db = caller.supabase;
-  checked(await db.from("properties").select("id").eq("id", request.propertyId).single());
   const extension = request.name.toLowerCase().split(".").pop();
   const ext = extension === "jpeg" ? "jpg" : extension;
   if (ext !== "jpg" && ext !== "png" && ext !== "webp")
@@ -92,7 +254,17 @@ export async function createPhotoUpload(caller: Caller, input: unknown) {
     expiresAt: now + 30 * 60 * 1000,
     resourceId: request.propertyId,
   });
-  const { data, error } = await supabaseAdmin.storage
+  await galleryRpc(caller, "property_gallery_begin_upload", {
+    p_session_id: id,
+    p_property: request.propertyId,
+    p_object_path: objectPath,
+    p_original_filename: originalName,
+    p_content_type: request.type,
+    p_size_bytes: request.size,
+    p_ticket_sha256: createHash("sha256").update(ticket).digest("hex"),
+    p_expires_at: new Date(now + 30 * 60 * 1000).toISOString(),
+  });
+  const { data, error } = await storage.storage
     .from("property-images")
     .createSignedUploadUrl(objectPath, { upsert: false });
   if (error || !data) throw new Error("Image storage is unavailable. Try again later.");
@@ -102,14 +274,26 @@ export async function createPhotoUpload(caller: Caller, input: unknown) {
 const photoUploadConfirmationSchema = z.object({
   ticket: z.string().min(1).max(4096),
   alt: z.string().trim().min(1).max(120),
+  title: z.string().trim().max(180).default(""),
+  caption: z.string().trim().max(2000).default(""),
+  category: z.enum(["general", "exterior", "interior", "bedroom", "bathroom", "amenity", "view"]),
   position: z.number().int().min(0).max(9999),
+  expectedUpdatedAt: z.iso.datetime({ offset: true }),
+  replaceImageId: z.uuid().optional(),
 });
 
 export async function confirmPhotoUpload(caller: Caller, input: unknown) {
   await requireStaff(caller, "properties");
   if (!uploadsEnabled()) throw new Error("Property uploads disabled");
   limitActions("mutation", caller.userId, 30, "property-media");
-  if (!(await privateImageBucketReady("property-images")))
+  const storage = propertyMediaStorageClient();
+  const bucket = await storage.storage.getBucket("property-images");
+  if (
+    bucket.error ||
+    !bucket.data ||
+    bucket.data.public !== false ||
+    bucket.data.file_size_limit !== mediaUploadMaxBytes
+  )
     throw new Error("Property uploads need a verified private storage bucket on this server.");
   const request = photoUploadConfirmationSchema.parse(input);
   const session = verifyMediaUploadTicket(request.ticket, {
@@ -123,14 +307,33 @@ export async function confirmPhotoUpload(caller: Caller, input: unknown) {
   const parsedPath = photoPath.safeParse({ propertyId, name });
   if (!parsedPath.success || session.objectPath !== `${propertyId}/${name}`)
     throw new Error("This upload is not authorized for the current property.");
+  const ticketHash = createHash("sha256").update(request.ticket).digest("hex");
+  const finalizedArgs = {
+    p_session_id: session.id,
+    p_ticket_sha256: ticketHash,
+    p_alt: request.alt,
+    p_title: request.title,
+    p_caption: request.caption,
+    p_category: request.category,
+    p_sort_order: request.position,
+    p_replace_image_id: request.replaceImageId ?? null,
+  };
+  const existingResult = await galleryRpc(
+    caller,
+    "property_gallery_get_finalized_upload",
+    finalizedArgs,
+  );
+  if (existingResult !== null) {
+    const existing = galleryResultSchema.parse(existingResult);
+    if (!existing.image_id) throw new Error("The finalized image record could not be verified.");
+    return { id: existing.image_id, updatedAt: existing.updated_at, purgePending: false };
+  }
   const extension = name.split(".").pop();
   const expectedType = extension === "jpg" ? "image/jpeg" : `image/${extension}`;
   if (session.contentType !== expectedType)
     throw new Error("The file type does not match the image.");
-  const db = caller.supabase;
-  checked(await db.from("properties").select("id").eq("id", propertyId).single());
   const objectPath = session.objectPath;
-  const { data: object, error } = await supabaseAdmin.storage
+  const { data: object, error } = await storage.storage
     .from("property-images")
     .download(objectPath);
   if (error || !object)
@@ -140,7 +343,7 @@ export async function confirmPhotoUpload(caller: Caller, input: unknown) {
     const actualExtension = imageType(new Uint8Array(await object.slice(0, 12).arrayBuffer()));
     actualType = `image/${actualExtension === "jpg" ? "jpeg" : actualExtension}`;
   } catch {
-    await supabaseAdmin.storage.from("property-images").remove([objectPath]);
+    await storage.storage.from("property-images").remove([objectPath]);
     throw new Error("The uploaded file is not a supported image.");
   }
   if (
@@ -148,85 +351,310 @@ export async function confirmPhotoUpload(caller: Caller, input: unknown) {
     object.size > mediaUploadMaxBytes ||
     actualType !== session.contentType
   ) {
-    await supabaseAdmin.storage.from("property-images").remove([objectPath]);
+    await storage.storage.from("property-images").remove([objectPath]);
     throw new Error("The uploaded image failed size or file-signature verification.");
   }
-  const url = `/api/public/photos/${propertyId}/${name}`;
-  const existing = await db
-    .from("property_images")
-    .select("id")
-    .eq("property_id", propertyId)
-    .eq("url", url)
-    .maybeSingle();
-  if (existing.error) checked(existing);
-  if (existing.data) return existing.data.id;
-  const result = await db
-    .from("property_images")
-    .insert({
-      property_id: propertyId,
-      url,
-      alt: request.alt,
-      sort_order: request.position,
-    })
-    .select("id")
-    .single();
-  if (result.error && result.status >= 400 && result.status < 500) {
-    const replay = await db
-      .from("property_images")
-      .select("id")
-      .eq("property_id", propertyId)
-      .eq("url", url)
-      .maybeSingle();
-    if (!replay.error && replay.data) return replay.data.id;
-    await supabaseAdmin.storage.from("property-images").remove([objectPath]);
+  const input = Buffer.from(await object.arrayBuffer());
+  let sanitized: { output: Buffer; width: number; height: number };
+  try {
+    sanitized = await decodeAndSanitizeImage(input, session.contentType);
+  } catch (error) {
+    await storage.storage.from("property-images").remove([objectPath]);
+    throw error instanceof Error
+      ? error
+      : new Error("The uploaded image could not be safely decoded.");
   }
-  return checked(result).id;
+  const claimed = await trustedGalleryRpc("property_gallery_claim_upload_finalization", {
+    p_actor_user_id: caller.userId,
+    p_session_id: session.id,
+    p_ticket_sha256: ticketHash,
+  });
+  if (claimed !== true) {
+    const racedResult = await galleryRpc(
+      caller,
+      "property_gallery_get_finalized_upload",
+      finalizedArgs,
+    );
+    if (racedResult !== null) {
+      const existing = galleryResultSchema.parse(racedResult);
+      if (!existing.image_id) throw new Error("The finalized image record could not be verified.");
+      return { id: existing.image_id, updatedAt: existing.updated_at, purgePending: false };
+    }
+    throw new Error("This image upload is already being verified. Refresh the gallery before retrying.");
+  }
+  const { error: replaceError } = await storage.storage.from("property-images").upload(
+    objectPath,
+    sanitized.output,
+    { contentType: session.contentType, upsert: true, cacheControl: "3600" },
+  );
+  if (replaceError) {
+    await storage.storage.from("property-images").remove([objectPath]);
+    throw new Error("The sanitized image could not be saved to private storage.");
+  }
+  const stored = await storage.storage.from("property-images").download(objectPath);
+  const outputHash = createHash("sha256").update(sanitized.output).digest("hex");
+  if (
+    stored.error ||
+    !stored.data ||
+    stored.data.size !== sanitized.output.length ||
+    createHash("sha256").update(Buffer.from(await stored.data.arrayBuffer())).digest("hex") !==
+      outputHash
+  ) {
+    await storage.storage.from("property-images").remove([objectPath]);
+    throw new Error("Private storage did not preserve the verified image bytes.");
+  }
+  const result = galleryResultSchema.parse(
+    await trustedGalleryRpc("property_gallery_finalize_upload", {
+      p_actor_user_id: caller.userId,
+      p_session_id: session.id,
+      p_ticket_sha256: ticketHash,
+      p_input_size_bytes: session.size,
+      p_output_size_bytes: sanitized.output.length,
+      p_output_sha256: outputHash,
+      p_width: sanitized.width,
+      p_height: sanitized.height,
+      p_expected_updated_at: request.expectedUpdatedAt,
+      p_alt: request.alt,
+      p_title: request.title,
+      p_caption: request.caption,
+      p_category: request.category,
+      p_sort_order: request.position,
+      p_replace_image_id: request.replaceImageId ?? null,
+    }),
+  );
+  if (result.purge_job_id) await tryCompletePropertyGalleryPurge(caller, propertyId, result.purge_job_id);
+  securityEvent("staff_write", request.replaceImageId ? "property_image_replace" : "property_image_upload");
+  return { id: result.image_id, updatedAt: result.updated_at, purgePending: Boolean(result.purge_job_id) };
+}
+
+export const propertyGalleryMutationSchema = z.object({
+  propertyId: z.uuid(),
+  expectedUpdatedAt: z.iso.datetime({ offset: true }),
+  action: z.enum(["add_external", "update_metadata", "reorder", "select_cover", "remove"]),
+  imageId: z.uuid().optional(),
+  imageIds: z.array(z.uuid()).min(1).max(50).optional(),
+  orderedIds: z.array(z.uuid()).max(9999).optional(),
+  url: z.url({ protocol: /^https$/ }).max(2048).refine((value) => {
+    const parsed = new URL(value);
+    const host = parsed.hostname.toLowerCase();
+    return (
+      !parsed.username &&
+      !parsed.password &&
+      host.includes(".") &&
+      !/(^|\.)(localhost|local|internal)$/.test(host) &&
+      !/^\d{1,3}(\.\d{1,3}){3}$/.test(host) &&
+      (parsed.port === "" || parsed.port === "443")
+    );
+  }, "Use a public HTTPS host without credentials or a nonstandard port.").optional(),
+  alt: z.string().trim().min(1).max(120).optional(),
+  title: z.string().trim().max(180).optional(),
+  caption: z.string().trim().max(2000).optional(),
+  category: z.enum(["general", "exterior", "interior", "bedroom", "bathroom", "amenity", "view"])
+    .optional(),
+});
+
+const pendingPurgeSchema = z.array(z.object({ job_id: z.uuid(), object_path: z.string().min(1).max(512) }));
+const expiredUploadSchema = z.array(z.object({ session_id: z.uuid(), object_path: z.string().min(1).max(512) }));
+
+function scopedStoragePath(propertyId: string, objectPath: string) {
+  if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(propertyId)) return false;
+  return new RegExp(
+    `^${propertyId}/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\\.(?:jpg|png|webp)$`,
+    "i",
+  ).test(objectPath);
+}
+
+async function tryCompletePropertyGalleryPurge(caller: Caller, propertyId: string, jobId: string) {
+  if (!propertyMediaServerReady()) return false;
+  const jobs = pendingPurgeSchema.parse(
+    await galleryRpc(caller, "property_gallery_pending_purges", { p_property: propertyId }),
+  );
+  const job = jobs.find((item) => item.job_id === jobId);
+  if (!job || !scopedStoragePath(propertyId, job.object_path)) return false;
+  const storage = propertyMediaStorageClient().storage.from("property-images");
+  const removed = await storage.remove([job.object_path]);
+  if (removed.error) return false;
+  const completed = await galleryRpc(caller, "property_gallery_complete_purge", { p_job: jobId });
+  return completed === true;
+}
+
+export async function managePropertyGallery(caller: Caller, input: unknown) {
+  await requireStaff(caller, "properties");
+  if (!uploadsEnabled()) throw new Error("Property gallery management is not enabled on this server.");
+  limitActions("mutation", caller.userId, 60, "property-gallery");
+  const request = propertyGalleryMutationSchema.parse(input);
+  if (["update_metadata", "select_cover"].includes(request.action) && !request.imageId)
+    throw new Error("Select a gallery image before saving this change.");
+  if (request.action === "remove" && !request.imageIds?.length)
+    throw new Error("Select at least one gallery image to remove.");
+  if (request.action === "add_external" && (!request.url || !request.alt || !request.category))
+    throw new Error("Add a secure media URL, accessible description and category.");
+  if (request.action === "update_metadata" && (!request.alt || !request.category))
+    throw new Error("Add an accessible description and category.");
+  const result = galleryResultSchema.parse(
+    await galleryRpc(caller, "manage_property_gallery", {
+      p_property: request.propertyId,
+      p_expected_updated_at: request.expectedUpdatedAt,
+      p_action: request.action,
+      p_image_id: request.imageId ?? null,
+      p_image_ids: request.imageIds ?? null,
+      p_ordered_ids: request.orderedIds ?? null,
+      p_url: request.url ?? null,
+      p_alt: request.alt ?? null,
+      p_title: request.title ?? null,
+      p_caption: request.caption ?? null,
+      p_category: request.category ?? null,
+    }),
+  );
+  let purgePending = false;
+  for (const jobId of result.purge_job_ids ?? []) {
+    if (!(await tryCompletePropertyGalleryPurge(caller, request.propertyId, jobId)))
+      purgePending = true;
+  }
+  securityEvent("staff_write", `property_gallery_${request.action}`);
+  return { ...result, purgePending };
+}
+
+export async function cleanupPropertyGallery(caller: Caller, propertyId: unknown) {
+  await requireStaff(caller, "properties");
+  if (!uploadsEnabled()) throw new Error("Property gallery management is not enabled on this server.");
+  const id = z.uuid().parse(propertyId);
+  limitActions("mutation", caller.userId, 20, "property-gallery-cleanup");
+  const pending = pendingPurgeSchema.parse(
+    await galleryRpc(caller, "property_gallery_pending_purges", { p_property: id }),
+  );
+  const expired = expiredUploadSchema.parse(
+    await galleryRpc(caller, "property_gallery_expired_uploads", { p_property: id }),
+  );
+  const storage = propertyMediaStorageClient().storage.from("property-images");
+  let completed = 0;
+  for (const job of pending) {
+    if (!scopedStoragePath(id, job.object_path)) continue;
+    const removed = await storage.remove([job.object_path]);
+    if (removed.error) continue;
+    if (await galleryRpc(caller, "property_gallery_complete_purge", { p_job: job.job_id }) === true)
+      completed += 1;
+  }
+  let expiredCount = 0;
+  for (const session of expired) {
+    if (!scopedStoragePath(id, session.object_path)) continue;
+    const removed = await storage.remove([session.object_path]);
+    if (removed.error) continue;
+    if (
+      await galleryRpc(caller, "property_gallery_complete_expired_upload", {
+        p_session: session.session_id,
+      }) === true
+    )
+      expiredCount += 1;
+  }
+  return { purged: completed, expiredUploads: expiredCount };
 }
 
 export async function draftPreviews(
-  rows: { id: string; status: string; property_images: { url: string }[] }[],
+  rows: {
+    id: string;
+    status: string;
+    property_images: { url: string; media_kind: string; media_asset_id: string | null }[];
+  }[],
 ) {
   const previews: Record<string, string> = {};
-  const paths: string[] = [];
+  const requested = new Map<string, { propertyId: string; assetId: string | null }>();
   for (const row of rows) {
     if (row.status === "published") continue;
     for (const photo of row.property_images) {
+      if (photo.media_kind !== "image" || !photo.media_asset_id) continue;
       const prefix = `/api/public/photos/${row.id}/`;
       if (!photo.url.startsWith(prefix)) continue;
       const name = photo.url.slice(prefix.length);
       if (photoPath.safeParse({ propertyId: row.id, name }).success)
-        paths.push(`${row.id}/${name}`);
+        requested.set(`${row.id}/${name}`, {
+          propertyId: row.id,
+          assetId: photo.media_asset_id,
+        });
     }
   }
-  if (!paths.length || !isServiceRoleSupabaseKey(process.env["SUPABASE_SERVICE_ROLE_KEY"]))
-    return previews;
-  const { data } = await supabaseAdmin.storage.from("property-images").createSignedUrls(paths, 600);
-  for (const item of data ?? [])
-    if (item.path && item.signedUrl) previews[`/api/public/photos/${item.path}`] = item.signedUrl;
+  if (!requested.size || !propertyMediaServerReady()) return previews;
+  const client = propertyMediaStorageClient();
+  const mediaReader = client as unknown as PropertyMediaAssetReader;
+  const assetIds = [...requested.values()]
+    .flatMap((item) => (item.assetId ? [item.assetId] : []));
+  const { data: assets } = assetIds.length
+    ? await mediaReader
+        .from("media_assets")
+        .select("id,property_id,bucket,object_path,processing_status,publication_status,visibility")
+        .in("id", assetIds)
+    : { data: [] as PropertyMediaAsset[] };
+  const verifiedPaths = new Set(
+    (assets ?? [])
+      .filter((asset) => {
+        const requestedAsset = requested.get(asset.object_path);
+        return Boolean(
+          requestedAsset?.assetId === asset.id &&
+            asset.property_id === requestedAsset.propertyId &&
+            asset.bucket === "property-images" &&
+            asset.processing_status === "ready" &&
+            asset.publication_status === "draft" &&
+            asset.visibility === "private" &&
+            scopedStoragePath(requestedAsset.propertyId, asset.object_path),
+        );
+      })
+      .map((asset) => asset.object_path),
+  );
+  const paths = [...requested.entries()]
+    .filter(([path, item]) => item.assetId === null || verifiedPaths.has(path))
+    .map(([path]) => path);
+  const { data } = await client
+    .storage.from("property-images")
+    .createSignedUrls(paths, 600);
+  for (const item of data ?? []) {
+    if (item.path && item.signedUrl && /^[0-9a-f-]+\/[0-9a-f-]+\.(?:jpg|png|webp)$/i.test(item.path))
+      previews[`/api/public/photos/${item.path}`] = item.signedUrl;
+  }
   return previews;
 }
 
 export async function publicPhoto(params: unknown) {
   const invalid = () => new Response(null, { status: 404 });
   const parsed = photoPath.safeParse(params);
-  if (!parsed.success || !isServiceRoleSupabaseKey(process.env["SUPABASE_SERVICE_ROLE_KEY"]))
-    return invalid();
+  if (!parsed.success || !propertyMediaServerReady()) return invalid();
   const { propertyId, name } = parsed.data;
   const { data } = await publicClient()
     .from("property_images")
-    .select("properties!inner(status,is_demo)")
+    .select("media_kind,media_asset_id,properties!inner(status,is_demo)")
     .eq("property_id", propertyId)
     .eq("url", `/api/public/photos/${propertyId}/${name}`)
     .maybeSingle();
   if (
     !data ||
+    data.media_kind !== "image" ||
+    !data.media_asset_id ||
     data.properties.status !== "published" ||
     (data.properties.is_demo && !includeDemoData())
   )
     return invalid();
-  const { data: file } = await supabaseAdmin.storage
+  const storage = propertyMediaStorageClient();
+  const expectedObjectPath = `${propertyId}/${name}`;
+  if (data.media_asset_id) {
+    const mediaReader = storage as unknown as PropertyMediaAssetReader;
+    const { data: asset } = await mediaReader
+      .from("media_assets")
+      .select("property_id,bucket,object_path,processing_status,publication_status,visibility")
+      .eq("id", data.media_asset_id)
+      .maybeSingle();
+    if (
+      !asset ||
+      asset.property_id !== propertyId ||
+      asset.bucket !== "property-images" ||
+      asset.object_path !== expectedObjectPath ||
+      asset.processing_status !== "ready" ||
+      asset.publication_status !== "published" ||
+      asset.visibility !== "published"
+    )
+      return invalid();
+  }
+  const { data: file } = await storage.storage
     .from("property-images")
-    .download(`${propertyId}/${name}`);
+    .download(expectedObjectPath);
   if (!file) return invalid();
   return new Response(file, {
     headers: {

@@ -774,24 +774,39 @@ export type Database = {
       property_images: {
         Row: {
           alt: string
+          caption: string
+          category: string
           id: string
+          media_asset_id: string | null
+          media_kind: string
           property_id: string
           sort_order: number
+          title: string
           url: string
         }
         ComputedFields: never
         Insert: {
           alt: string
+          caption?: string
+          category?: string
           id?: string
+          media_asset_id?: string | null
+          media_kind?: string
           property_id: string
           sort_order?: number
+          title?: string
           url: string
         }
         Update: {
           alt?: string
+          caption?: string
+          category?: string
           id?: string
+          media_asset_id?: string | null
+          media_kind?: string
           property_id?: string
           sort_order?: number
+          title?: string
           url?: string
         }
         Relationships: [

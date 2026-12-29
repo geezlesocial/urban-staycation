@@ -17,6 +17,7 @@ import { runVendorApplicationFoundationCheck } from "./vendor-application-founda
 import { runEmailDeliveryFoundationCheck } from "./email-delivery-foundation-check.mjs";
 import { runUnitOperationalFoundationCheck } from "./unit-operational-foundation-check.mjs";
 import { runRefundReconciliationCheck } from "./refund-reconciliation-check.mjs";
+import { runPropertyGalleryDatabaseCheck } from "./property-gallery-database-check.mjs";
 
 const root = realpathSync(tmpdir());
 const work = mkdtempSync(join(root, "urban-isolated-"));
@@ -771,6 +772,43 @@ try {
   console.log(
     "PASS post-proposal disposable RLS check: all three baseline findings are denied after proposals 001 and 003",
   );
+  // Model the permissive property_images policy from Proposal 012. Proposal
+  // 035 must remove it before installing its single AAL2-aware read policy.
+  await db.unsafe(`create policy "Authenticated read public or assigned property images"
+    on public.property_images for select to authenticated using (true)`);
+  const propertyGalleryProposal = readFileSync(
+    new URL("../docs/managed-proposals/035_property_gallery_lifecycle.sql", import.meta.url),
+    "utf8",
+  );
+  const propertyGalleryProposalPath = join(work, "property-gallery-proposal.sql");
+  writeFileSync(propertyGalleryProposalPath, propertyGalleryProposal);
+  const applyPropertyGalleryProposal = () =>
+    execFileSync(
+      join(process.env.PG_BIN ?? "", process.platform === "win32" ? "psql.exe" : "psql"),
+      [
+        "-X",
+        "--set=ON_ERROR_STOP=1",
+        "--host=127.0.0.1",
+        `--port=${port}`,
+        "--username=urban_qa",
+        "--dbname=postgres",
+        "--file",
+        propertyGalleryProposalPath,
+      ],
+      {
+        encoding: "utf8",
+        env: { ...process.env, PGPASSWORD: password, PGSSLMODE: "disable" },
+        windowsHide: true,
+      },
+    );
+  applyPropertyGalleryProposal();
+  applyPropertyGalleryProposal();
+  assert.equal(
+    (await db`select count(*)::int as count from media_schema_versions where version=2`)[0].count,
+    1,
+    "The property gallery proposal must be idempotent.",
+  );
+  await runPropertyGalleryDatabaseCheck(db, { asUser, guest, destination, property });
   const inactiveSupport = randomUUID();
   await db`insert into auth.users(id) values(${inactiveSupport})`;
   await db`insert into user_roles(user_id,role) values(${inactiveSupport},'support')`;

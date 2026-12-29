@@ -1,7 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { supabaseAdmin } from "@/integrations/supabase/client.server";
-import { isServiceRoleSupabaseKey } from "./supabase-key";
 
 export const mediaUploadMaxBytes = 5 * 1024 * 1024;
 const sessionLifetimeMs = 30 * 60 * 1000;
@@ -44,9 +42,14 @@ export const mediaUploadSessionSchema = z
 export type MediaUploadSession = z.infer<typeof mediaUploadSessionSchema>;
 export type MediaUploadPurpose = MediaUploadSession["purpose"];
 
+export function mediaUploadSigningConfigured() {
+  const key = process.env["PROPERTY_MEDIA_UPLOAD_SIGNING_KEY"];
+  return typeof key === "string" && Buffer.byteLength(key, "utf8") >= 32;
+}
+
 function signingKey() {
-  const key = process.env["SUPABASE_SERVICE_ROLE_KEY"];
-  if (typeof key !== "string" || !isServiceRoleSupabaseKey(key))
+  const key = process.env["PROPERTY_MEDIA_UPLOAD_SIGNING_KEY"];
+  if (!mediaUploadSigningConfigured() || typeof key !== "string")
     throw new Error("Media upload signing is not configured.");
   return key;
 }

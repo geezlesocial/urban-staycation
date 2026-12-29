@@ -37,5 +37,16 @@ export function PropertyMedia({
       />
     );
 
+  if (media.kind === "unavailable")
+    return (
+      <div
+        className={`grid place-items-center bg-muted text-sm text-muted-foreground ${className ?? ""}`}
+        role="img"
+        aria-label={`${alt} (media unavailable)`}
+      >
+        Image unavailable
+      </div>
+    );
+
   return <img className={className} src={media.src} alt={alt} loading={loading} />;
 }

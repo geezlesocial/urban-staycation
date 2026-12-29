@@ -316,16 +316,6 @@ export const editSchema = z.discriminatedUnion("kind", [
       is_active: z.boolean(),
     }),
   }),
-  z.object({
-    kind: z.literal("image"),
-    propertyId: id,
-    fields: z.object({
-      url: z.url({ protocol: /^https$/ }).max(2048),
-      alt: title,
-      sort_order: z.int().min(0).max(9999),
-    }),
-  }),
-  z.object({ kind: z.literal("photo"), id, sort: z.int().min(0).max(9999), cover: z.boolean() }),
   z
     .object({
       kind: z.literal("block"),
@@ -636,8 +626,6 @@ export type Edit = z.infer<typeof editSchema>;
 export const permission: Record<Edit["kind"], Section> = {
   property: "properties",
   destination: "properties",
-  image: "properties",
-  photo: "properties",
   publish: "properties",
   pricing: "pricing",
   rate_rule: "pricing",

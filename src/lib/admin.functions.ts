@@ -4,7 +4,13 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { staffAccessStatus, staffRole } from "./access.server";
 import { adminSearchTerm, deskFilter, editSchema, sections } from "./admin";
 import { loadAdmin, edit, compareSandbox, searchAdminRecords } from "./admin.server";
-import { confirmPhotoUpload, createPhotoUpload } from "./media.server";
+import {
+  cleanupPropertyGallery,
+  confirmPhotoUpload,
+  createPhotoUpload,
+  managePropertyGallery,
+  propertyGalleryMutationSchema,
+} from "./media.server";
 import { reportFilter } from "./reports";
 import { report } from "./reports.server";
 import { stayRequestDecision } from "./stay-requests";
@@ -32,10 +38,23 @@ export const confirmPhoto = createServerFn({ method: "POST" })
     z.object({
       ticket: z.string().min(1).max(4096),
       alt: z.string().trim().min(1).max(120),
+      title: z.string().trim().max(180).default(""),
+      caption: z.string().trim().max(2000).default(""),
+      category: z.enum(["general", "exterior", "interior", "bedroom", "bathroom", "amenity", "view"]),
       position: z.number().int().min(0).max(9999),
+      expectedUpdatedAt: z.iso.datetime({ offset: true }),
+      replaceImageId: z.uuid().optional(),
     }),
   )
   .handler(({ context, data }) => confirmPhotoUpload(context, data));
+export const mutatePropertyGallery = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(propertyGalleryMutationSchema)
+  .handler(({ context, data }) => managePropertyGallery(context, data));
+export const cleanupPropertyGalleryMedia = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(z.object({ propertyId: z.uuid() }))
+  .handler(({ context, data }) => cleanupPropertyGallery(context, data.propertyId));
 
 export const getStaff = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

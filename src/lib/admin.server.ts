@@ -332,35 +332,6 @@ export async function edit(caller: Caller, command: Edit) {
             .single(),
         );
       break;
-    case "image":
-      checked(
-        await db
-          .from("property_images")
-          .insert({ ...command.fields, property_id: command.propertyId })
-          .select("id")
-          .single(),
-      );
-      break;
-    case "photo": {
-      const image = checked(
-        await db
-          .from("property_images")
-          .update({ sort_order: command.sort })
-          .eq("id", command.id)
-          .select("url,property_id")
-          .single(),
-      );
-      if (command.cover)
-        checked(
-          await db
-            .from("properties")
-            .update({ cover_image: image.url })
-            .eq("id", image.property_id)
-            .select("id")
-            .single(),
-        );
-      break;
-    }
     case "rate_rule":
     case "remove_future_rate": {
       const property = checked(

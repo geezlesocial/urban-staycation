@@ -1,5 +1,16 @@
 # Release readiness
 
+## Milestone B property gallery — local validation complete, CI pending
+
+Starting from `cb71d65a6cfef5b529f6a96949c975ee72b06669`, the disposable
+PostgreSQL integration harness passes with the new proposal-only property
+gallery contract and security cases. Focused URL-validation and modified
+JavaScript syntax checks pass. Browser acceptance, TypeScript, lint, full unit
+suite, production build, native checks and exact-head CI are pending. Proposal
+035 is not applied to any persistent preview or hosted project; private storage
+and readiness gates are unchanged. The development changes are not release
+accepted until the exact-head workflow succeeds.
+
 ## Current checkpoint — 2026-12-30
 
 **Code:** commit `3a5b7f8a4f3aec1dd5681440fe81c6688a51afef`; exact-head

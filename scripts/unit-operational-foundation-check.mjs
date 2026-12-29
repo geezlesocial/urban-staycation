@@ -115,6 +115,11 @@ export async function runUnitOperationalFoundationCheck(db) {
       ${otherProperty},${`ops-${otherProperty}`},'Other Operations Test Stay','apartment',
       ${destination},'UTC','USD','published','00:01'
     )`;
+  // Keep synthetic booking and work-order dates in the property's local date,
+  // not the disposable PostgreSQL server's timezone (which can differ around
+  // UTC midnight on developer machines).
+  const [{ operationsToday }] = await db`
+    select (clock_timestamp() at time zone 'UTC')::date::text as "operationsToday"`;
   await db`
     insert into public.units(id,property_id,name,base_price_minor)
     values(${firstUnit},${property},'Turnover Unit',9000),
@@ -186,7 +191,7 @@ export async function runUnitOperationalFoundationCheck(db) {
     ) values(
       ${booking},${bookingReference},${property},${guest},'Synthetic Guest',
       'unit-guest@example.test','synthetic-only','checked_in',
-      current_date-1,current_date,'USD',5000,5000,'{}'::jsonb
+      ${operationsToday}::date-1,${operationsToday}::date,'USD',5000,5000,'{}'::jsonb
     )`;
   await db`insert into public.booking_units(booking_id,unit_id,unit_name)
     values(${booking},${firstUnit},'Turnover Unit')`;
@@ -197,13 +202,13 @@ export async function runUnitOperationalFoundationCheck(db) {
   ) values(
     ${readinessBooking},${`OPS-${readinessBooking.replaceAll("-", "").slice(0, 14).toUpperCase()}`},
     ${property},${guest},'Synthetic Readiness Guest','unit-guest@example.test','synthetic-only',
-    'confirmed',current_date+2,current_date+4,'USD',5000,5000,'{}'::jsonb
+    'confirmed',${operationsToday}::date+2,${operationsToday}::date+4,'USD',5000,5000,'{}'::jsonb
   )`;
   await db`insert into public.booking_units(booking_id,unit_id,unit_name) values
     (${readinessBooking},${overrideUnit},'Readiness Unit A'),
     (${readinessBooking},${secondUnit},'Readiness Unit B')`;
   await db`insert into public.unit_allocations(unit_id,booking_id,stay,kind,status)
-    values(${firstUnit},${booking},daterange(current_date-1,current_date,'[)'),'booking','active')`;
+    values(${firstUnit},${booking},daterange(${operationsToday}::date-1,${operationsToday}::date,'[)'),'booking','active')`;
   await db`insert into public.payments(
     booking_id,provider,provider_ref,kind,status,amount_minor,currency,idempotency_key
   ) values(${booking},'synthetic','ops-full-payment','full','paid',5000,'USD',${randomUUID()})`;
@@ -246,12 +251,12 @@ export async function runUnitOperationalFoundationCheck(db) {
     ) values(
       ${blockedBooking},${`OPS-${blockedBooking.replaceAll("-", "").slice(0, 14).toUpperCase()}`},
       ${property},${guest},'Synthetic Guest','unit-guest@example.test','synthetic-only','confirmed',
-      current_date,current_date+1,'USD',5000,5000,'{}'::jsonb
+      ${operationsToday}::date,${operationsToday}::date+1,'USD',5000,5000,'{}'::jsonb
     )`;
   await db`insert into public.booking_units(booking_id,unit_id,unit_name)
     values(${blockedBooking},${firstUnit},'Turnover Unit')`;
   await db`insert into public.unit_allocations(unit_id,booking_id,stay,kind,status)
-    values(${firstUnit},${blockedBooking},daterange(current_date,current_date+1,'[)'),'booking','active')`;
+    values(${firstUnit},${blockedBooking},daterange(${operationsToday}::date,${operationsToday}::date+1,'[)'),'booking','active')`;
   await assert.rejects(
     db`update public.bookings set status='checked_in' where id=${blockedBooking}`,
     /UNIT_OPERATION_UNIT_NOT_READY/,
@@ -929,8 +934,8 @@ export async function runUnitOperationalFoundationCheck(db) {
   );
   const workOrderKey = randomUUID();
   const workOrderArgs = (sql, key, priority = "high") => sql`select public.create_unit_work_order(
-    ${workOrderUnit},current_date+3,current_date+4,'Inspect water heater','preventive',${priority},
-    'medium',((current_date+3)::timestamp+interval '12 hours'),120,true,
+    ${workOrderUnit},${operationsToday}::date+3,${operationsToday}::date+4,'Inspect water heater','preventive',${priority},
+    'medium',(((${operationsToday}::date)+3)::timestamp+interval '12 hours'),120,true,
     ${asset.id},${key}) as id`;
   const [createdWorkOrder] = await managerCall((sql) => workOrderArgs(sql, workOrderKey));
   const [workOrderReplay] = await managerCall((sql) => workOrderArgs(sql, workOrderKey));
@@ -1025,18 +1030,18 @@ export async function runUnitOperationalFoundationCheck(db) {
   ) values(
     ${scheduleConflictBooking},${`OPS-${scheduleConflictBooking.replaceAll("-", "").slice(0, 14).toUpperCase()}`},
     ${property},${guest},'Synthetic Conflict Guest','unit-guest@example.test','synthetic-only','confirmed',
-    current_date+7,current_date+9,'USD',5000,5000,'{}'::jsonb
+    ${operationsToday}::date+7,${operationsToday}::date+9,'USD',5000,5000,'{}'::jsonb
   )`;
   await db`insert into public.booking_units(booking_id,unit_id,unit_name)
     values(${scheduleConflictBooking},${workOrderUnit},'Work Order Unit')`;
   await db`insert into public.unit_allocations(unit_id,booking_id,stay,kind,status)
-    values(${workOrderUnit},${scheduleConflictBooking},daterange(current_date+7,current_date+9,'[)'),
+    values(${workOrderUnit},${scheduleConflictBooking},daterange(${operationsToday}::date+7,${operationsToday}::date+9,'[)'),
       'booking','active')`;
   await assert.rejects(
     managerCall(
       (sql) => sql`select public.update_unit_work_order_schedule(
-    ${createdWorkOrder.id},((current_date+7)::timestamp+interval '10 hours'),
-    ((current_date+7)::timestamp+interval '15 hours'),'urgent','high',180,
+    ${createdWorkOrder.id},(((${operationsToday}::date)+7)::timestamp+interval '10 hours'),
+    (((${operationsToday}::date)+7)::timestamp+interval '15 hours'),'urgent','high',180,
     3,${randomUUID()},'Synthetic overlapping reservation test')`,
     ),
     /UNIT_MAINTENANCE_INVENTORY_CONFLICT/,
@@ -1044,8 +1049,8 @@ export async function runUnitOperationalFoundationCheck(db) {
   );
   const [scheduledWorkOrder] = await managerCall(
     (sql) => sql`select public.update_unit_work_order_schedule(
-    ${createdWorkOrder.id},((current_date+3)::timestamp+interval '10 hours'),
-    ((current_date+3)::timestamp+interval '15 hours'),'urgent','high',180,
+    ${createdWorkOrder.id},(((${operationsToday}::date)+3)::timestamp+interval '10 hours'),
+    (((${operationsToday}::date)+3)::timestamp+interval '15 hours'),'urgent','high',180,
     3,${randomUUID()},'Vendor confirmed the maintenance window.') as version`,
   );
   assert.equal(scheduledWorkOrder.version, 4);
@@ -1124,8 +1129,8 @@ export async function runUnitOperationalFoundationCheck(db) {
     ${readinessBooking},${overrideUnit},'maintenance','Synthetic fan service request.',${conversionRequestKey}) as id`,
   );
   const convert = (sql, key) => sql`select public.convert_unit_service_request_to_work_order(
-    ${conversionRequest.id},current_date+5,current_date+6,'appliance','normal','low',
-    ((current_date+5)::timestamp+interval '12 hours'),60,${key}) as id`;
+    ${conversionRequest.id},${operationsToday}::date+5,${operationsToday}::date+6,'appliance','normal','low',
+    (((${operationsToday}::date)+5)::timestamp+interval '12 hours'),60,${key}) as id`;
   const [convertedWorkOrder] = await managerCall((sql) => convert(sql, randomUUID()));
   const [convertedWorkOrderReplay] = await managerCall((sql) => convert(sql, randomUUID()));
   assert.equal(
@@ -1175,17 +1180,17 @@ export async function runUnitOperationalFoundationCheck(db) {
   const maintenanceKey = randomUUID();
   const [maintenance] = await managerCall(
     (sql) => sql`select public.create_unit_maintenance_task(
-      ${secondUnit},current_date,current_date+1,'Synthetic repair',${maintenanceKey}) as id`,
+        ${secondUnit},${operationsToday}::date,${operationsToday}::date+1,'Synthetic repair',${maintenanceKey}) as id`,
   );
   const [maintenanceReplay] = await managerCall(
     (sql) => sql`select public.create_unit_maintenance_task(
-      ${secondUnit},current_date,current_date+1,'Synthetic repair',${maintenanceKey}) as id`,
+        ${secondUnit},${operationsToday}::date,${operationsToday}::date+1,'Synthetic repair',${maintenanceKey}) as id`,
   );
   assert.equal(maintenanceReplay.id, maintenance.id, "maintenance creation must be idempotent");
   await assert.rejects(
     managerCall(
       (sql) => sql`select public.create_unit_maintenance_task(
-        ${secondUnit},current_date,current_date+1,'Different request',${maintenanceKey})`,
+        ${secondUnit},${operationsToday}::date,${operationsToday}::date+1,'Different request',${maintenanceKey})`,
     ),
     /UNIT_OPERATIONS_IDEMPOTENCY_CONFLICT/,
   );
@@ -1238,16 +1243,16 @@ export async function runUnitOperationalFoundationCheck(db) {
     ) values(
       ${conflictBooking},${`OPS-${conflictBooking.replaceAll("-", "").slice(0, 14).toUpperCase()}`},
       ${property},${guest},'Synthetic Guest','unit-guest@example.test','synthetic-only','confirmed',
-      current_date+2,current_date+4,'USD',5000,5000,'{}'::jsonb
+      ${operationsToday}::date+2,${operationsToday}::date+4,'USD',5000,5000,'{}'::jsonb
     )`;
   await db`insert into public.booking_units(booking_id,unit_id,unit_name)
     values(${conflictBooking},${secondUnit},'Maintenance Unit')`;
   await db`insert into public.unit_allocations(unit_id,booking_id,stay,kind,status)
-    values(${secondUnit},${conflictBooking},daterange(current_date+2,current_date+4,'[)'),'booking','active')`;
+    values(${secondUnit},${conflictBooking},daterange(${operationsToday}::date+2,${operationsToday}::date+4,'[)'),'booking','active')`;
   await assert.rejects(
     managerCall(
       (sql) => sql`select public.create_unit_maintenance_task(
-        ${secondUnit},current_date+2,current_date+3,'Overlapping repair',${randomUUID()})`,
+        ${secondUnit},${operationsToday}::date+2,${operationsToday}::date+3,'Overlapping repair',${randomUUID()})`,
     ),
     /UNIT_MAINTENANCE_INVENTORY_CONFLICT/,
     "a maintenance block must not overlap an existing reservation",
@@ -1257,7 +1262,7 @@ export async function runUnitOperationalFoundationCheck(db) {
   const createFutureMaintenance = () =>
     managerCall(
       (sql) => sql`select public.create_unit_maintenance_task(
-      ${secondUnit},current_date+5,current_date+6,'Future inspection',${futureKey}) as id`,
+      ${secondUnit},${operationsToday}::date+5,${operationsToday}::date+6,'Future inspection',${futureKey}) as id`,
     );
   const concurrent = await Promise.all([createFutureMaintenance(), createFutureMaintenance()]);
   assert.equal(concurrent[0][0].id, concurrent[1][0].id);
@@ -1278,7 +1283,7 @@ export async function runUnitOperationalFoundationCheck(db) {
     ) values(
       ${noShowBooking},${`OPS-${noShowBooking.replaceAll("-", "").slice(0, 14).toUpperCase()}`},
       ${property},${guest},'Synthetic Guest','unit-guest@example.test','synthetic-only','confirmed',
-      current_date-2,current_date-1,'USD',5000,5000,'{}'::jsonb
+      ${operationsToday}::date-2,${operationsToday}::date-1,'USD',5000,5000,'{}'::jsonb
     )`;
   const [noShow] = await managerCall(
     (sql) => sql`select public.perform_staff_booking_operation(
@@ -1313,7 +1318,7 @@ export async function runUnitOperationalFoundationCheck(db) {
     ) values(
       ${demoNoShowBooking},${`OPS-${demoNoShowBooking.replaceAll("-", "").slice(0, 14).toUpperCase()}`},
       ${property},${guest},'Synthetic Guest','unit-guest@example.test','synthetic-only','confirmed',
-      current_date-2,current_date-1,'USD',5000,5000,'{}'::jsonb,true
+      ${operationsToday}::date-2,${operationsToday}::date-1,'USD',5000,5000,'{}'::jsonb,true
     )`;
   await managerCall(
     (sql) => sql`select public.perform_staff_booking_operation(
