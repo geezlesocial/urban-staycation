@@ -116,6 +116,7 @@
   },
   "overrides": {
     "cross-spawn": "7.1.2",
+    "node-forge": "1.5.0",
     "plist": "5.2.2",
     "rolldown": "1.2.1",
     "shell-quote": ">=1.11.0",
@@ -1517,13 +1518,13 @@
 
     "nitro": ["nitro@3.0.260603-beta", "https://registry.npmmirror.com/nitro/-/nitro-3.0.260603-beta.tgz", { "dependencies": { "consola": "^3.4.2", "crossws": "^0.4.5", "db0": "^0.3.4", "env-runner": "^0.1.9", "h3": "^2.0.1-rc.22", "hookable": "^6.1.1", "nf3": "^0.3.17", "ocache": "^0.1.4", "ofetch": "^2.0.0-alpha.3", "ohash": "^2.0.11", "rolldown": "^1.0.3", "srvx": "^0.11.16", "unenv": "^2.0.0-rc.24", "unstorage": "^2.0.0-alpha.7" }, "peerDependencies": { "@vercel/queue": "^0.2.0", "dotenv": "*", "giget": "*", "jiti": "^2.7.0", "rollup": "^4.60.4", "vite": "^7 || ^8", "xml2js": "^0.6.2", "zephyr-agent": "^0.2.0" }, "optionalPeers": ["@vercel/queue", "dotenv", "giget", "jiti", "rollup", "vite", "xml2js", "zephyr-agent"], "bin": { "nitro": "dist/cli/index.mjs" } }, "sha512-ffaSHK00a7YDlDizoEHwcxPwpQpdBRRA8k42ymTsRnfl3ipGeKgv4gnPr6DgmCNTo4tYVPK3bHBEv1gNhWpo/A=="],
 
-    "nodemailer": ["nodemailer@11.4.0", "https://registry.npmmirror.com/nodemailer/-/nodemailer-11.4.0.tgz", {}, "sha512-QBKGdTjfrPZQaqVYiq8fORsH4/kDb3gSoYtARkD0RPTP51OXm1eZdWW1lBapbTpHWq5vQrrL7vj60O3fYZzUSw=="],
-
-    "node-forge": ["node-forge@1.4.5", "https://registry.npmmirror.com/node-forge/-/node-forge-1.4.5.tgz", {}, "sha512-z5BfO63F15VDXH2JaidFCClCyILPNIKoy1IewBTLXecAmQGNsSGbepQR+jOpam3QXvs94vj1VP6j6i4QtOojmA=="],
+    "node-forge": ["node-forge@1.5.0", "", {}, "sha512-tgu4P1sZf7VLoFb6MYApMTG1R2wEItBN7GFtY180fgwO7ePGH7yIzRK97YsRiRJJZZTwEFOHnz+naCvz8DJgMQ=="],
 
     "node-int64": ["node-int64@0.4.0", "https://registry.npmmirror.com/node-int64/-/node-int64-0.4.0.tgz", {}, "sha512-O5lz91xSOeoXP6DulyHfllpq+Eg00MWitZIbtPfoSEvqIHdl5gfcY6hYzDWnj0qD5tz52PI08u9qUvSVeUBeHw=="],
 
     "node-releases": ["node-releases@2.0.51", "https://registry.npmmirror.com/node-releases/-/node-releases-2.0.51.tgz", {}, "sha512-wRNIrw4DmVLKQlbgOMdkMx27Wrpzes2hh5Jtbi2bjPd+4wJstWIqP5A+lscnqbm0xxmT5Bpg8Lec5ItEBwx6BQ=="],
+
+    "nodemailer": ["nodemailer@11.4.0", "https://registry.npmmirror.com/nodemailer/-/nodemailer-11.4.0.tgz", {}, "sha512-QBKGdTjfrPZQaqVYiq8fORsH4/kDb3gSoYtARkD0RPTP51OXm1eZdWW1lBapbTpHWq5vQrrL7vj60O3fYZzUSw=="],
 
     "noxcturnal": ["noxcturnal@0.2.3", "https://registry.npmmirror.com/noxcturnal/-/noxcturnal-0.2.3.tgz", { "dependencies": { "@babel/code-frame": "^7.20.0", "@oxc-project/types": "0.154.0" }, "optionalDependencies": { "@noxcturnal/noxcturnal-darwin-arm64": "0.2.3", "@noxcturnal/noxcturnal-darwin-x64": "0.2.3", "@noxcturnal/noxcturnal-linux-arm64-gnu": "0.2.3", "@noxcturnal/noxcturnal-linux-arm64-musl": "0.2.3", "@noxcturnal/noxcturnal-linux-x64-gnu": "0.2.3", "@noxcturnal/noxcturnal-linux-x64-musl": "0.2.3", "@noxcturnal/noxcturnal-win32-arm64-msvc": "0.2.3", "@noxcturnal/noxcturnal-win32-x64-msvc": "0.2.3" } }, "sha512-8I8TF+FKJNiQzrq/mEZK52QOBz9KDKR3GsiuG8XfJEdXMtlpL1FXObeE5kEp5zqI+ICtNzQB77fifIiKNmAtHw=="],
 

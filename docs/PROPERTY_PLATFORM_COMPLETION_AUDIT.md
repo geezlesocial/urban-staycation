@@ -9,6 +9,17 @@ preserved and is not repeated here.
 
 ## Readiness summary
 
+**Operator-verified local acceptance (2026-12-29):** the operator reported a
+successful interactive synthetic-owner sign-in, MFA completion, and
+administrator dashboard render through the private Codespace tunnels. This is
+local operator evidence, not hosted acceptance.
+
+**Disposable CI browser acceptance:** run 52434140976 on commit
+096618caf274ed3bbc0653ddefbfd48afebfeb7b passed. It confirmed visitor and
+ordinary-user denial at /admin/dashboard, owner route access, and responsive
+dashboard, bookings, and settings layouts at nine viewport widths. This is
+synthetic environment evidence, not hosted acceptance.
+
 | Area                                              | Repository status                                                                                                          | Release boundary                                                                                                                             |
 | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | Public property discovery and quote/booking flows | Implemented; disposable tests cover core rules                                                                             | Hosted service, inventory race, and payment acceptance remain separate                                                                       |
@@ -53,6 +64,38 @@ preserved and is not repeated here.
 | Responsive web and native app foundations                               | Implemented in part; CI-tested                      | Web browser and native export/type checks exist. Native renter/vendor/admin feature parity and complete accessibility acceptance remain open.                                                                                                                   |
 | Map/list view, sitemap, localization and installable offline PWA        | Not implemented or incomplete                       | Destination search exists; map presentation and the listed discoverability/locale/offline features are not release-ready.                                                                                                                                       |
 | Vehicle rental                                                          | Deferred                                            | No operational vehicle schema, route, reservation logic or customer-facing placeholder is authorized.                                                                                                                                                           |
+
+## Administrator route inventory
+
+The 19 routes below are the current src/lib/admin.ts navigation sections.
+Statuses describe the checked-in implementation and local evidence, not
+production readiness.
+
+| Administrator route | Classification | Current boundary |
+| --- | --- | --- |
+| Dashboard | Implemented; operator UI acceptance recorded | Synthetic owner dashboard rendered after interactive MFA; hosted identity and metrics acceptance remain separate. |
+| Properties | Partially implemented | Property drafts, edits, gallery references, and private upload foundation exist; full hosted media and lifecycle acceptance remain open. |
+| Units | Partially implemented | Unit management exists; housekeeping, maintenance, assignment, and readiness controls remain gated or incomplete. |
+| Bookings | Partially implemented | Booking decisions and selected stay operations exist; inventory reconciliation, full amendments, no-show, and settlement acceptance remain open. |
+| Availability calendar | Implemented; awaiting hosted backend acceptance | Core availability and block behavior has disposable tests; hosted concurrency and full operations remain unverified. |
+| Customers | Partially implemented | Scoped customer summaries and selected edits exist; consent, retention, and complete case management are incomplete. |
+| Payments | Partially implemented | Read-only payment and ledger summaries exist; gateway administration and confirmed settlement operations are disabled. |
+| Refunds | Partially implemented; external provider acceptance blocked | Review and reconciliation foundations are tested; live refund execution remains disabled. |
+| Pricing | Partially implemented | Quote and effective-date rule foundations exist; complete tax, fee, and accounting controls remain open. |
+| Promotions | Implemented; awaiting business acceptance | Promotion lifecycle and validation have disposable tests; live campaign accounting is not accepted. |
+| Messages | Implemented; awaiting hosted Realtime acceptance | Membership, support routing, and browser flows have local/disposable coverage; hosted Realtime and attachment access remain open. |
+| Reviews | Partially implemented | Eligibility and moderation foundations exist; complete durable moderation and audit workflow remain open. |
+| Notifications | Implemented; delivery blocked | Outbox, deduplication, and retry contracts are tested; provider delivery, signed webhook, and broader dead-letter controls remain disabled. |
+| Staff | Partially implemented; hosted authorization blocked | Role and revocation contracts exist; managed owner/MFA/RLS acceptance remains required. |
+| Reports | Partially implemented | Aggregate reports and exports exist; full financial, tax, and operational reporting is incomplete. |
+| Settings | Partially implemented; external integrations blocked | Local settings exist; provider verification and real email/payment activation remain disabled. |
+| Website content | Partially implemented; durable media backend blocked | Pages, posts, categories, scheduling, and revisions exist; durable schema, private uploads, and hosted acceptance remain open. |
+| Security | Partially implemented; hosted acceptance blocked | Fail-closed controls and security surfaces exist; hosted owner/staff and policy acceptance remain outstanding. |
+| Audit logs | Partially implemented | Role-change audit contracts exist; complete administrator-wide immutable audit coverage and operational console remain open. |
+
+The separate owner/admin vendor-application review route is implemented behind
+MANAGED_VENDOR_APPLICATION_RPC_READY; marketplace activation remains blocked.
+No route in this inventory authorizes live email, payments, refunds, or payouts.
 
 ## Managed schema workflow options
 

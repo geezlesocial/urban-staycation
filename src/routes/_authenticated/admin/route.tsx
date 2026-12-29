@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { createFileRoute, Link, Outlet, redirect, useLocation } from "@tanstack/react-router";
 import {
   BarChart3,
@@ -36,6 +36,7 @@ import {
 } from "@/lib/admin";
 import { getStaff } from "@/lib/admin.functions";
 import { GlobalSearch } from "@/components/admin/GlobalSearch";
+import { describeAdminEnvironment } from "@/lib/admin-environment";
 import { Logo, Monogram } from "@/components/brand/Logo";
 import {
   Sheet,
@@ -196,14 +197,11 @@ function Desk() {
   const { pathname } = useLocation();
   const [collapsed, setCollapsed] = useState(false);
   const [search, setSearch] = useState("");
-  const [environment, setEnvironment] = useState("Checking host");
+  const environment = describeAdminEnvironment(
+    import.meta.env["VITE_SUPABASE_URL"],
+    import.meta.env.DEV,
+  );
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-
-  useEffect(() => {
-    const host = window.location.hostname;
-    const local = host === "localhost" || host === "127.0.0.1" || host === "[::1]";
-    setEnvironment(local ? `Local development · ${host}` : `Hosted · ${host}`);
-  }, []);
 
   if (user?.id !== userId) return null;
 
@@ -219,10 +217,10 @@ function Desk() {
   return (
     <div className="min-h-[100dvh] bg-background text-foreground lg:grid lg:grid-cols-[auto_minmax(0,1fr)]">
       <aside
-        className={`sticky top-0 hidden h-dvh shrink-0 flex-col overflow-y-auto border-r border-white/10 bg-navy p-3 text-navy-foreground lg:flex ${collapsed ? "w-[4.75rem]" : "w-64"}`}
+        className={`sticky top-0 hidden h-dvh shrink-0 flex-col overflow-hidden border-r border-white/10 bg-navy p-3 text-navy-foreground lg:flex ${collapsed ? "w-[4.75rem]" : "w-64"}`}
       >
         <div
-          className={`flex min-h-14 items-center ${collapsed ? "justify-center" : "justify-between px-2"}`}
+          className={`flex min-h-14 shrink-0 items-center ${collapsed ? "justify-center" : "justify-between px-2"}`}
         >
           {!collapsed && <Logo className="text-white" />}
           {collapsed && <Monogram className="text-white" />}
@@ -253,14 +251,19 @@ function Desk() {
             />
           </label>
         )}
-        <div className="min-h-0 flex-1">
+        <div
+          aria-label="Staff desk sections"
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+          role="region"
+          tabIndex={0}
+        >
           <AdminLinks role={role} collapsed={collapsed} search={search} />
         </div>
         <Link
           to="/"
           aria-label="View public website"
           title={collapsed ? "View public website" : undefined}
-          className={`mt-3 flex min-h-10 items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-sm font-semibold hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-champagne ${collapsed ? "justify-center px-2" : ""}`}
+          className={`mt-3 flex min-h-10 shrink-0 items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-sm font-semibold hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-champagne ${collapsed ? "justify-center px-2" : ""}`}
         >
           <Home aria-hidden="true" className="h-4 w-4 shrink-0" />
           <span className={collapsed ? "sr-only" : ""}>Public website</span>

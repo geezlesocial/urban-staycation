@@ -795,6 +795,10 @@ try {
     await panel.goto("/admin");
     await panel.waitForURL("**/admin/dashboard");
     await panel.getByRole("navigation", { name: "Breadcrumb" }).waitFor();
+    await panel
+      .getByText(/development/i)
+      .first()
+      .waitFor({ state: "attached" });
     assert.equal(await panel.getByRole("link", { name: "Stays", exact: true }).count(), 0);
     if (width < 768) {
       step = "open mobile staff navigation at " + width;
@@ -1580,6 +1584,44 @@ try {
           if (responsiveRoute === "/admin/units")
             await panel.getByRole("region", { name: "Housekeeping and maintenance" }).waitFor();
           assert.equal(new URL(panel.url()).pathname, responsiveRoute);
+          await panel
+            .getByText(/development/i)
+            .first()
+            .waitFor({ state: "attached" });
+          if (responsiveWidth >= 1024 && responsiveRoute === "/admin/dashboard") {
+            const geometry = await panel.evaluate(() => {
+              const sidebar = document.querySelector("aside");
+              const scroller = sidebar?.querySelector(
+                '[role="region"][aria-label="Staff desk sections"]',
+              );
+              const payment = sidebar?.querySelector('a[href="/admin/payments"]');
+              const publicLink = sidebar?.querySelector('a[aria-label="View public website"]');
+              if (!sidebar || !scroller || !payment || !publicLink) return null;
+              scroller.scrollTop = scroller.scrollHeight;
+              const paymentRect = payment.getBoundingClientRect();
+              const publicRect = publicLink.getBoundingClientRect();
+              const sidebarRect = sidebar.getBoundingClientRect();
+              return {
+                paymentBottom: paymentRect.bottom,
+                publicTop: publicRect.top,
+                publicBottom: publicRect.bottom,
+                sidebarTop: sidebarRect.top,
+                sidebarBottom: sidebarRect.bottom,
+              };
+            });
+            assert(geometry, "Desktop staff navigation and public shortcut must be present.");
+            assert(
+              geometry.paymentBottom <= geometry.publicTop + 1,
+              "Public website shortcut overlaps the Payments navigation item at " +
+                responsiveWidth +
+                "px.",
+            );
+            assert(
+              geometry.publicTop >= geometry.sidebarTop - 1 &&
+                geometry.publicBottom <= geometry.sidebarBottom + 1,
+              "Public website shortcut must remain inside the desktop sidebar.",
+            );
+          }
           assert(
             await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
             "Admin layout overflows horizontally at " +
