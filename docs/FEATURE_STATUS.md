@@ -2,15 +2,20 @@
 
 ## Current accepted checkpoint — 2026-12-29
 
-The accepted branch head is `ad1a7433619df4c08efe294cfd52323498c884b1` and
-exact-head Actions run `52515096127` passed. The operator reports successful
+The accepted branch head is `6e3c9d75787089ac22a1c1c46f70e1bf42e8b36c` and
+exact-head Actions run `52528201177` passed. The operator reports successful
 Windows Codespace Start/Status checks: both private forwards, `/`, `/auth`,
 local Auth health, Vite, and all eight original Supabase services were healthy;
 original database/Storage volumes and aggregate Auth, identity, MFA, profile,
 owner-role, audit, and Storage counts were unchanged. This verifies the
 reported local preview checkpoint only. Fresh owner AAL2 and ordinary-user
-administrator denial, independent encrypted backup, isolated restore, local
-privileged-key containment, hosted authorization, and production remain open.
+administrator denial, isolated restore, local privileged-key containment,
+hosted authorization, and production remain open. The operator reports that
+the four verified Codespace backup artifacts were copied to a second encrypted
+VeraCrypt volume, matched the source by size and SHA-256, uploaded privately to
+Google Drive, and downloaded with the container checksum matching. Private
+evidence is retained on encrypted R:; this does not establish restore
+acceptance.
 
 Use the [Master Platform Completion Roadmap](MASTER_PLATFORM_COMPLETION_ROADMAP.md)
 as the consolidated phase index; the route and feature tables below remain the
