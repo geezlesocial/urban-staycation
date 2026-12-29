@@ -1033,6 +1033,7 @@ try {
           await roomCard.getByLabel("Caption").fill("Synthetic room caption");
           await roomCard.getByLabel("Category").selectOption("bedroom");
           await roomCard.getByRole("button", { name: "Save details" }).click();
+          await gallery.getByText("Saving gallery changes.", { exact: true }).waitFor();
           await gallery.getByText("Gallery changes saved.", { exact: true }).waitFor();
           const savedMetadata = await database`
           select title,caption,category from public.property_images
@@ -1096,6 +1097,8 @@ try {
           await galleryCard("Synthetic room gallery image")
             .getByRole("button", { name: "Remove image" })
             .click();
+          await gallery.getByText("Saving gallery changes.", { exact: true }).waitFor();
+          await gallery.getByText("Gallery changes saved.", { exact: true }).waitFor();
           const afterRemoval = await database`
           select count(*)::int as count from public.property_images
           where property_id=${property} and alt='Synthetic room gallery image'
@@ -1130,6 +1133,8 @@ try {
           await galleryCard("Synthetic referenced image")
             .getByRole("button", { name: "Remove image" })
             .click();
+          await gallery.getByText("Saving gallery changes.", { exact: true }).waitFor();
+          await gallery.getByText("Gallery changes saved.", { exact: true }).waitFor();
           const retainedAsset = await database`
           select a.publication_status,a.object_path from public.media_assets a
           where a.id=${referencedImage[0].media_asset_id}
