@@ -2,8 +2,8 @@
 
 **Checkpoint:** 2026-12-29, branch `feature/platform-foundation-admin`.
 
-**Accepted code head:** `ad1a7433619df4c08efe294cfd52323498c884b1`; exact-head CI run
-`52515096127` passed. The operator also reports that Windows Start/Status
+**Implementation checkpoint:** `18f208428a6f8d817411679a9a590fb5a4c83737`; exact-head CI run
+`52553180530` is in progress. The operator also reports that Windows Start/Status
 verification passed with both private loopback forwards, the public home,
 authentication route, and Auth health returning HTTP 200; the existing Vite
 server and eight Supabase services were healthy, and the original two volumes
@@ -34,7 +34,7 @@ synthetic environment evidence, not hosted acceptance.
 | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | Public property discovery and quote/booking flows | Implemented; disposable tests cover core rules                                                                             | Hosted service, inventory race, and payment acceptance remain separate                                                                       |
 | Administrator shell and common operations         | Implemented; browser and route coverage exists in disposable CI                                                            | Owner/staff authorization and managed RPCs remain blocked by hosted acceptance                                                               |
-| Renter account surfaces                           | Implemented in part; bookings, payments, profile, wishlist, messaging, updates, and gated unit readiness/service requests exist | Proposal 033 is not hosted-applied. Renter operations show an aggregate readiness label and their own service requests only; check-out/no-show lifecycle, financial settlement, and hosted authorization remain open |
+| Renter account surfaces                           | Implemented in part; bookings, payments, profile, wishlist, messaging, updates, and gated unit readiness/service requests exist | Renter history omits free-text status-event notes, formats status timestamps and categorizes upcoming/active stays using property-local dates. Overdue checked-in stays remain Active. Proposal 033 is not hosted-applied; checkout/no-show, financial settlement and hosted authorization remain open. |
 | Vendor applications                               | Foundation implemented and locally tested; managed proposal 014 exists                                                     | Hosted schema, owner AAL2 review, and tenant acceptance are pending; marketplace operations remain incomplete                                |
 | Pages, blog, categories, publication              | Implemented and disposable browser-tested                                                                                  | Hosted service credential, dedicated durable schema/audit, private uploads, and owner acceptance remain open                                 |
 | Property media                                    | Listing gallery and private property upload paths exist                                                                    | CMS private upload, policy acceptance, processing, and cleanup remain open                                                                   |

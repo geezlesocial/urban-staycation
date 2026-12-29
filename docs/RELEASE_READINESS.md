@@ -2,15 +2,16 @@
 
 ## Current checkpoint — 2026-12-29
 
-**Code:** accepted head `ad1a7433619df4c08efe294cfd52323498c884b1`; exact-head
-GitHub Actions run `52515096127` passed. **Local preview:** the operator reports
+**Code:** implementation checkpoint `8921f69e8aac8e523580a48395c3b94767b021ce`; exact-head
+GitHub Actions run `52553180530` is in progress. **Local preview:** the operator reports
 successful Windows Start/Status checks with the two private loopback forwards,
 HTTP 200 for `/`, `/auth`, and the local Auth health endpoint, healthy Vite and
 all eight original Supabase services, and unchanged original volumes and
 aggregate identity/owner/audit/Storage counts. This is isolated preview
 acceptance only. The owner’s fresh MFA/AAL2 and ordinary-user administrator
-denial checks remain separate. **Recovery:** the encrypted source backup is
-preserved, but independent-copy and disposable-restore acceptance remain open.
+denial checks remain separate. **Recovery:** the operator reports a verified
+independent encrypted copy, documented in the private R: evidence record; the
+disposable-restore acceptance remains open.
 **Security:** the historically exposed local privileged key has no established
 safe rotation procedure for this CLI-managed stack. **Hosted staging and
 production: NO-GO.** No hosted mutations, data import, key change, provider
