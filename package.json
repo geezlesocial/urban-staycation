@@ -17,6 +17,7 @@
     "test:watch": "vitest"
   },
   "overrides": {
+    "node-forge": "1.5.0",
     "rolldown": "1.2.1",
     "shell-quote": ">=1.11.0",
     "cross-spawn": "7.1.2",
