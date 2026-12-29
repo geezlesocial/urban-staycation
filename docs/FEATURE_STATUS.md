@@ -10,8 +10,8 @@ original database/Storage volumes and aggregate Auth, identity, MFA, profile,
 owner-role, audit, and Storage counts were unchanged. This verifies the
 reported local preview checkpoint only. Fresh owner password-plus-TOTP
 step-up and dashboard rendering are now operator-reported; independent
-server-side AAL2/RPC acceptance and ordinary-renter administrator denial remain
-open, along with isolated restore, local privileged-key containment, hosted
+server-side AAL2/RPC acceptance remains open, along with isolated restore,
+local privileged-key containment, hosted
 authorization, and production. The operator reports that
 the four verified Codespace backup artifacts were copied to a second encrypted
 VeraCrypt volume, matched the source by size and SHA-256, uploaded privately to
@@ -21,8 +21,9 @@ acceptance. The owner-session Bookings view showed its empty state; this is a
 rendering observation only. The checked-in page displays query errors with a
 separate alert/retry state, while a successful zero-row response (including
 rows filtered by RLS) displays as empty; operator-side query/network evidence
-was not captured, so the cause is unresolved. Ordinary-renter denial remains
-pending.
+was not captured, so the cause is unresolved. The operator also reports that an
+ordinary renter’s direct `/admin/dashboard` visit was denied or redirected;
+this covers that route only, not direct RPC/API calls or every admin operation.
 
 Use the [Master Platform Completion Roadmap](MASTER_PLATFORM_COMPLETION_ROADMAP.md)
 as the consolidated phase index; the route and feature tables below remain the

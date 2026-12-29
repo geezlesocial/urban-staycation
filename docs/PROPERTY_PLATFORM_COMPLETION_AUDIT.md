@@ -27,8 +27,10 @@ rendered after a hard refresh. The Security page reportedly showed the verified
 global-owner role and MFA. The 19-section navigation was observed/rendered, not
 functionally accepted section by section. The owner-session Bookings page
 showed an empty state; query health and the cause of that empty state remain
-unverified. Ordinary-renter administrator denial is still pending. These are
-operator-supplied local observations, not hosted acceptance.
+unverified. The operator also reports that an ordinary renter’s direct
+`/admin/dashboard` visit was denied or redirected. This is one route check, not
+acceptance of every protected API/RPC or admin action. These are operator-
+supplied local observations, not hosted acceptance.
 
 **Disposable CI browser acceptance:** run 52434140976 on commit
 096618caf274ed3bbc0653ddefbfd48afebfeb7b passed. It confirmed visitor and
