@@ -12,8 +12,13 @@ preserved and is not repeated here.
 **Operator-verified local acceptance (2026-12-29):** the operator reported a
 successful interactive synthetic-owner sign-in, MFA completion, and
 administrator dashboard render through the private Codespace tunnels. This is
-local operator evidence, not hosted acceptance. The ordinary-user browser
-denial check remains a separate acceptance item.
+local operator evidence, not hosted acceptance.
+
+**Disposable CI browser acceptance:** run 52434140976 on commit
+096618caf274ed3bbc0653ddefbfd48afebfeb7b passed. It confirmed visitor and
+ordinary-user denial at /admin/dashboard, owner route access, and responsive
+dashboard, bookings, and settings layouts at nine viewport widths. This is
+synthetic environment evidence, not hosted acceptance.
 
 | Area                                              | Repository status                                                                                                          | Release boundary                                                                                                                             |
 | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
