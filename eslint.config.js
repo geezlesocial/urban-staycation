@@ -9,6 +9,9 @@ export default tseslint.config(
   {
     ignores: [
       "dist",
+      // Windows dependency recovery may leave additional gitignored node_modules copies.
+      "node_modules-*/**",
+      "node_modules.*/**",
       ".output",
       ".output-windows",
       ".vinxi",

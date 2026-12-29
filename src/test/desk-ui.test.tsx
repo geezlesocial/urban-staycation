@@ -209,6 +209,109 @@ describe("Staff desk forms", () => {
     );
   });
 
+  it("shows unit readiness and submits only a reasoned, versioned override from Units", async () => {
+    vi.stubGlobal("crypto", { randomUUID: () => id });
+    api.edit.mockResolvedValue(undefined);
+    api.load.mockResolvedValue({
+      section: "units",
+      rows: [],
+      destinations: [],
+      uploads: false,
+      previews: {},
+      unitOperations: {
+        ready: true,
+        assignmentDirectoryReady: false,
+        lifecycleReady: true,
+        tasks: [],
+        assignees: [],
+        serviceRequests: [],
+        units: [
+          {
+            id,
+            property_id: propertyId,
+            name: "Garden suite",
+            property_name: "City Home",
+            state: "ready",
+            operational_version: 4,
+            operational_updated_at: "2030-05-01T09:00:00.000Z",
+            history: [],
+          },
+        ],
+      },
+    });
+    render(<Panel section="units" userId={id} role="owner" />, { wrapper: wrapper() });
+    expect(
+      await screen.findByRole("region", { name: "Unit operational readiness" }),
+    ).toHaveTextContent("City Home · Garden suite");
+    fireEvent.click(screen.getByText("Audited readiness override"));
+    fireEvent.change(screen.getByLabelText("Set operational state"), {
+      target: { value: "dirty" },
+    });
+    fireEvent.change(screen.getByLabelText("Required reason"), {
+      target: { value: "Inspection found a missed task." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save audited override" }));
+    await waitFor(() =>
+      expect(api.edit).toHaveBeenCalledWith({
+        data: {
+          kind: "unit_state_override",
+          unitId: id,
+          state: "dirty",
+          expectedVersion: 4,
+          operationKey: id,
+          reason: "Inspection found a missed task.",
+        },
+      }),
+    );
+  });
+
+  it("routes a property-scoped guest request through the optimistic operational action", async () => {
+    vi.stubGlobal("crypto", { randomUUID: () => id });
+    api.edit.mockResolvedValue(undefined);
+    api.load.mockResolvedValue({
+      section: "bookings",
+      rows: [],
+      operationsSchedule: { arrivals: [], departures: [] },
+      unitOperations: {
+        ready: true,
+        assignmentDirectoryReady: false,
+        lifecycleReady: true,
+        tasks: [],
+        units: [],
+        assignees: [],
+        serviceRequests: [
+          {
+            id,
+            booking_id: "66666666-7777-4888-9999-aaaaaaaaaaaa",
+            unit_id: "77777777-8888-4999-aaaa-bbbbbbbbbbbb",
+            request_type: "maintenance",
+            description: "The bathroom light is out.",
+            status: "open",
+            version: 2,
+            created_at: "2030-05-01T09:00:00.000Z",
+            unit_name: "Suite 4",
+            property_name: "City Home",
+            history: [],
+          },
+        ],
+      },
+    });
+    render(<Panel section="bookings" userId={id} role="staff" />, { wrapper: wrapper() });
+    expect(await screen.findByText("The bathroom light is out.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Acknowledge" }));
+    await waitFor(() =>
+      expect(api.edit).toHaveBeenCalledWith({
+        data: {
+          kind: "unit_service_request",
+          requestId: id,
+          action: "acknowledge",
+          expectedVersion: 2,
+          operationKey: id,
+        },
+      }),
+    );
+  });
+
   it("shows the caller-scoped arrival and departure schedule", async () => {
     api.load.mockResolvedValue({
       section: "bookings",

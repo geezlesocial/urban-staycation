@@ -1,6 +1,6 @@
 import { bookingText } from "@/lib/notices";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,8 @@ import {
   latestBookingHistoryEvent,
   type BookingHistoryFilter,
 } from "@/lib/booking-history";
+import { guestUnitOperationsReady, readGuestUnitOperations } from "@/lib/unit-guest-operations";
+import { sendUnitServiceRequest } from "@/lib/unit-guest-operations.functions";
 
 export const Route = createFileRoute("/_authenticated/account/bookings")({
   head: () => ({
@@ -26,6 +28,7 @@ export const Route = createFileRoute("/_authenticated/account/bookings")({
 
 function Bookings() {
   const { userId } = Route.useRouteContext();
+  const cache = useQueryClient();
   const [page, setPage] = useState(0);
   const [filter, setFilter] = useState<BookingHistoryFilter>("all");
   const size = 20;
@@ -38,7 +41,7 @@ function Bookings() {
       let query = supabase
         .from("bookings")
         .select(
-          "reference,status,arrival,departure,total_minor,currency,property:properties(name,check_in_time,check_out_time),booking_events(to_status,created_at)",
+          "id,reference,status,arrival,departure,total_minor,currency,property:properties(name,check_in_time,check_out_time),booking_events(to_status,created_at),booking_units(unit_id,unit_name)",
         )
         .eq("user_id", userId)
         .order("arrival", { ascending: filter === "upcoming" || filter === "active" })
@@ -51,8 +54,27 @@ function Bookings() {
       if (criteria.departureAfter) query = query.gt("departure", criteria.departureAfter);
       const { data, error } = await query.range(page * size, (page + 1) * size);
       if (error) throw error;
-      return data;
+      const rows = data ?? [];
+      const operations = await readGuestUnitOperations(rows);
+      const requestsByBooking = new Map<string, typeof operations.requests>();
+      for (const request of operations.requests) {
+        const requests = requestsByBooking.get(request.booking_id) ?? [];
+        requests.push(request);
+        requestsByBooking.set(request.booking_id, requests);
+      }
+      return rows.map((booking) => ({
+        ...booking,
+        unitReadiness: operations.readinessByBooking[booking.id] ?? null,
+        serviceRequests: requestsByBooking.get(booking.id) ?? [],
+      }));
     },
+  });
+  const submitRequest = useMutation({
+    mutationFn: (data: Parameters<typeof sendUnitServiceRequest>[0]["data"]) =>
+      sendUnitServiceRequest({ data }),
+    onSuccess: () => toast.success("Your service request was sent to the property team."),
+    onError: (error) => toast.error(error.message || "Your request could not be saved."),
+    onSettled: () => cache.invalidateQueries({ queryKey: ["my-bookings", userId] }),
   });
   const previous = useRef(new Map<string, string>());
   useEffect(() => {
@@ -156,8 +178,83 @@ function Bookings() {
                         </time>
                       </p>
                     )}
+                    {guestUnitOperationsReady() && b.unitReadiness && (
+                      <p className="mt-2 text-sm" aria-label="Stay readiness">
+                        {b.unitReadiness.readiness === "ready"
+                          ? "Stay readiness: ready for check-in"
+                          : b.unitReadiness.readiness === "occupied"
+                            ? "Stay readiness: checked in"
+                            : b.unitReadiness.readiness === "preparing"
+                              ? "Stay readiness: your unit is being prepared"
+                              : b.unitReadiness.readiness === "post_stay"
+                                ? "Stay readiness: stay completed"
+                                : "Stay readiness is not available"}
+                      </p>
+                    )}
                   </div>
                   <p className="text-lg font-extrabold">{formatMoney(b.total_minor, b.currency)}</p>
+                  {guestUnitOperationsReady() &&
+                    ["confirmed", "checked_in"].includes(b.status) &&
+                    b.booking_units.length > 0 && (
+                      <div className="relative z-10 w-full space-y-3 border-t pt-3">
+                        <h3 className="font-semibold">Stay service requests</h3>
+                        {b.serviceRequests.map((request) => (
+                          <p className="text-sm" key={request.id}>
+                            {request.request_type.replaceAll("_", " ")} ·{" "}
+                            {request.status.replaceAll("_", " ")} · {request.description}
+                          </p>
+                        ))}
+                        {b.booking_units.map((unit) => (
+                          <form
+                            className="grid gap-2 rounded-xl bg-secondary/50 p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] sm:items-end"
+                            key={unit.unit_id}
+                            onSubmit={(event) => {
+                              event.preventDefault();
+                              const form = new FormData(event.currentTarget);
+                              const description = String(
+                                form.get("serviceDescription") ?? "",
+                              ).trim();
+                              if (!description)
+                                return toast.error("Describe what you need help with.");
+                              submitRequest.mutate({
+                                bookingId: b.id,
+                                unitId: unit.unit_id,
+                                type: String(form.get("serviceType")) as
+                                  "maintenance" | "housekeeping" | "amenity" | "other",
+                                description,
+                                idempotencyKey: crypto.randomUUID(),
+                              });
+                              event.currentTarget.reset();
+                            }}
+                          >
+                            <label className="grid gap-1 text-sm">
+                              <span>Request type for {unit.unit_name}</span>
+                              <select
+                                className="h-10 rounded-md border bg-background px-3"
+                                name="serviceType"
+                              >
+                                <option value="maintenance">Maintenance</option>
+                                <option value="housekeeping">Housekeeping</option>
+                                <option value="amenity">Amenity or service</option>
+                                <option value="other">Other</option>
+                              </select>
+                            </label>
+                            <label className="grid gap-1 text-sm">
+                              <span>What do you need?</span>
+                              <textarea
+                                className="min-h-10 rounded-md border bg-background px-3 py-2"
+                                name="serviceDescription"
+                                maxLength={1200}
+                                required
+                              />
+                            </label>
+                            <Button type="submit" disabled={submitRequest.isPending}>
+                              Send request
+                            </Button>
+                          </form>
+                        ))}
+                      </div>
+                    )}
                 </li>
               );
             })}

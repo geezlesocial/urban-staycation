@@ -12,6 +12,23 @@ export function unitAssignmentDirectoryReady() {
   );
 }
 
+export function unitOperationsLifecycleReady() {
+  return process.env["MANAGED_UNIT_LIFECYCLE_RPC_READY"] === "true" && unitOperationsReady();
+}
+
+export type UnitOperationalState =
+  "clean" | "dirty" | "inspection_pending" | "ready" | "occupied" | "out_of_service";
+
+export type UnitOperationalStateEvent = {
+  id: number;
+  unit_id: string;
+  source: "task" | "booking" | "manual_override" | "system";
+  from_state: UnitOperationalState;
+  to_state: UnitOperationalState;
+  reason: string;
+  created_at: string;
+};
+
 export type UnitOperationalTask = {
   id: string;
   unit_id: string;
@@ -44,6 +61,35 @@ export type UnitOperationsUnit = {
   property_id: string;
   name: string;
   property_name: string;
+  state: UnitOperationalState | null;
+  operational_version: number | null;
+  operational_updated_at: string | null;
+  history: UnitOperationalStateEvent[];
+};
+
+export type UnitServiceRequestEvent = {
+  id: number;
+  request_id: string;
+  action: string;
+  from_status: string | null;
+  to_status: string;
+  note: string | null;
+  request_version: number;
+  created_at: string;
+};
+
+export type UnitServiceRequest = {
+  id: string;
+  booking_id: string;
+  unit_id: string;
+  request_type: "maintenance" | "housekeeping" | "amenity" | "other";
+  description: string;
+  status: "open" | "acknowledged" | "in_progress" | "resolved" | "closed";
+  version: number;
+  created_at: string;
+  unit_name: string;
+  property_name: string;
+  history: UnitServiceRequestEvent[];
 };
 
 export type UnitOperationsAssignee = {
@@ -96,11 +142,89 @@ type TaskReader = {
       };
     };
   };
+  from(name: "unit_operational_status"): {
+    select(columns: string): {
+      in(
+        column: "unit_id",
+        values: string[],
+      ): Promise<{
+        data: Array<{
+          unit_id: string;
+          state: UnitOperationalState;
+          version: number;
+          updated_at: string;
+        }> | null;
+        error: RpcError | null;
+      }>;
+    };
+  };
+  from(name: "unit_operational_status_events"): {
+    select(columns: string): {
+      in(
+        column: "unit_id",
+        values: string[],
+      ): {
+        order(
+          column: "created_at",
+          options: { ascending: boolean },
+        ): {
+          order(
+            column: "id",
+            options: { ascending: boolean },
+          ): {
+            range(
+              from: number,
+              to: number,
+            ): Promise<{ data: UnitOperationalStateEvent[] | null; error: RpcError | null }>;
+          };
+        };
+      };
+    };
+  };
+  from(name: "unit_service_requests"): {
+    select(columns: string): {
+      order(
+        column: "created_at",
+        options: { ascending: boolean },
+      ): {
+        limit(count: number): Promise<{
+          data: Array<Omit<UnitServiceRequest, "unit_name" | "property_name" | "history">> | null;
+          error: RpcError | null;
+        }>;
+      };
+    };
+  };
+  from(name: "unit_service_request_events"): {
+    select(columns: string): {
+      in(
+        column: "request_id",
+        values: string[],
+      ): {
+        order(
+          column: "created_at",
+          options: { ascending: boolean },
+        ): {
+          order(
+            column: "id",
+            options: { ascending: boolean },
+          ): {
+            range(
+              from: number,
+              to: number,
+            ): Promise<{ data: UnitServiceRequestEvent[] | null; error: RpcError | null }>;
+          };
+        };
+      };
+    };
+  };
   rpc(
     name:
       | "create_unit_maintenance_task"
       | "transition_unit_operational_task"
-      | "list_unit_operation_assignees",
+      | "list_unit_operation_assignees"
+      | "override_unit_operational_state"
+      | "transition_unit_service_request"
+      | "submit_my_unit_service_request",
     args: Record<string, unknown>,
   ): Promise<{ data: unknown; error: RpcError | null }>;
 };
@@ -143,9 +267,11 @@ export async function loadUnitOperations(caller: Caller) {
     return {
       ready: false,
       assignmentDirectoryReady: false,
+      lifecycleReady: false,
       tasks: [],
       units: [],
       assignees: [],
+      serviceRequests: [],
     } as const;
   const client = reader(caller);
   const result = await client
@@ -206,6 +332,78 @@ export async function loadUnitOperations(caller: Caller) {
     .order("name")
     .limit(100);
   if (availableUnits.error) throw new Error("Available property units could not be loaded.");
+  const lifecycleReady = unitOperationsLifecycleReady();
+  const requestResult = lifecycleReady
+    ? await client
+        .from("unit_service_requests")
+        .select("id,booking_id,unit_id,request_type,description,status,version,created_at")
+        .order("created_at", { ascending: false })
+        .limit(100)
+    : { data: [], error: null };
+  if (requestResult.error) throw new Error("Guest service requests could not be loaded.");
+  const serviceRequestRows = requestResult.data ?? [];
+  const serviceRequestIds = serviceRequestRows.map((request) => request.id);
+  const serviceRequestEvents: UnitServiceRequestEvent[] = [];
+  for (let offset = 0; serviceRequestIds.length; offset += 500) {
+    const eventsResult = await client
+      .from("unit_service_request_events")
+      .select("id,request_id,action,from_status,to_status,note,request_version,created_at")
+      .in("request_id", serviceRequestIds)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(offset, offset + 499);
+    if (eventsResult.error) throw new Error("Guest service request history could not be loaded.");
+    serviceRequestEvents.push(...(eventsResult.data ?? []));
+    if ((eventsResult.data?.length ?? 0) < 500) break;
+  }
+  const serviceEventsByRequest = new Map<string, UnitServiceRequestEvent[]>();
+  for (const event of serviceRequestEvents) {
+    const events = serviceEventsByRequest.get(event.request_id) ?? [];
+    events.push(event);
+    serviceEventsByRequest.set(event.request_id, events);
+  }
+  const allUnitIds = [
+    ...new Set([
+      ...unitIds,
+      ...serviceRequestRows.map((request) => request.unit_id),
+      ...(availableUnits.data ?? []).map((unit) => unit.id),
+    ]),
+  ];
+  const stateResult =
+    lifecycleReady && allUnitIds.length
+      ? await client
+          .from("unit_operational_status")
+          .select("unit_id,state,version,updated_at")
+          .in("unit_id", allUnitIds)
+      : { data: [], error: null };
+  if (stateResult.error) throw new Error("Unit readiness status could not be loaded.");
+  const stateByUnit = new Map((stateResult.data ?? []).map((row) => [row.unit_id, row]));
+  const stateEvents: UnitOperationalStateEvent[] = [];
+  for (let offset = 0; lifecycleReady && allUnitIds.length; offset += 500) {
+    const historyResult = await client
+      .from("unit_operational_status_events")
+      .select("id,unit_id,source,from_state,to_state,reason,created_at")
+      .in("unit_id", allUnitIds)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(offset, offset + 499);
+    if (historyResult.error) throw new Error("Unit readiness history could not be loaded.");
+    stateEvents.push(...(historyResult.data ?? []));
+    if ((historyResult.data?.length ?? 0) < 500) break;
+  }
+  const stateEventsByUnit = new Map<string, UnitOperationalStateEvent[]>();
+  for (const event of stateEvents) {
+    const events = stateEventsByUnit.get(event.unit_id) ?? [];
+    events.push(event);
+    stateEventsByUnit.set(event.unit_id, events);
+  }
+  const detailsResult = allUnitIds.length
+    ? await caller.supabase
+        .from("units")
+        .select("id,name,property_id,properties(name)")
+        .in("id", allUnitIds)
+    : { data: [], error: null };
+  if (detailsResult.error) throw new Error("Property unit details could not be loaded.");
   const assignmentDirectoryReady = unitAssignmentDirectoryReady();
   const assignees: UnitOperationsAssignee[] = [];
   if (assignmentDirectoryReady) {
@@ -252,14 +450,31 @@ export async function loadUnitOperations(caller: Caller) {
   return {
     ready: true,
     assignmentDirectoryReady,
+    lifecycleReady,
     tasks: shapedTasks,
     assignees,
-    units: (availableUnits.data ?? []).map((unit) => ({
-      id: unit.id,
-      property_id: unit.property_id,
-      name: unit.name,
-      property_name: unit.properties.name,
-    })),
+    units: (availableUnits.data ?? []).map((unit) => {
+      const status = stateByUnit.get(unit.id);
+      return {
+        id: unit.id,
+        property_id: unit.property_id,
+        name: unit.name,
+        property_name: unit.properties.name,
+        state: status?.state ?? null,
+        operational_version: status?.version ?? null,
+        operational_updated_at: status?.updated_at ?? null,
+        history: stateEventsByUnit.get(unit.id) ?? [],
+      };
+    }),
+    serviceRequests: serviceRequestRows.map((request) => {
+      const unit = (detailsResult.data ?? []).find((candidate) => candidate.id === request.unit_id);
+      return {
+        ...request,
+        unit_name: unit?.name ?? "Unit details unavailable",
+        property_name: unit?.properties.name ?? "Property details unavailable",
+        history: serviceEventsByRequest.get(request.id) ?? [],
+      };
+    }),
   } as const;
 }
 
@@ -314,5 +529,98 @@ export async function transitionUnitOperationalTask(
   if (result.error || typeof result.data !== "string")
     throw new Error(operationError(result.error));
   securityEvent("staff_write", `unit_operation:${command.action}`);
+  return result.data;
+}
+
+export async function overrideUnitOperationalState(
+  caller: Caller,
+  command: {
+    unitId: string;
+    state: UnitOperationalState;
+    expectedVersion: number;
+    operationKey: string;
+    reason: string;
+  },
+) {
+  await requireStaff(caller, "bookings");
+  if (!unitOperationsLifecycleReady())
+    throw new Error(
+      "Unit readiness overrides are unavailable until the managed lifecycle contract passes acceptance.",
+    );
+  limitActions("mutation", caller.userId, 30);
+  const result = await reader(caller).rpc("override_unit_operational_state", {
+    p_unit: command.unitId,
+    p_state: command.state,
+    p_expected_version: command.expectedVersion,
+    p_operation_key: command.operationKey,
+    p_reason: command.reason,
+  });
+  if (result.error || typeof result.data !== "string")
+    throw new Error(operationError(result.error));
+  securityEvent("staff_write", "unit_operational_state:override");
+  return result.data;
+}
+
+export async function transitionUnitServiceRequest(
+  caller: Caller,
+  command: {
+    requestId: string;
+    action: "acknowledge" | "start" | "resolve" | "close" | "reopen";
+    expectedVersion: number;
+    operationKey: string;
+    note?: string;
+  },
+) {
+  await requireStaff(caller, "bookings");
+  if (!unitOperationsLifecycleReady())
+    throw new Error(
+      "Guest service requests are unavailable until the managed lifecycle contract passes acceptance.",
+    );
+  limitActions("mutation", caller.userId, 60);
+  const result = await reader(caller).rpc("transition_unit_service_request", {
+    p_request: command.requestId,
+    p_action: command.action,
+    p_expected_version: command.expectedVersion,
+    p_operation_key: command.operationKey,
+    p_note: command.note ?? null,
+  });
+  if (result.error || typeof result.data !== "string")
+    throw new Error(operationError(result.error));
+  securityEvent("staff_write", `unit_service_request:${command.action}`);
+  return result.data;
+}
+
+export async function submitGuestUnitServiceRequest(
+  caller: Caller,
+  command: {
+    bookingId: string;
+    unitId: string;
+    type: "maintenance" | "housekeeping" | "amenity" | "other";
+    description: string;
+    idempotencyKey: string;
+  },
+) {
+  if (!unitOperationsLifecycleReady())
+    throw new Error(
+      "Guest service requests are unavailable until the managed lifecycle contract passes acceptance.",
+    );
+  const { data, error: authError } = await caller.supabase.auth.getUser();
+  if (
+    authError ||
+    data.user?.id !== caller.userId ||
+    !data.user.email_confirmed_at ||
+    data.user.is_anonymous
+  )
+    throw new Error("Verify your account before sending a stay service request.");
+  limitActions("mutation", caller.userId, 12, "guest-unit-service-request");
+  const result = await reader(caller).rpc("submit_my_unit_service_request", {
+    p_booking: command.bookingId,
+    p_unit: command.unitId,
+    p_type: command.type,
+    p_description: command.description.trim(),
+    p_idempotency_key: command.idempotencyKey,
+  });
+  if (result.error || typeof result.data !== "string")
+    throw new Error(operationError(result.error));
   return result.data;
 }

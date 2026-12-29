@@ -374,6 +374,22 @@ export const editSchema = z.discriminatedUnion("kind", [
       message: "Only assignment operations can include an assignee.",
       path: ["assigneeId"],
     }),
+  z.object({
+    kind: z.literal("unit_state_override"),
+    unitId: id,
+    state: z.enum(["clean", "dirty", "inspection_pending", "ready", "out_of_service"]),
+    expectedVersion: z.int().positive(),
+    operationKey: z.uuid(),
+    reason: z.string().trim().min(1).max(500),
+  }),
+  z.object({
+    kind: z.literal("unit_service_request"),
+    requestId: id,
+    action: z.enum(["acknowledge", "start", "resolve", "close", "reopen"]),
+    expectedVersion: z.int().positive(),
+    operationKey: z.uuid(),
+    note: z.string().trim().max(500).optional(),
+  }),
   z
     .object({
       kind: z.literal("customer"),

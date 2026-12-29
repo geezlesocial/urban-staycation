@@ -28,6 +28,8 @@ import { guestStayRequestsReady, readStayRequestsForBookings } from "./stay-requ
 import {
   createUnitMaintenanceTask,
   loadUnitOperations,
+  overrideUnitOperationalState,
+  transitionUnitServiceRequest,
   transitionUnitOperationalTask,
 } from "./unit-operations.server";
 
@@ -549,6 +551,26 @@ export async function edit(caller: Caller, command: Edit) {
       });
       break;
     }
+    case "unit_state_override": {
+      await overrideUnitOperationalState(caller, {
+        unitId: command.unitId,
+        state: command.state,
+        expectedVersion: command.expectedVersion,
+        operationKey: command.operationKey,
+        reason: command.reason,
+      });
+      break;
+    }
+    case "unit_service_request": {
+      await transitionUnitServiceRequest(caller, {
+        requestId: command.requestId,
+        action: command.action,
+        expectedVersion: command.expectedVersion,
+        operationKey: command.operationKey,
+        ...(command.note ? { note: command.note } : {}),
+      });
+      break;
+    }
     case "offer": {
       const property = checked(
         await db
@@ -847,11 +869,13 @@ export async function loadAdmin(
         ...property,
         today: localToday(property.timezone),
       }));
+      const unitOperations = section === "units" ? await loadUnitOperations(caller) : undefined;
       return {
         section,
         rows,
         destinations: checked(destinations),
         uploads: uploadsEnabled(),
+        ...(unitOperations ? { unitOperations } : {}),
         previews:
           section === "properties" ? await draftPreviews(rows) : ({} as Record<string, string>),
       } as const;
@@ -900,7 +924,15 @@ export async function loadAdmin(
       const unitOperations =
         section === "bookings"
           ? await loadUnitOperations(caller)
-          : { ready: false as const, tasks: [], units: [] };
+          : {
+              ready: false as const,
+              assignmentDirectoryReady: false as const,
+              lifecycleReady: false as const,
+              tasks: [],
+              units: [],
+              assignees: [],
+              serviceRequests: [],
+            };
       const operationsSchedule =
         section === "bookings" ? await readOperationsSchedule(caller) : undefined;
       const stayRequests = guestStayRequestsReady()

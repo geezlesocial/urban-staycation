@@ -300,15 +300,16 @@ function StaffRoles({
 }
 
 function UnitOperationsQueue({
-  data,
+  operations,
   save,
   userId,
+  allowOverride = false,
 }: {
-  data: Extract<DeskData, { section: "bookings" | "notifications" }>;
+  operations: Extract<DeskData, { section: "bookings" }>["unitOperations"];
   save: Save;
   userId: string;
+  allowOverride?: boolean;
 }) {
-  const operations = data.unitOperations;
   if (!operations.ready)
     return (
       <section className={card} aria-label="Housekeeping and maintenance">
@@ -337,6 +338,21 @@ function UnitOperationsQueue({
       ...(note ? { note } : {}),
     });
 
+  const transitionRequest = (
+    requestId: string,
+    action: "acknowledge" | "start" | "resolve" | "close" | "reopen",
+    expectedVersion: number,
+    note?: string,
+  ) =>
+    save({
+      kind: "unit_service_request",
+      requestId,
+      action,
+      expectedVersion,
+      operationKey: crypto.randomUUID(),
+      ...(note ? { note } : {}),
+    });
+
   return (
     <section className={card} aria-label="Housekeeping and maintenance">
       <h2 className="text-lg font-semibold">Housekeeping and maintenance</h2>
@@ -344,6 +360,115 @@ function UnitOperationsQueue({
         Check-out creates turnover work. Units stay unavailable for check-in until inspection
         passes. Maintenance blocks use the reservation overlap guard.
       </p>
+      {operations.lifecycleReady && (
+        <section aria-label="Unit operational readiness" className="space-y-3">
+          <h3 className="font-semibold">Unit readiness</h3>
+          {operations.units.length ? (
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {operations.units.map((unit) => (
+                <article className="rounded-xl border p-3" key={unit.id}>
+                  <p className="font-semibold">
+                    {unit.property_name} · {unit.name}
+                  </p>
+                  <p className="mt-1 text-sm">
+                    Status: {unit.state?.replaceAll("_", " ") ?? "Not reported"}
+                  </p>
+                  {unit.operational_updated_at && (
+                    <time
+                      className="text-xs text-muted-foreground"
+                      dateTime={unit.operational_updated_at}
+                    >
+                      Updated {new Date(unit.operational_updated_at).toLocaleString()}
+                    </time>
+                  )}
+                  {operations.lifecycleReady && (
+                    <details className="mt-2">
+                      <summary className="cursor-pointer text-sm font-semibold">
+                        Readiness history ({unit.history.length})
+                      </summary>
+                      {unit.history.length ? (
+                        <ol className="mt-2 space-y-2 border-l pl-4 text-sm">
+                          {unit.history.map((event) => (
+                            <li key={event.id}>
+                              <span className="font-medium">
+                                {event.from_state.replaceAll("_", " ")} →{" "}
+                                {event.to_state.replaceAll("_", " ")}
+                              </span>
+                              <span className="block text-xs text-muted-foreground">
+                                {event.source.replaceAll("_", " ")} ·{" "}
+                                {new Date(event.created_at).toLocaleString()}
+                              </span>
+                              <p className="text-sm">{event.reason}</p>
+                            </li>
+                          ))}
+                        </ol>
+                      ) : (
+                        <p className="mt-2 text-sm text-muted-foreground">
+                          No readiness transitions recorded.
+                        </p>
+                      )}
+                    </details>
+                  )}
+                  {allowOverride &&
+                    unit.state &&
+                    unit.state !== "occupied" &&
+                    unit.operational_version && (
+                      <details className="mt-2">
+                        <summary className="cursor-pointer text-sm font-semibold">
+                          Audited readiness override
+                        </summary>
+                        <form
+                          className="mt-2 grid gap-2"
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            const form = new FormData(event.currentTarget);
+                            const reason = text(form, "overrideReason");
+                            if (!reason) {
+                              toast.error("Enter a reason for this readiness override.");
+                              return;
+                            }
+                            void save({
+                              kind: "unit_state_override",
+                              unitId: unit.id,
+                              state: text(form, "overrideState") as
+                                "clean" | "dirty" | "ready" | "out_of_service",
+                              expectedVersion: unit.operational_version!,
+                              operationKey: crypto.randomUUID(),
+                              reason,
+                            });
+                          }}
+                        >
+                          <Field
+                            label="Set operational state"
+                            name="overrideState"
+                            value={
+                              ["clean", "dirty", "ready", "out_of_service"].includes(unit.state)
+                                ? unit.state
+                                : "dirty"
+                            }
+                          >
+                            <option value="clean">Clean · inspection still required</option>
+                            <option value="dirty">Dirty</option>
+                            <option value="ready">Ready</option>
+                            <option value="out_of_service">Out of service</option>
+                          </Field>
+                          <Field label="Required reason" name="overrideReason" />
+                          <Button type="submit" variant="outline">
+                            Save audited override
+                          </Button>
+                        </form>
+                      </details>
+                    )}
+                </article>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              No active units are visible in this scope.
+            </p>
+          )}
+        </section>
+      )}
       <Form
         action="Schedule maintenance"
         submit={(fields) =>
@@ -368,6 +493,113 @@ function UnitOperationsQueue({
         <Field label="Unavailable from" name="maintenanceStart" type="date" />
         <Field label="Unavailable until" name="maintenanceEnd" type="date" />
       </Form>
+      {operations.lifecycleReady && (
+        <section className="space-y-3" aria-label="Guest service requests">
+          <h3 className="font-semibold">Guest service requests</h3>
+          {operations.serviceRequests.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No service requests in your property scope.
+            </p>
+          ) : (
+            operations.serviceRequests.map((request) => (
+              <article className="space-y-2 rounded-xl border p-3" key={request.id}>
+                <p className="font-semibold">
+                  {request.property_name} · {request.unit_name} · {request.request_type}
+                </p>
+                <p>{request.description}</p>
+                <p className="text-xs text-muted-foreground">
+                  {request.status.replaceAll("_", " ")} · version {request.version} ·{" "}
+                  {new Date(request.created_at).toLocaleString()}
+                </p>
+                {request.history.length > 0 && (
+                  <details>
+                    <summary className="cursor-pointer text-sm font-semibold">
+                      Request history ({request.history.length})
+                    </summary>
+                    <ol className="mt-2 space-y-1 text-sm">
+                      {request.history.map((event) => (
+                        <li key={event.id}>
+                          {event.action.replaceAll("_", " ")} · {event.from_status ?? "submitted"} →{" "}
+                          {event.to_status}
+                          {event.note ? ` · ${event.note}` : ""}
+                        </li>
+                      ))}
+                    </ol>
+                  </details>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  {request.status === "open" && (
+                    <>
+                      <Button
+                        variant="outline"
+                        onClick={() =>
+                          void transitionRequest(request.id, "acknowledge", request.version)
+                        }
+                      >
+                        Acknowledge
+                      </Button>
+                      <Button
+                        onClick={() => void transitionRequest(request.id, "start", request.version)}
+                      >
+                        Start request
+                      </Button>
+                    </>
+                  )}
+                  {request.status === "acknowledged" && (
+                    <Button
+                      onClick={() => void transitionRequest(request.id, "start", request.version)}
+                    >
+                      Start request
+                    </Button>
+                  )}
+                  {request.status === "in_progress" && (
+                    <form
+                      className="flex flex-wrap items-end gap-2"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        const note = text(new FormData(event.currentTarget), "requestResolution");
+                        if (!note)
+                          return toast.error(
+                            "Add a resolution note before completing this request.",
+                          );
+                        void transitionRequest(request.id, "resolve", request.version, note);
+                      }}
+                    >
+                      <Field label="Resolution note" name="requestResolution" />
+                      <Button type="submit">Resolve request</Button>
+                    </form>
+                  )}
+                  {request.status === "resolved" && (
+                    <Button
+                      variant="outline"
+                      onClick={() => void transitionRequest(request.id, "close", request.version)}
+                    >
+                      Close request
+                    </Button>
+                  )}
+                  {(request.status === "resolved" || request.status === "closed") && (
+                    <form
+                      className="flex flex-wrap items-end gap-2"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        const note = text(new FormData(event.currentTarget), "requestReopenNote");
+                        if (!note)
+                          return toast.error("Add a reason before reopening this request.");
+                        void transitionRequest(request.id, "reopen", request.version, note);
+                      }}
+                    >
+                      <Field label="Reopen reason" name="requestReopenNote" />
+                      <Button type="submit" variant="outline">
+                        Reopen
+                      </Button>
+                    </form>
+                  )}
+                </div>
+              </article>
+            ))
+          )}
+        </section>
+      )}
       <h3 className="font-semibold">Task queue</h3>
       {operations.tasks.length === 0 ? (
         <p>No operational tasks recorded.</p>
@@ -533,7 +765,7 @@ function Reservations({
   return (
     <>
       {data.section === "bookings" && (
-        <UnitOperationsQueue data={data} save={save} userId={userId} />
+        <UnitOperationsQueue operations={data.unitOperations} save={save} userId={userId} />
       )}
       <Input
         aria-label="Filter bookings on this page"
@@ -952,8 +1184,19 @@ function Content({
       );
     case "properties":
     case "pricing":
-    case "units":
       return <Inventory catalog={data} save={save} />;
+    case "units":
+      return (
+        <>
+          <UnitOperationsQueue
+            operations={data.unitOperations}
+            save={save}
+            userId={userId}
+            allowOverride={role === "owner" || role === "admin"}
+          />
+          <Inventory catalog={data} save={save} />
+        </>
+      );
     case "bookings":
     case "notifications":
       return (

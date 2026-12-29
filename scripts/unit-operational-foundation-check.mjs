@@ -18,12 +18,20 @@ const noShowNotificationProposal = readFileSync(
   new URL("../docs/managed-proposals/029_booking_no_show_notification.sql", import.meta.url),
   "utf8",
 );
+const unitLifecycleProposal = readFileSync(
+  new URL(
+    "../docs/managed-proposals/033_unit_operations_lifecycle_and_guest_requests.sql",
+    import.meta.url,
+  ),
+  "utf8",
+);
 
 export async function runUnitOperationalFoundationCheck(db) {
   await db.unsafe(proposal);
   await db.unsafe(notificationProposal);
   await db.unsafe(assigneeDirectoryProposal);
   await db.unsafe(noShowNotificationProposal);
+  await db.unsafe(unitLifecycleProposal);
   const [ownerRow] = await db`
     select r.user_id from public.user_roles r
     join auth.users u on u.id=r.user_id
@@ -54,6 +62,7 @@ export async function runUnitOperationalFoundationCheck(db) {
   const otherProperty = randomUUID();
   const firstUnit = randomUUID();
   const secondUnit = randomUUID();
+  const overrideUnit = randomUUID();
   await db`
     insert into public.destinations(id,slug,name,country,timezone)
     values(${destination},${`ops-${destination}`},'Operations Test','Test','UTC')`;
@@ -74,7 +83,8 @@ export async function runUnitOperationalFoundationCheck(db) {
   await db`
     insert into public.units(id,property_id,name,base_price_minor)
     values(${firstUnit},${property},'Turnover Unit',9000),
-      (${secondUnit},${property},'Maintenance Unit',9000)`;
+      (${secondUnit},${property},'Maintenance Unit',9000),
+      (${overrideUnit},${property},'Readiness Override Unit',9000)`;
   await db`
     insert into public.user_roles(user_id,role,property_id) values
       (${manager},'admin',${property}),(${housekeeper},'housekeeping',${property}),
@@ -161,7 +171,7 @@ export async function runUnitOperationalFoundationCheck(db) {
     where t.booking_id=${booking} and t.unit_id=${firstUnit} and t.task_type='housekeeping'`;
   assert(taskRow, "check-out must atomically create a housekeeping task");
   assert.equal(taskRow.status, "pending");
-  assert.equal(taskRow.state, "turnover");
+  assert.equal(taskRow.state, "dirty");
   const task = taskRow.id;
   const [createdNotice] = await db`
     select recipient_user_id,payload from public.notification_outbox
@@ -337,6 +347,12 @@ export async function runUnitOperationalFoundationCheck(db) {
       ${task},'work_completed',null,5,${randomUUID()},null) as status`,
   );
   assert.equal(recleaned.status, "needs_inspection");
+  assert.equal(
+    (await db`select state from public.unit_operational_status where unit_id=${firstUnit}`)[0]
+      .state,
+    "inspection_pending",
+    "completed housekeeping must remain unavailable until independent inspection",
+  );
   const passKey = randomUUID();
   const [inspected] = await managerCall(
     (sql) => sql`select public.transition_unit_operational_task(
@@ -361,6 +377,272 @@ export async function runUnitOperationalFoundationCheck(db) {
     "ready",
   );
   await db`update public.bookings set status='checked_in' where id=${blockedBooking}`;
+  assert.equal(
+    (await db`select state from public.unit_operational_status where unit_id=${firstUnit}`)[0]
+      .state,
+    "occupied",
+    "reservation check-in must set operational occupancy",
+  );
+  const [guestReadiness] = await asUser(
+    guest,
+    "aal1",
+    (sql) => sql`select readiness from public.read_my_booking_unit_readiness(${blockedBooking})`,
+  );
+  assert.equal(guestReadiness.readiness, "occupied");
+  await assert.rejects(
+    asUser(
+      housekeeper,
+      "aal1",
+      (sql) => sql`select readiness from public.read_my_booking_unit_readiness(${blockedBooking})`,
+    ),
+    /BOOKING_NOT_FOUND/,
+    "a different account cannot read the booking readiness summary",
+  );
+  const [occupiedOperationalStatus] = await db`
+    select version from public.unit_operational_status where unit_id=${firstUnit}`;
+  await assert.rejects(
+    managerCall(
+      (sql) => sql`select public.override_unit_operational_state(
+        ${firstUnit},'ready',${occupiedOperationalStatus.version},${randomUUID()},
+        'Unsafe occupied-unit override')`,
+    ),
+    /UNIT_OPERATION_OVERRIDE_READY_UNSAFE/,
+    "manual readiness override must not release an occupied unit",
+  );
+
+  const serviceRequestKey = randomUUID();
+  const [serviceRequest] = await asUser(
+    guest,
+    "aal1",
+    (sql) =>
+      sql`select public.submit_my_unit_service_request(
+      ${blockedBooking},${firstUnit},'maintenance','The bathroom light is out.',${serviceRequestKey}) as id`,
+  );
+  const [serviceRequestReplay] = await asUser(
+    guest,
+    "aal1",
+    (sql) =>
+      sql`select public.submit_my_unit_service_request(
+      ${blockedBooking},${firstUnit},'maintenance','The bathroom light is out.',${serviceRequestKey}) as id`,
+  );
+  assert.equal(
+    serviceRequestReplay.id,
+    serviceRequest.id,
+    "service request submission must be idempotent",
+  );
+  await assert.rejects(
+    asUser(
+      housekeeper,
+      "aal1",
+      (sql) =>
+        sql`select public.submit_my_unit_service_request(
+        ${blockedBooking},${firstUnit},'maintenance','Cross-account report.',${randomUUID()})`,
+    ),
+    /UNIT_SERVICE_REQUEST_BOOKING_FORBIDDEN/,
+    "another signed-in user must not submit against the guest reservation",
+  );
+  assert.equal(
+    (
+      await asUser(
+        guest,
+        "aal1",
+        (sql) =>
+          sql`select count(*)::int as count from public.unit_service_requests where id=${serviceRequest.id}`,
+      )
+    )[0].count,
+    1,
+    "requester can read their own service request",
+  );
+  assert.equal(
+    (
+      await asUser(
+        otherManager,
+        "aal2",
+        (sql) =>
+          sql`select count(*)::int as count from public.unit_service_requests where id=${serviceRequest.id}`,
+      )
+    )[0].count,
+    0,
+    "another property's staff cannot read this guest request",
+  );
+  await assert.rejects(
+    asUser(
+      guest,
+      "aal1",
+      (sql) =>
+        sql`select public.transition_unit_service_request(
+        ${serviceRequest.id},'acknowledge',1,${randomUUID()},null)`,
+    ),
+    /UNIT_OPERATIONS_MFA_ACTIVE_IDENTITY_REQUIRED/,
+    "guest cannot perform privileged service-request transitions",
+  );
+  const requestActionKey = randomUUID();
+  const [acknowledgedRequest] = await managerCall(
+    (sql) =>
+      sql`select public.transition_unit_service_request(
+      ${serviceRequest.id},'acknowledge',1,${requestActionKey},null) as status`,
+  );
+  assert.equal(acknowledgedRequest.status, "acknowledged");
+  const [requestReplay] = await managerCall(
+    (sql) =>
+      sql`select public.transition_unit_service_request(
+      ${serviceRequest.id},'acknowledge',1,${requestActionKey},null) as status`,
+  );
+  assert.equal(requestReplay.status, "acknowledged", "service transitions are idempotent");
+  await assert.rejects(
+    asUser(
+      otherManager,
+      "aal2",
+      (sql) =>
+        sql`select public.transition_unit_service_request(
+        ${serviceRequest.id},'start',2,${randomUUID()},null)`,
+    ),
+    /UNIT_SERVICE_REQUEST_FORBIDDEN/,
+    "another property's manager cannot change this request",
+  );
+  await assert.rejects(
+    managerCall(
+      (sql) =>
+        sql`select public.transition_unit_service_request(
+        ${serviceRequest.id},'start',1,${randomUUID()},null)`,
+    ),
+    /UNIT_SERVICE_REQUEST_VERSION_CONFLICT/,
+    "stale service-request versions must be rejected",
+  );
+  await assert.rejects(
+    managerCall(
+      (sql) =>
+        sql`select public.transition_unit_service_request(
+        ${serviceRequest.id},'resolve',2,${randomUUID()},'Unstarted work cannot be resolved.')`,
+    ),
+    /UNIT_SERVICE_REQUEST_TRANSITION_INVALID/,
+    "a request cannot be resolved before work starts",
+  );
+  const [startedRequest] = await managerCall(
+    (sql) =>
+      sql`select public.transition_unit_service_request(
+      ${serviceRequest.id},'start',2,${randomUUID()},null) as status`,
+  );
+  assert.equal(startedRequest.status, "in_progress");
+  await assert.rejects(
+    managerCall(
+      (sql) =>
+        sql`select public.transition_unit_service_request(
+        ${serviceRequest.id},'resolve',3,${randomUUID()},null)`,
+    ),
+    /UNIT_SERVICE_REQUEST_NOTE_REQUIRED/,
+    "resolution requires a recorded operator note",
+  );
+  const resolveKey = randomUUID();
+  const [resolvedRequest] = await managerCall(
+    (sql) =>
+      sql`select public.transition_unit_service_request(
+      ${serviceRequest.id},'resolve',3,${resolveKey},'Replaced the failed light.') as status`,
+  );
+  assert.equal(resolvedRequest.status, "resolved");
+  const [closedRequest] = await managerCall(
+    (sql) =>
+      sql`select public.transition_unit_service_request(
+      ${serviceRequest.id},'close',4,${randomUUID()},null) as status`,
+  );
+  assert.equal(closedRequest.status, "closed");
+  const reopenKey = randomUUID();
+  const [reopenedRequest] = await managerCall(
+    (sql) =>
+      sql`select public.transition_unit_service_request(
+      ${serviceRequest.id},'reopen',5,${reopenKey},'Guest reports the issue returned.') as status`,
+  );
+  assert.equal(reopenedRequest.status, "in_progress");
+  const [reopenReplay] = await managerCall(
+    (sql) =>
+      sql`select public.transition_unit_service_request(
+      ${serviceRequest.id},'reopen',5,${reopenKey},'Guest reports the issue returned.') as status`,
+  );
+  assert.equal(reopenReplay.status, "in_progress", "service reopen replay is idempotent");
+  const serviceRequestHistory = await db`
+      select action,from_status,to_status,request_version,note
+      from public.unit_service_request_events
+      where request_id=${serviceRequest.id}
+      order by request_version`;
+  assert.deepEqual(
+    serviceRequestHistory.map((event) => ({ ...event })),
+    [
+      {
+        action: "submitted",
+        from_status: null,
+        to_status: "open",
+        request_version: 1,
+        note: null,
+      },
+      {
+        action: "acknowledge",
+        from_status: "open",
+        to_status: "acknowledged",
+        request_version: 2,
+        note: null,
+      },
+      {
+        action: "start",
+        from_status: "acknowledged",
+        to_status: "in_progress",
+        request_version: 3,
+        note: null,
+      },
+      {
+        action: "resolve",
+        from_status: "in_progress",
+        to_status: "resolved",
+        request_version: 4,
+        note: "Replaced the failed light.",
+      },
+      {
+        action: "close",
+        from_status: "resolved",
+        to_status: "closed",
+        request_version: 5,
+        note: null,
+      },
+      {
+        action: "reopen",
+        from_status: "closed",
+        to_status: "in_progress",
+        request_version: 6,
+        note: "Guest reports the issue returned.",
+      },
+    ],
+    "service request lifecycle must append the complete versioned history",
+  );
+
+  const overrideKey = randomUUID();
+  const [manualDirty] = await managerCall(
+    (sql) =>
+      sql`select public.override_unit_operational_state(
+      ${overrideUnit},'dirty',1,${overrideKey},'Quality review requested a re-clean.') as state`,
+  );
+  assert.equal(manualDirty.state, "dirty");
+  const [manualDirtyReplay] = await managerCall(
+    (sql) =>
+      sql`select public.override_unit_operational_state(
+      ${overrideUnit},'dirty',1,${overrideKey},'Quality review requested a re-clean.') as state`,
+  );
+  assert.equal(manualDirtyReplay.state, "dirty", "manual override replay is idempotent");
+  await assert.rejects(
+    managerCall(
+      (sql) =>
+        sql`select public.override_unit_operational_state(
+        ${overrideUnit},'ready',1,${randomUUID()},'Stale readiness approval.')`,
+    ),
+    /UNIT_OPERATION_OVERRIDE_VERSION_CONFLICT/,
+  );
+  assert.equal(
+    (
+      await db`select count(*)::int as count from public.unit_operational_status_events
+      where unit_id=${overrideUnit} and source='manual_override'
+        and reason='Quality review requested a re-clean.'`
+    )[0].count,
+    1,
+    "manual overrides must retain a single audited reason",
+  );
 
   const maintenanceKey = randomUUID();
   const [maintenance] = await managerCall(
@@ -384,7 +666,7 @@ export async function runUnitOperationalFoundationCheck(db) {
     join public.unit_operational_tasks t using(unit_id)
     join public.unit_allocations a on a.id=t.blocked_allocation_id
     where t.id=${maintenance.id}`;
-  assert.equal(maintenanceState.state, "maintenance");
+  assert.equal(maintenanceState.state, "out_of_service");
   assert.equal(maintenanceState.allocation_status, "active");
   const [maintenanceAssigned] = await managerCall(
     (sql) => sql`select public.transition_unit_operational_task(
@@ -413,6 +695,12 @@ export async function runUnitOperationalFoundationCheck(db) {
     where t.id=${maintenance.id}`;
   assert.equal(released.state, "ready");
   assert.equal(released.allocation_status, "released");
+  assert.equal(
+    (await db`select state from public.unit_operational_status where unit_id=${secondUnit}`)[0]
+      .state,
+    "ready",
+    "maintenance can return the unit only after inspection and block release",
+  );
 
   const conflictBooking = randomUUID();
   await db`
@@ -513,6 +801,6 @@ export async function runUnitOperationalFoundationCheck(db) {
   );
 
   console.log(
-    "PASS housekeeping, maintenance, and no-show notifications: atomic checkout tasks, transactional notices, task-history isolation, AAL2 assignee directory, function ACLs, assignment, inspection/rework, no-show idempotency, demo suppression, version conflict, inventory exclusion and concurrent duplicate suppression",
+    "PASS housekeeping, maintenance, unit readiness, guest service requests, and no-show operations: atomic checkout tasks, six-state readiness, reasoned versioned override, RLS/ACL isolation, MFA-protected staff lifecycle, idempotency and complete append-only request history, inspection/rework, block-safe return to service, transactional task notices, and no-show inventory release",
   );
 }
