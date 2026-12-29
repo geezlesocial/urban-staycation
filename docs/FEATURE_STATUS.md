@@ -18,8 +18,11 @@ VeraCrypt volume, matched the source by size and SHA-256, uploaded privately to
 Google Drive, and downloaded with the container checksum matching. Private
 evidence is retained on encrypted R:; this does not establish restore
 acceptance. The owner-session Bookings view showed its empty state; this is a
-rendering observation only and does not diagnose the query or establish that
-there are no matching records. Ordinary-renter denial remains pending.
+rendering observation only. The checked-in page displays query errors with a
+separate alert/retry state, while a successful zero-row response (including
+rows filtered by RLS) displays as empty; operator-side query/network evidence
+was not captured, so the cause is unresolved. Ordinary-renter denial remains
+pending.
 
 Use the [Master Platform Completion Roadmap](MASTER_PLATFORM_COMPLETION_ROADMAP.md)
 as the consolidated phase index; the route and feature tables below remain the
