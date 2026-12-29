@@ -18,7 +18,13 @@ describe("administrator environment label", () => {
     expect(describeAdminEnvironment("http://[::1]:54321")).toBe("Local development ([::1])");
   });
 
-  it("identifies remote Supabase endpoints as hosted", () => {
+  it("labels remote forwarded backends as development when the app runs in Vite dev mode", () => {
+    expect(describeAdminEnvironment("https://private-port.app.github.dev", true)).toBe(
+      "Development (private-port.app.github.dev)",
+    );
+  });
+
+  it("identifies remote Supabase endpoints as hosted in production", () => {
     expect(describeAdminEnvironment("https://project.supabase.co")).toBe(
       "Hosted (project.supabase.co)",
     );
@@ -28,5 +34,6 @@ describe("administrator environment label", () => {
     expect(describeAdminEnvironment()).toBe("Backend unverified");
     expect(describeAdminEnvironment("not-a-url")).toBe("Backend unverified");
     expect(describeAdminEnvironment("file:///tmp/backend")).toBe("Backend unverified");
+    expect(describeAdminEnvironment(undefined, true)).toBe("Development (backend unverified)");
   });
 });

@@ -796,7 +796,7 @@ try {
     await panel.waitForURL("**/admin/dashboard");
     await panel.getByRole("navigation", { name: "Breadcrumb" }).waitFor();
     await panel
-      .getByText(/Local development/)
+      .getByText(/development/i)
       .first()
       .waitFor();
     assert.equal(await panel.getByRole("link", { name: "Stays", exact: true }).count(), 0);

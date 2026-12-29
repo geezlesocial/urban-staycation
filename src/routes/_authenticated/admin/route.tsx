@@ -197,7 +197,10 @@ function Desk() {
   const { pathname } = useLocation();
   const [collapsed, setCollapsed] = useState(false);
   const [search, setSearch] = useState("");
-  const environment = describeAdminEnvironment(import.meta.env["VITE_SUPABASE_URL"]);
+  const environment = describeAdminEnvironment(
+    import.meta.env["VITE_SUPABASE_URL"],
+    import.meta.env.DEV,
+  );
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   if (user?.id !== userId) return null;
