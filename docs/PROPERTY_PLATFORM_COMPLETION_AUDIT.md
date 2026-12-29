@@ -1,9 +1,9 @@
 # Property platform completion audit
 
-**Checkpoint:** 2026-12-29, branch `feature/platform-foundation-admin`.
+**Checkpoint:** 2026-12-30, branch `feature/platform-foundation-admin`.
 
-**Implementation checkpoint:** `18f208428a6f8d817411679a9a590fb5a4c83737`; exact-head CI run
-`52553500101` passed. The operator also reports that Windows Start/Status
+**Implementation checkpoint reviewed:** `f5047fc`; exact-head CI run
+`52555787921` passed. The operator also reports that Windows Start/Status
 verification passed with both private loopback forwards, the public home,
 authentication route, and Auth health returning HTTP 200; the existing Vite
 server and eight Supabase services were healthy, and the original two volumes
@@ -19,10 +19,16 @@ preserved and is not repeated here.
 
 ## Readiness summary
 
-**Operator-verified local acceptance (2026-12-29):** the operator reported a
-successful interactive synthetic-owner sign-in, MFA completion, and
-administrator dashboard render through the private Codespace tunnels. This is
-local operator evidence, not hosted acceptance.
+**Operator-reported local administrator acceptance (2026-12-30):** in a fresh
+private browser session, anonymous administrator access redirected to sign-in;
+fresh synthetic-owner password authentication required TOTP step-up; TOTP
+verification then granted administrator access; and the dashboard remained
+rendered after a hard refresh. The Security page reportedly showed the verified
+global-owner role and MFA. The 19-section navigation was observed/rendered, not
+functionally accepted section by section. The owner-session Bookings page
+showed an empty state; query health and the cause of that empty state remain
+unverified. Ordinary-renter administrator denial is still pending. These are
+operator-supplied local observations, not hosted acceptance.
 
 **Disposable CI browser acceptance:** run 52434140976 on commit
 096618caf274ed3bbc0653ddefbfd48afebfeb7b passed. It confirmed visitor and
@@ -37,7 +43,7 @@ synthetic environment evidence, not hosted acceptance.
 | Renter account surfaces                           | Implemented in part; bookings, payments, profile, wishlist, messaging, updates, and gated unit readiness/service requests exist | Renter history omits free-text status-event notes, formats status timestamps and categorizes upcoming/active stays using property-local dates. Overdue checked-in stays remain Active. Proposal 033 is not hosted-applied; checkout/no-show, financial settlement and hosted authorization remain open. |
 | Vendor applications                               | Foundation implemented and locally tested; managed proposal 014 exists                                                     | Hosted schema, owner AAL2 review, and tenant acceptance are pending; marketplace operations remain incomplete                                |
 | Pages, blog, categories, publication              | Implemented and disposable browser-tested                                                                                  | Hosted service credential, dedicated durable schema/audit, private uploads, and owner acceptance remain open                                 |
-| Property media                                    | Listing gallery and private property upload paths exist                                                                    | CMS private upload, policy acceptance, processing, and cleanup remain open                                                                   |
+| Property media                                    | Existing saved-property gallery references, cover selection/order controls, and a gated private-image upload path exist | The Add property form has no structured editor/media step. Storage configuration, image lifecycle, unit media, video processing, reusable cross-section library, external URL import and private operational attachments remain incomplete or gated. |
 | Payments                                          | Quote and provider adapter groundwork exists; admin status is read-only                                                    | Merchant verification, settlement, refunds, deposits, gateway activation, and payouts are not release-ready                                  |
 | Email/notifications                               | Proposals 016–021 and disposable PostgreSQL tests cover booking, vendor, support, and unread-message notices, recipient scoping, leased claims, bounded retries, redacted history, optional account preferences, and audited retry for explicit provider rejections | Managed schema is not applied; real delivery remains gated. Provider verification/test mail, sender-domain checks, signed webhooks, broader dead-letter handling, guest-request decisions, and confirmed refund events remain open |
 | Platform modules/add-ons                          | Architecture and fail-closed activation contract documented                                                                | No registry UI/RPC; vehicle rental remains deferred and absent from customer routes                                                          |
@@ -61,7 +67,7 @@ synthetic environment evidence, not hosted acceptance.
 | Guest check-in request and staff arrival operations                     | Partially implemented; proposal 022 locally tested  | Structured renter requests, scoped AAL2 review, version conflicts, and no-side-effect approval are tested. The gate stays unset until managed acceptance; checkout/no-show and balance reconciliation remain open.                                            |
 | Reviews and moderation                                                  | Partially implemented                               | Eligibility and moderation paths exist; durable moderation/audit and hosted workflow acceptance remain open.                                                                                                                                                    |
 | Pages, blog posts/categories, SEO metadata, scheduling, revisions       | Implemented and disposable browser-tested           | Current records use a namespaced `site_settings` contract; dedicated tables, durable audit, uploaded CMS media, and hosted acceptance remain outstanding.                                                                                                       |
-| Listing galleries and media library                                     | Partially implemented                               | HTTPS gallery/video references and private property upload foundation exist. CMS uploads, processing/transcoding, watermarking, deletion/usage cleanup, and hosted bucket policies remain incomplete.                                                           |
+| Listing galleries and media library                                     | Partially implemented                               | Saved properties expose gallery records with HTTPS image/video/embed references, alt text, ordering, and image cover selection. Existing private image upload code has signed short-lived tickets, server-side file-signature/size checks, and a bucket/configuration gate. The Add property draft form has no guided media step; uploads are not accepted for use until local isolation, bucket privacy/policy and credential safety are independently accepted. No complete video processing, branded derivatives, verified remote-fetch import, cross-content library, unit media or reference-safe deletion workflow exists. |
 | Email provider settings                                                 | Partially implemented                               | Versioned owner/AAL2 sender/provider/template RPC contract and server-only SMTP/Resend/Postmark adapters are locally tested. Credentials remain hosting-secret-managed. Provider verification UI, test-email flow, domain checks and real delivery acceptance remain open. |
 | Durable notifications and delivery logs                                 | Partially implemented                               | Proposals 016–021 define transactional booking, vendor, support, and unread-message outbox events, recipient isolation, event dedupe, worker leases, bounded retry state, redacted history, optional preferences, and audited retry for explicit provider rejections; disposable tests exercise the proposed contracts. No hosted schema application, signed webhooks, broader dead-letter resolution, or refund notification flow exists. |
 | Financial reports, tax, receipts and invoices                           | Partially implemented                               | Quote tax calculations, aggregate reports and ledger exports exist. Tax liability/filing, issuer-approved fiscal documents, immutable invoice registry and credit notes remain incomplete.                                                                      |
@@ -75,6 +81,35 @@ synthetic environment evidence, not hosted acceptance.
 | Map/list view, sitemap, localization and installable offline PWA        | Not implemented or incomplete                       | Destination search exists; map presentation and the listed discoverability/locale/offline features are not release-ready.                                                                                                                                       |
 | Vehicle rental                                                          | Deferred                                            | No operational vehicle schema, route, reservation logic or customer-facing placeholder is authorized.                                                                                                                                                           |
 
+## Priority property media milestone
+
+Build on `property_images`, `media.server.ts`, the upload-session ticket, and
+the existing `Gallery` component. Do not create a parallel object store. The
+current editor distinction is important: `Add property` creates a draft with a
+single details form; the gallery editor appears only after a property row
+exists. Saved-property gallery controls already accept an HTTPS media
+reference, alt text, ordering, and cover selection. A private image queue is
+conditionally rendered and currently supports device selection, camera capture,
+preview, progress, cancellation and retry, but its live use depends on
+`PROPERTY_UPLOADS_ENABLED`, a valid server-only key and a verified private
+`property-images` bucket. The gate/bucket state is not being changed or claimed
+as accepted here.
+
+| Scope | Current evidence-backed state | Required acceptance before release |
+| --- | --- | --- |
+| Draft-first editor | Basic create/edit form; no guided sections or direct media continuation | Overview, Location, Media & Gallery, Units, Amenities, Pricing, Policies, SEO and Publication sections; draft save then guided media editor |
+| Property image gallery | HTTPS references, ordering and cover controls; gated private upload foundation on saved properties | Add/replace/remove with reference-safe deletion, alt text, keyboard-accessible ordering, device and camera input, cancellation/retry, audit and tenant/property authorization |
+| Video | Existing media reference rendering supports some direct/external media types | Validated asset lifecycle, property and unit scope, preview/poster, playback controls/captions and only approved muted autoplay; transcoding and watermark derivatives need a real reviewed processing service |
+| URL import | HTTPS media URL entry/reference exists; it is not a server-side remote import | SSRF-resistant fetch with DNS/IP revalidation, redirect/size/content-signature limits, timeouts and audit, or explicitly keep URL references distinct from imported assets |
+| Shared Media Library | CMS media picker/upload is a separate gated foundation | One authorization-aware library shared by properties, units, pages, posts, homepage, destinations and offers, with immutable usage references and lifecycle-safe deletion |
+| Operational attachments | Proposal 034 metadata contract exists; no approved storage workflow | Independently scoped private uploads/downloads for maintenance, housekeeping, support and sensitive operations, with access audit and retention/deletion policy |
+
+No nonfunctional upload controls should be added while the real storage gate is
+closed. Do not create buckets, enable upload flags, alter hosted policy or set a
+readiness flag as part of this milestone’s documentation work. Develop and test
+the end-to-end flow only in approved disposable infrastructure using synthetic
+media.
+
 ## Administrator route inventory
 
 The 19 routes below are the current src/lib/admin.ts navigation sections.
@@ -84,7 +119,7 @@ production readiness.
 | Administrator route | Classification | Current boundary |
 | --- | --- | --- |
 | Dashboard | Implemented; operator UI acceptance recorded | Synthetic owner dashboard rendered after interactive MFA; hosted identity and metrics acceptance remain separate. |
-| Properties | Partially implemented | Property drafts, edits, gallery references, and private upload foundation exist; full hosted media and lifecycle acceptance remain open. |
+| Properties | Partially implemented | Property drafts and edits exist. Gallery references, cover selection/order controls and gated private image upload are available on saved properties; `Add property` has no structured media section or guided post-draft media continuation. Full media lifecycle and storage acceptance remain open. |
 | Units | Partially implemented; advanced operations proposal locally tested | `/admin/units` and `/admin/bookings` include property-scoped task/request queues. Proposals 025–027, 033 and 034 add checkout turnover, assignment/inspection, six readiness states, sanitized renter history, work-order priority/severity, property-local scheduling, audited cancel/reopen, request conversion, retained equipment history, overdue/inspection filters and workload views. Proposals remain unapplied; lifecycle and advanced gates stay closed pending managed acceptance. Object storage and vendor operations remain gated. |
 | Bookings | Partially implemented; operations foundation locally tested | Existing reservation transitions remain in place; checkout synchronizes readiness and creates turnover work under the proposed contracts. No-show and exception behavior has disposable SQL coverage. Full amendments/settlement, security-deposit accounting, hosted concurrency and readiness acceptance remain open. |
 | Availability calendar | Implemented; awaiting hosted backend acceptance | Core availability and block behavior has disposable tests; hosted concurrency and full operations remain unverified. |
