@@ -292,7 +292,11 @@ export function PropertyGalleryEditor({
     const nextIndex = index + direction;
     if (index < 0 || nextIndex < 0 || nextIndex >= sortedPhotos.length) return;
     const ordered = [...sortedPhotos];
-    [ordered[index], ordered[nextIndex]] = [ordered[nextIndex], ordered[index]];
+    const current = ordered[index];
+    const adjacent = ordered[nextIndex];
+    if (!current || !adjacent) return;
+    ordered[index] = adjacent;
+    ordered[nextIndex] = current;
     await mutate({ action: "reorder", orderedIds: ordered.map((photo) => photo.id) });
   }
 

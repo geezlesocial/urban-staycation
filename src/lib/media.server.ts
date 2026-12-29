@@ -8,7 +8,7 @@ import { includeDemoData } from "./env.server";
 import { publicClient } from "./supabase-public.server";
 import { imageType } from "./messages";
 import { propertyImageMetadataError } from "./property-upload-policy";
-import { limitActions } from "./policy.server";
+import { limitActions, securityEvent } from "./policy.server";
 import { isServiceRoleSupabaseKey } from "./supabase-key";
 import {
   issueMediaUploadTicket,
