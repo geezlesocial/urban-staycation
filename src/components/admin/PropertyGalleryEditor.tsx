@@ -58,7 +58,7 @@ type QueueItem = {
   position?: number;
   status: "ready" | "uploading" | "failed" | "saved";
   progress: number | null;
-  error?: string;
+  error?: string | undefined;
 };
 
 function categoryValue(value: string): Category {
@@ -303,7 +303,8 @@ export function PropertyGalleryEditor({
     const to = ordered.findIndex((photo) => photo.id === targetId);
     if (from < 0 || to < 0) return;
     const [moved] = ordered.splice(from, 1);
-    ordered.splice(to, 0, moved!);
+    if (!moved) return;
+    ordered.splice(to, 0, moved);
     await mutate({ action: "reorder", orderedIds: ordered.map((photo) => photo.id) });
   }
 

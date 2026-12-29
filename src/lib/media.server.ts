@@ -220,7 +220,7 @@ export async function createPhotoUpload(caller: Caller, input: unknown) {
     !bucket.data ||
     bucket.data.public !== false ||
     bucket.data.file_size_limit !== mediaUploadMaxBytes ||
-    bucket.data.allowed_mime_types?.toSorted().join(",") !==
+    bucket.data.allowed_mime_types?.slice().sort().join(",") !==
       ["image/jpeg", "image/png", "image/webp"].join(",")
   )
     throw new Error("Property uploads need a verified private storage bucket on this server.");
@@ -354,10 +354,10 @@ export async function confirmPhotoUpload(caller: Caller, input: unknown) {
     await storage.storage.from("property-images").remove([objectPath]);
     throw new Error("The uploaded image failed size or file-signature verification.");
   }
-  const input = Buffer.from(await object.arrayBuffer());
+  const imageBuffer = Buffer.from(await object.arrayBuffer());
   let sanitized: { output: Buffer; width: number; height: number };
   try {
-    sanitized = await decodeAndSanitizeImage(input, session.contentType);
+    sanitized = await decodeAndSanitizeImage(imageBuffer, session.contentType);
   } catch (error) {
     await storage.storage.from("property-images").remove([objectPath]);
     throw error instanceof Error

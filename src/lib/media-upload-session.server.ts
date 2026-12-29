@@ -1,5 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
+import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { isServiceRoleSupabaseKey } from "./supabase-key";
 
 export const mediaUploadMaxBytes = 5 * 1024 * 1024;
 const sessionLifetimeMs = 30 * 60 * 1000;
