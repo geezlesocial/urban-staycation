@@ -905,218 +905,271 @@ try {
           await gallery.getByText(/Gallery edits are unavailable until/).waitFor();
           assert.equal(await gallery.getByLabel("Choose property images from device").count(), 0);
         } else {
-        step = "direct device property gallery upload and private object persistence";
-        assert.equal(
-          await gallery
-            .getByLabel("Capture property image with device camera")
-            .getAttribute("capture"),
-          "environment",
-          "The property media form must expose the mobile rear-camera picker hint.",
-        );
-        const firstImage = onePixelPng(24, 127, 120);
-        const secondImage = onePixelPng(200, 166, 106);
-        await gallery.getByLabel("Choose property images from device").setInputFiles([
-          { name: "browser-property-cover.png", mimeType: "image/png", buffer: firstImage },
-          { name: "browser-property-room.png", mimeType: "image/png", buffer: secondImage },
-        ]);
-        await gallery
-          .getByLabel("Image description for browser-property-cover.png")
-          .fill("Synthetic property cover");
-        await gallery
-          .getByLabel("Image description for browser-property-room.png")
-          .fill("Synthetic room gallery image");
-        await gallery.getByRole("button", { name: "Upload selected images" }).click();
-        const uploadOutcome = await Promise.race([
-          gallery
-            .getByText(/Saved to property gallery/)
-            .nth(1)
-            .waitFor({ timeout: 45000 })
-            .then(() => "saved"),
-          gallery
-            .getByText(/Upload failed\. Check storage availability and your access, then retry\./)
-            .waitFor({ timeout: 45000 })
-            .then(() => "failed"),
-        ]).catch(async (error) => {
-          const queueStatus = await gallery.getByLabel("Selected image uploads").innerText();
-          const persisted = await database`
-            select alt from public.property_images
-            where property_id=${property}
-              and alt in ('Synthetic property cover','Synthetic room gallery image')
-            order by alt
-          `;
-          diagnostic =
-            "queue=" + JSON.stringify(queueStatus) + ", persisted=" + JSON.stringify(persisted);
-          throw new Error(
-            "The upload batch did not reach a saved or failed state: " +
-              (error instanceof Error ? error.name : "unknown error"),
+          step = "direct device property gallery upload and private object persistence";
+          assert.equal(
+            await gallery
+              .getByLabel("Capture property image with device camera")
+              .getAttribute("capture"),
+            "environment",
+            "The property media form must expose the mobile rear-camera picker hint.",
           );
-        });
-        if (uploadOutcome !== "saved") {
-          const queueStatus = await gallery.getByLabel("Selected image uploads").innerText();
-          const persisted = await database`
+          const firstImage = onePixelPng(24, 127, 120);
+          const secondImage = onePixelPng(200, 166, 106);
+          await gallery.getByLabel("Choose property images from device").setInputFiles([
+            { name: "browser-property-cover.png", mimeType: "image/png", buffer: firstImage },
+            { name: "browser-property-room.png", mimeType: "image/png", buffer: secondImage },
+          ]);
+          await gallery
+            .getByLabel("Image description for browser-property-cover.png")
+            .fill("Synthetic property cover");
+          await gallery
+            .getByLabel("Image description for browser-property-room.png")
+            .fill("Synthetic room gallery image");
+          await gallery.getByRole("button", { name: "Upload selected images" }).click();
+          const uploadOutcome = await Promise.race([
+            gallery
+              .getByText(/Saved to property gallery/)
+              .nth(1)
+              .waitFor({ timeout: 45000 })
+              .then(() => "saved"),
+            gallery
+              .getByText(/Upload failed\. Check storage availability and your access, then retry\./)
+              .waitFor({ timeout: 45000 })
+              .then(() => "failed"),
+          ]).catch(async (error) => {
+            const queueStatus = await gallery.getByLabel("Selected image uploads").innerText();
+            const persisted = await database`
             select alt from public.property_images
             where property_id=${property}
               and alt in ('Synthetic property cover','Synthetic room gallery image')
             order by alt
           `;
-          diagnostic =
-            "queue=" + JSON.stringify(queueStatus) + ", persisted=" + JSON.stringify(persisted);
-        }
-        assert.equal(uploadOutcome, "saved", "Both device-selected property images must upload.");
-        const storedImages = await database`
+            diagnostic =
+              "queue=" + JSON.stringify(queueStatus) + ", persisted=" + JSON.stringify(persisted);
+            throw new Error(
+              "The upload batch did not reach a saved or failed state: " +
+                (error instanceof Error ? error.name : "unknown error"),
+            );
+          });
+          if (uploadOutcome !== "saved") {
+            const queueStatus = await gallery.getByLabel("Selected image uploads").innerText();
+            const persisted = await database`
+            select alt from public.property_images
+            where property_id=${property}
+              and alt in ('Synthetic property cover','Synthetic room gallery image')
+            order by alt
+          `;
+            diagnostic =
+              "queue=" + JSON.stringify(queueStatus) + ", persisted=" + JSON.stringify(persisted);
+          }
+          assert.equal(uploadOutcome, "saved", "Both device-selected property images must upload.");
+          const storedImages = await database`
           select id,url,alt,title,caption,category,media_kind,media_asset_id,sort_order
           from public.property_images
           where property_id=${property}
             and alt in ('Synthetic property cover','Synthetic room gallery image')
           order by alt
         `;
-        assert.equal(storedImages.length, 2, "Property image metadata did not persist.");
-        assert(storedImages.every((image) => image.media_kind === "image" && image.media_asset_id));
-        for (const savedImage of storedImages) {
-          const objectName = savedImage.url.split("/").pop();
-          assert(objectName && /^[a-f0-9-]{36}\.png$/.test(objectName));
-          const storedObject = await auth.storage
-            .from("property-images")
-            .download(`${property}/${objectName}`);
-          assert.equal(storedObject.error, null, "Private property object was not saved.");
-          const served = await fetch(baseURL + savedImage.url);
-          assert.equal(
-            served.status,
-            200,
-            "Published property media endpoint did not serve the image.",
+          assert.equal(storedImages.length, 2, "Property image metadata did not persist.");
+          assert(
+            storedImages.every((image) => image.media_kind === "image" && image.media_asset_id),
           );
-          assert.deepEqual(
-            Buffer.from(await served.arrayBuffer()),
-            Buffer.from(await storedObject.data.arrayBuffer()),
-            "Public image endpoint bytes differ from the stored object.",
-          );
-        }
-        const galleryCard = (alt) =>
-          gallery.getByRole("img", { name: alt }).locator("xpath=ancestor::article");
-        const coverCard = galleryCard("Synthetic property cover");
-        await coverCard.getByRole("button", { name: "Set as cover" }).click();
-        const selectedCover = await database`
+          for (const savedImage of storedImages) {
+            const objectName = savedImage.url.split("/").pop();
+            assert(objectName && /^[a-f0-9-]{36}\.png$/.test(objectName));
+            const storedObject = await auth.storage
+              .from("property-images")
+              .download(`${property}/${objectName}`);
+            assert.equal(storedObject.error, null, "Private property object was not saved.");
+            const served = await fetch(baseURL + savedImage.url);
+            assert.equal(
+              served.status,
+              200,
+              "Published property media endpoint did not serve the image.",
+            );
+            assert.deepEqual(
+              Buffer.from(await served.arrayBuffer()),
+              Buffer.from(await storedObject.data.arrayBuffer()),
+              "Public image endpoint bytes differ from the stored object.",
+            );
+          }
+          const galleryCard = (alt) =>
+            gallery.getByRole("img", { name: alt }).locator("xpath=ancestor::article");
+          const coverCard = galleryCard("Synthetic property cover");
+          await coverCard.getByRole("button", { name: "Set as cover" }).click();
+          const selectedCover = await database`
           select cover_image from public.properties where id=${property}
         `;
-        assert.equal(selectedCover[0].cover_image, storedImages.find((image) => image.alt === "Synthetic property cover").url);
-        await galleryCard("Synthetic room gallery image").getByRole("button", { name: "Move up" }).click();
-        const reorderedImages = await database`
+          assert.equal(
+            selectedCover[0].cover_image,
+            storedImages.find((image) => image.alt === "Synthetic property cover").url,
+          );
+          await galleryCard("Synthetic room gallery image")
+            .getByRole("button", { name: "Move up" })
+            .click();
+          const reorderedImages = await database`
           select alt,sort_order from public.property_images where property_id=${property}
           order by sort_order
         `;
-        assert.deepEqual(reorderedImages.map((image) => image.alt), [
-          "Synthetic room gallery image",
-          "Synthetic property cover",
-        ]);
-        const roomCard = galleryCard("Synthetic room gallery image");
-        await roomCard.getByLabel("Title").fill("Room gallery title");
-        await roomCard.getByLabel("Caption").fill("Synthetic room caption");
-        await roomCard.getByLabel("Category").selectOption("bedroom");
-        await roomCard.getByRole("button", { name: "Save details" }).click();
-        const savedMetadata = await database`
+          assert.deepEqual(
+            reorderedImages.map((image) => image.alt),
+            ["Synthetic room gallery image", "Synthetic property cover"],
+          );
+          const roomCard = galleryCard("Synthetic room gallery image");
+          await roomCard.getByLabel("Title").fill("Room gallery title");
+          await roomCard.getByLabel("Caption").fill("Synthetic room caption");
+          await roomCard.getByLabel("Category").selectOption("bedroom");
+          await roomCard.getByRole("button", { name: "Save details" }).click();
+          const savedMetadata = await database`
           select title,caption,category from public.property_images
           where property_id=${property} and alt='Synthetic room gallery image'
         `;
-        assert.deepEqual(savedMetadata, [{ title: "Room gallery title", caption: "Synthetic room caption", category: "bedroom" }]);
-        await galleryCard("Synthetic property cover").getByRole("button", { name: /^Preview/ }).click();
-        await gallery.getByRole("dialog").getByRole("heading", { name: /browser-property-cover/ }).waitFor();
-        await panel.keyboard.press("Escape");
+          assert.deepEqual(savedMetadata, [
+            { title: "Room gallery title", caption: "Synthetic room caption", category: "bedroom" },
+          ]);
+          await galleryCard("Synthetic property cover")
+            .getByRole("button", { name: /^Preview/ })
+            .click();
+          await gallery
+            .getByRole("dialog")
+            .getByRole("heading", { name: /browser-property-cover/ })
+            .waitFor();
+          await panel.keyboard.press("Escape");
 
-        const preReplacement = await database`
+          const preReplacement = await database`
           select id,url,media_asset_id from public.property_images
           where property_id=${property} and alt='Synthetic room gallery image'
         `;
-        await galleryCard("Synthetic room gallery image").locator('input[type="file"]').setInputFiles({
-          name: "browser-property-room-replacement.png",
-          mimeType: "image/png",
-          buffer: onePixelPng(32, 72, 188),
-        });
-        await gallery.getByRole("button", { name: "Upload selected images" }).click();
-        await gallery.getByText("Saved to property gallery").nth(2).waitFor();
-        const postReplacement = await database`
+          await galleryCard("Synthetic room gallery image")
+            .locator('input[type="file"]')
+            .setInputFiles({
+              name: "browser-property-room-replacement.png",
+              mimeType: "image/png",
+              buffer: onePixelPng(32, 72, 188),
+            });
+          await gallery.getByRole("button", { name: "Upload selected images" }).click();
+          await gallery.getByText("Saved to property gallery").nth(2).waitFor();
+          const postReplacement = await database`
           select id,url,media_asset_id from public.property_images
           where property_id=${property} and alt='Synthetic room gallery image'
         `;
-        assert.equal(postReplacement[0].id, preReplacement[0].id, "Replacement must preserve the gallery row identity.");
-        assert.notEqual(postReplacement[0].url, preReplacement[0].url, "Replacement must use a new unique object path.");
-        assert.notEqual(postReplacement[0].media_asset_id, preReplacement[0].media_asset_id);
-        const replacedObjectName = postReplacement[0].url.split("/").pop();
-        const replacedObject = await auth.storage.from("property-images").download(`${property}/${replacedObjectName}`);
-        assert.equal(replacedObject.error, null, "Sanitized replacement object was not stored.");
-        const oldObjectName = preReplacement[0].url.split("/").pop();
-        const oldReplacedObject = await auth.storage.from("property-images").download(`${property}/${oldObjectName}`);
-        assert(oldReplacedObject.error, "Unreferenced replaced object should be removed after the purge RPC.");
+          assert.equal(
+            postReplacement[0].id,
+            preReplacement[0].id,
+            "Replacement must preserve the gallery row identity.",
+          );
+          assert.notEqual(
+            postReplacement[0].url,
+            preReplacement[0].url,
+            "Replacement must use a new unique object path.",
+          );
+          assert.notEqual(postReplacement[0].media_asset_id, preReplacement[0].media_asset_id);
+          const replacedObjectName = postReplacement[0].url.split("/").pop();
+          const replacedObject = await auth.storage
+            .from("property-images")
+            .download(`${property}/${replacedObjectName}`);
+          assert.equal(replacedObject.error, null, "Sanitized replacement object was not stored.");
+          const oldObjectName = preReplacement[0].url.split("/").pop();
+          const oldReplacedObject = await auth.storage
+            .from("property-images")
+            .download(`${property}/${oldObjectName}`);
+          assert(
+            oldReplacedObject.error,
+            "Unreferenced replaced object should be removed after the purge RPC.",
+          );
 
-        panel.once("dialog", (dialog) => void dialog.accept());
-        await galleryCard("Synthetic room gallery image").getByRole("button", { name: "Remove image" }).click();
-        const afterRemoval = await database`
+          panel.once("dialog", (dialog) => void dialog.accept());
+          await galleryCard("Synthetic room gallery image")
+            .getByRole("button", { name: "Remove image" })
+            .click();
+          const afterRemoval = await database`
           select count(*)::int as count from public.property_images
           where property_id=${property} and alt='Synthetic room gallery image'
         `;
-        assert.equal(afterRemoval[0].count, 0, "Confirmed gallery removal did not persist.");
-        const removedObject = await auth.storage.from("property-images").download(`${property}/${replacedObjectName}`);
-        assert(removedObject.error, "Unreferenced removed gallery object should be deleted.");
+          assert.equal(afterRemoval[0].count, 0, "Confirmed gallery removal did not persist.");
+          const removedObject = await auth.storage
+            .from("property-images")
+            .download(`${property}/${replacedObjectName}`);
+          assert(removedObject.error, "Unreferenced removed gallery object should be deleted.");
 
-        await gallery.getByLabel("Choose property images from device").setInputFiles({
-          name: "browser-property-referenced.png",
-          mimeType: "image/png",
-          buffer: onePixelPng(125, 48, 193),
-        });
-        await gallery.getByLabel("Image description for browser-property-referenced.png").fill("Synthetic referenced image");
-        await gallery.getByRole("button", { name: "Upload selected images" }).click();
-        await gallery.getByText("Saved to property gallery").nth(3).waitFor();
-        const referencedImage = await database`
+          await gallery.getByLabel("Choose property images from device").setInputFiles({
+            name: "browser-property-referenced.png",
+            mimeType: "image/png",
+            buffer: onePixelPng(125, 48, 193),
+          });
+          await gallery
+            .getByLabel("Image description for browser-property-referenced.png")
+            .fill("Synthetic referenced image");
+          await gallery.getByRole("button", { name: "Upload selected images" }).click();
+          await gallery.getByText("Saved to property gallery").nth(3).waitFor();
+          const referencedImage = await database`
           select id,url,media_asset_id from public.property_images
           where property_id=${property} and alt='Synthetic referenced image'
         `;
-        assert.equal(referencedImage.length, 1);
-        await database`
+          assert.equal(referencedImage.length, 1);
+          await database`
           insert into public.media_usage_references(
             asset_id,target_kind,property_id,unit_id,cms_key,slot_key,created_by
           ) values(${referencedImage[0].media_asset_id},'property',${property},null,null,'qa-reference',${owner})
         `;
-        panel.once("dialog", (dialog) => void dialog.accept());
-        await galleryCard("Synthetic referenced image").getByRole("button", { name: "Remove image" }).click();
-        const retainedAsset = await database`
+          panel.once("dialog", (dialog) => void dialog.accept());
+          await galleryCard("Synthetic referenced image")
+            .getByRole("button", { name: "Remove image" })
+            .click();
+          const retainedAsset = await database`
           select a.publication_status,a.object_path from public.media_assets a
           where a.id=${referencedImage[0].media_asset_id}
         `;
-        assert.equal(retainedAsset[0].publication_status, "published", "An actively referenced asset must not be archived.");
-        const retainedObject = await auth.storage.from("property-images").download(retainedAsset[0].object_path);
-        assert.equal(retainedObject.error, null, "An actively referenced object must not be deleted.");
+          assert.equal(
+            retainedAsset[0].publication_status,
+            "published",
+            "An actively referenced asset must not be archived.",
+          );
+          const retainedObject = await auth.storage
+            .from("property-images")
+            .download(retainedAsset[0].object_path);
+          assert.equal(
+            retainedObject.error,
+            null,
+            "An actively referenced object must not be deleted.",
+          );
 
-        await gallery.getByLabel("Choose property images from device").setInputFiles({
-          name: "browser-disguised-executable.png",
-          mimeType: "image/png",
-          buffer: Buffer.from("MZ"),
-        });
-        await gallery
-          .getByLabel("Image description for browser-disguised-executable.png")
-          .fill("Must be rejected by binary signature validation");
-        await gallery.getByRole("button", { name: "Upload selected images" }).click();
-        await gallery.getByText(/The uploaded file is not a supported image\./).waitFor();
-        const rejectedImage = await database`
+          await gallery.getByLabel("Choose property images from device").setInputFiles({
+            name: "browser-disguised-executable.png",
+            mimeType: "image/png",
+            buffer: Buffer.from("MZ"),
+          });
+          await gallery
+            .getByLabel("Image description for browser-disguised-executable.png")
+            .fill("Must be rejected by binary signature validation");
+          await gallery.getByRole("button", { name: "Upload selected images" }).click();
+          await gallery.getByText(/The uploaded file is not a supported image\./).waitFor();
+          const rejectedImage = await database`
           select count(*)::int as count from public.property_images
           where property_id=${property}
             and alt='Must be rejected by binary signature validation'
         `;
-        assert.equal(rejectedImage[0].count, 0, "Disguised executable was persisted as an image.");
-        await gallery.getByRole("button", { name: "Remove selected file" }).click();
-        await panel.reload({ waitUntil: "domcontentloaded" });
-        const reloadedProperty = panel.locator("details").filter({ hasText: "QA stay" }).first();
-        await reloadedProperty.locator("summary").first().click();
-        const reloadedGallery = reloadedProperty
-          .locator("details")
-          .filter({ hasText: "Gallery" })
-          .first();
-        await reloadedGallery.locator("summary").click();
-        await reloadedGallery.getByRole("img", { name: "Synthetic property cover" }).waitFor();
-        await reloadedGallery.getByRole("img", { name: "Synthetic referenced image" }).waitFor();
-        await panel.goto(baseURL + "/stays/qa-stay", { waitUntil: "domcontentloaded" });
-        await panel.getByRole("img", { name: "Synthetic property cover" }).first().waitFor();
-        log(
-          "secure upload, durable metadata, cover selection, reorder, fullscreen preview, replacement, reference-safe removal, unsafe-file rejection and public listing render passed",
-        );
+          assert.equal(
+            rejectedImage[0].count,
+            0,
+            "Disguised executable was persisted as an image.",
+          );
+          await gallery.getByRole("button", { name: "Remove selected file" }).click();
+          await panel.reload({ waitUntil: "domcontentloaded" });
+          const reloadedProperty = panel.locator("details").filter({ hasText: "QA stay" }).first();
+          await reloadedProperty.locator("summary").first().click();
+          const reloadedGallery = reloadedProperty
+            .locator("details")
+            .filter({ hasText: "Gallery" })
+            .first();
+          await reloadedGallery.locator("summary").click();
+          await reloadedGallery.getByRole("img", { name: "Synthetic property cover" }).waitFor();
+          await reloadedGallery.getByRole("img", { name: "Synthetic referenced image" }).waitFor();
+          await panel.goto(baseURL + "/stays/qa-stay", { waitUntil: "domcontentloaded" });
+          await panel.getByRole("img", { name: "Synthetic property cover" }).first().waitFor();
+          log(
+            "secure upload, durable metadata, cover selection, reorder, fullscreen preview, replacement, reference-safe removal, unsafe-file rejection and public listing render passed",
+          );
         }
       }
       if (path === "/admin/content" && width === 390) {

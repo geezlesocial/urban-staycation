@@ -46,8 +46,7 @@ function propertyMediaServerReady() {
     Boolean(process.env["PROPERTY_MEDIA_SERVICE_ROLE_KEY"]) &&
     isServiceRoleSupabaseKey(process.env["PROPERTY_MEDIA_SERVICE_ROLE_KEY"]) &&
     process.env["PROPERTY_MEDIA_CREDENTIAL_APPROVED"] === "true" &&
-    (process.env["PROPERTY_MEDIA_SERVICE_ROLE_KEY"] !==
-      process.env["SUPABASE_SERVICE_ROLE_KEY"] ||
+    (process.env["PROPERTY_MEDIA_SERVICE_ROLE_KEY"] !== process.env["SUPABASE_SERVICE_ROLE_KEY"] ||
       (process.env["URBAN_ENV"] === "test" &&
         process.env["PROPERTY_MEDIA_ALLOW_SYNTHETIC_KEY_REUSE"] === "true"))
   );
@@ -95,7 +94,9 @@ async function galleryRpc(caller: Caller, name: string, args: Record<string, unk
   const result = await client.rpc(name, args);
   if (result.error) {
     if (result.error.message?.includes("PROPERTY_GALLERY_STALE_VERSION"))
-      throw new Error("This gallery changed in another session. Refresh and apply your edit again.");
+      throw new Error(
+        "This gallery changed in another session. Refresh and apply your edit again.",
+      );
     if (result.error.message?.includes("FORBIDDEN"))
       throw new Error("You no longer have permission to manage this property gallery.");
     throw new Error("The property gallery was not changed. Refresh and check its current state.");
@@ -108,7 +109,9 @@ async function trustedGalleryRpc(name: string, args: Record<string, unknown>) {
   const result = await client.rpc(name, args);
   if (result.error) {
     if (result.error.message?.includes("PROPERTY_GALLERY_STALE_VERSION"))
-      throw new Error("This gallery changed in another session. Refresh and apply your edit again.");
+      throw new Error(
+        "This gallery changed in another session. Refresh and apply your edit again.",
+      );
     if (result.error.message?.includes("FORBIDDEN"))
       throw new Error("You no longer have permission to manage this property gallery.");
     throw new Error("The property gallery was not changed. Refresh and check its current state.");
@@ -126,10 +129,9 @@ const galleryResultSchema = z.object({
 async function decodeAndSanitizeImage(input: Buffer, expectedType: string) {
   const decoder = sharp(input, { failOn: "warning", limitInputPixels: maxImagePixels });
   const metadata = await decoder.metadata();
-  const expectedFormat = expectedType === "image/jpeg" ? "jpeg" : expectedType.slice("image/".length);
-  if (
-    metadata.format !== expectedFormat
-  )
+  const expectedFormat =
+    expectedType === "image/jpeg" ? "jpeg" : expectedType.slice("image/".length);
+  if (metadata.format !== expectedFormat)
     throw new Error("The uploaded file type does not match its decoded image format.");
   const width = metadata.width ?? 0;
   const height = metadata.height ?? 0;
@@ -380,13 +382,17 @@ export async function confirmPhotoUpload(caller: Caller, input: unknown) {
       if (!existing.image_id) throw new Error("The finalized image record could not be verified.");
       return { id: existing.image_id, updatedAt: existing.updated_at, purgePending: false };
     }
-    throw new Error("This image upload is already being verified. Refresh the gallery before retrying.");
+    throw new Error(
+      "This image upload is already being verified. Refresh the gallery before retrying.",
+    );
   }
-  const { error: replaceError } = await storage.storage.from("property-images").upload(
-    objectPath,
-    sanitized.output,
-    { contentType: session.contentType, upsert: true, cacheControl: "3600" },
-  );
+  const { error: replaceError } = await storage.storage
+    .from("property-images")
+    .upload(objectPath, sanitized.output, {
+      contentType: session.contentType,
+      upsert: true,
+      cacheControl: "3600",
+    });
   if (replaceError) {
     await storage.storage.from("property-images").remove([objectPath]);
     throw new Error("The sanitized image could not be saved to private storage.");
@@ -397,8 +403,9 @@ export async function confirmPhotoUpload(caller: Caller, input: unknown) {
     stored.error ||
     !stored.data ||
     stored.data.size !== sanitized.output.length ||
-    createHash("sha256").update(Buffer.from(await stored.data.arrayBuffer())).digest("hex") !==
-      outputHash
+    createHash("sha256")
+      .update(Buffer.from(await stored.data.arrayBuffer()))
+      .digest("hex") !== outputHash
   ) {
     await storage.storage.from("property-images").remove([objectPath]);
     throw new Error("Private storage did not preserve the verified image bytes.");
@@ -422,9 +429,17 @@ export async function confirmPhotoUpload(caller: Caller, input: unknown) {
       p_replace_image_id: request.replaceImageId ?? null,
     }),
   );
-  if (result.purge_job_id) await tryCompletePropertyGalleryPurge(caller, propertyId, result.purge_job_id);
-  securityEvent("staff_write", request.replaceImageId ? "property_image_replace" : "property_image_upload");
-  return { id: result.image_id, updatedAt: result.updated_at, purgePending: Boolean(result.purge_job_id) };
+  if (result.purge_job_id)
+    await tryCompletePropertyGalleryPurge(caller, propertyId, result.purge_job_id);
+  securityEvent(
+    "staff_write",
+    request.replaceImageId ? "property_image_replace" : "property_image_upload",
+  );
+  return {
+    id: result.image_id,
+    updatedAt: result.updated_at,
+    purgePending: Boolean(result.purge_job_id),
+  };
 }
 
 export const propertyGalleryMutationSchema = z.object({
@@ -434,27 +449,36 @@ export const propertyGalleryMutationSchema = z.object({
   imageId: z.uuid().optional(),
   imageIds: z.array(z.uuid()).min(1).max(50).optional(),
   orderedIds: z.array(z.uuid()).max(9999).optional(),
-  url: z.url({ protocol: /^https$/ }).max(2048).refine((value) => {
-    const parsed = new URL(value);
-    const host = parsed.hostname.toLowerCase();
-    return (
-      !parsed.username &&
-      !parsed.password &&
-      host.includes(".") &&
-      !/(^|\.)(localhost|local|internal)$/.test(host) &&
-      !/^\d{1,3}(\.\d{1,3}){3}$/.test(host) &&
-      (parsed.port === "" || parsed.port === "443")
-    );
-  }, "Use a public HTTPS host without credentials or a nonstandard port.").optional(),
+  url: z
+    .url({ protocol: /^https$/ })
+    .max(2048)
+    .refine((value) => {
+      const parsed = new URL(value);
+      const host = parsed.hostname.toLowerCase();
+      return (
+        !parsed.username &&
+        !parsed.password &&
+        host.includes(".") &&
+        !/(^|\.)(localhost|local|internal)$/.test(host) &&
+        !/^\d{1,3}(\.\d{1,3}){3}$/.test(host) &&
+        (parsed.port === "" || parsed.port === "443")
+      );
+    }, "Use a public HTTPS host without credentials or a nonstandard port.")
+    .optional(),
   alt: z.string().trim().min(1).max(120).optional(),
   title: z.string().trim().max(180).optional(),
   caption: z.string().trim().max(2000).optional(),
-  category: z.enum(["general", "exterior", "interior", "bedroom", "bathroom", "amenity", "view"])
+  category: z
+    .enum(["general", "exterior", "interior", "bedroom", "bathroom", "amenity", "view"])
     .optional(),
 });
 
-const pendingPurgeSchema = z.array(z.object({ job_id: z.uuid(), object_path: z.string().min(1).max(512) }));
-const expiredUploadSchema = z.array(z.object({ session_id: z.uuid(), object_path: z.string().min(1).max(512) }));
+const pendingPurgeSchema = z.array(
+  z.object({ job_id: z.uuid(), object_path: z.string().min(1).max(512) }),
+);
+const expiredUploadSchema = z.array(
+  z.object({ session_id: z.uuid(), object_path: z.string().min(1).max(512) }),
+);
 
 function scopedStoragePath(propertyId: string, objectPath: string) {
   if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(propertyId)) return false;
@@ -480,7 +504,8 @@ async function tryCompletePropertyGalleryPurge(caller: Caller, propertyId: strin
 
 export async function managePropertyGallery(caller: Caller, input: unknown) {
   await requireStaff(caller, "properties");
-  if (!uploadsEnabled()) throw new Error("Property gallery management is not enabled on this server.");
+  if (!uploadsEnabled())
+    throw new Error("Property gallery management is not enabled on this server.");
   limitActions("mutation", caller.userId, 60, "property-gallery");
   const request = propertyGalleryMutationSchema.parse(input);
   if (["update_metadata", "select_cover"].includes(request.action) && !request.imageId)
@@ -517,7 +542,8 @@ export async function managePropertyGallery(caller: Caller, input: unknown) {
 
 export async function cleanupPropertyGallery(caller: Caller, propertyId: unknown) {
   await requireStaff(caller, "properties");
-  if (!uploadsEnabled()) throw new Error("Property gallery management is not enabled on this server.");
+  if (!uploadsEnabled())
+    throw new Error("Property gallery management is not enabled on this server.");
   const id = z.uuid().parse(propertyId);
   limitActions("mutation", caller.userId, 20, "property-gallery-cleanup");
   const pending = pendingPurgeSchema.parse(
@@ -532,7 +558,9 @@ export async function cleanupPropertyGallery(caller: Caller, propertyId: unknown
     if (!scopedStoragePath(id, job.object_path)) continue;
     const removed = await storage.remove([job.object_path]);
     if (removed.error) continue;
-    if (await galleryRpc(caller, "property_gallery_complete_purge", { p_job: job.job_id }) === true)
+    if (
+      (await galleryRpc(caller, "property_gallery_complete_purge", { p_job: job.job_id })) === true
+    )
       completed += 1;
   }
   let expiredCount = 0;
@@ -541,9 +569,9 @@ export async function cleanupPropertyGallery(caller: Caller, propertyId: unknown
     const removed = await storage.remove([session.object_path]);
     if (removed.error) continue;
     if (
-      await galleryRpc(caller, "property_gallery_complete_expired_upload", {
+      (await galleryRpc(caller, "property_gallery_complete_expired_upload", {
         p_session: session.session_id,
-      }) === true
+      })) === true
     )
       expiredCount += 1;
   }
@@ -576,8 +604,7 @@ export async function draftPreviews(
   if (!requested.size || !propertyMediaServerReady()) return previews;
   const client = propertyMediaStorageClient();
   const mediaReader = client as unknown as PropertyMediaAssetReader;
-  const assetIds = [...requested.values()]
-    .flatMap((item) => (item.assetId ? [item.assetId] : []));
+  const assetIds = [...requested.values()].flatMap((item) => (item.assetId ? [item.assetId] : []));
   const { data: assets } = assetIds.length
     ? await mediaReader
         .from("media_assets")
@@ -590,12 +617,12 @@ export async function draftPreviews(
         const requestedAsset = requested.get(asset.object_path);
         return Boolean(
           requestedAsset?.assetId === asset.id &&
-            asset.property_id === requestedAsset.propertyId &&
-            asset.bucket === "property-images" &&
-            asset.processing_status === "ready" &&
-            asset.publication_status === "draft" &&
-            asset.visibility === "private" &&
-            scopedStoragePath(requestedAsset.propertyId, asset.object_path),
+          asset.property_id === requestedAsset.propertyId &&
+          asset.bucket === "property-images" &&
+          asset.processing_status === "ready" &&
+          asset.publication_status === "draft" &&
+          asset.visibility === "private" &&
+          scopedStoragePath(requestedAsset.propertyId, asset.object_path),
         );
       })
       .map((asset) => asset.object_path),
@@ -603,11 +630,13 @@ export async function draftPreviews(
   const paths = [...requested.entries()]
     .filter(([path, item]) => item.assetId === null || verifiedPaths.has(path))
     .map(([path]) => path);
-  const { data } = await client
-    .storage.from("property-images")
-    .createSignedUrls(paths, 600);
+  const { data } = await client.storage.from("property-images").createSignedUrls(paths, 600);
   for (const item of data ?? []) {
-    if (item.path && item.signedUrl && /^[0-9a-f-]+\/[0-9a-f-]+\.(?:jpg|png|webp)$/i.test(item.path))
+    if (
+      item.path &&
+      item.signedUrl &&
+      /^[0-9a-f-]+\/[0-9a-f-]+\.(?:jpg|png|webp)$/i.test(item.path)
+    )
       previews[`/api/public/photos/${item.path}`] = item.signedUrl;
   }
   return previews;
@@ -652,9 +681,7 @@ export async function publicPhoto(params: unknown) {
     )
       return invalid();
   }
-  const { data: file } = await storage.storage
-    .from("property-images")
-    .download(expectedObjectPath);
+  const { data: file } = await storage.storage.from("property-images").download(expectedObjectPath);
   if (!file) return invalid();
   return new Response(file, {
     headers: {

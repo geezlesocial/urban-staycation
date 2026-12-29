@@ -25,8 +25,7 @@ function safeUrl(value: string): URL | null {
 }
 
 export function propertyMedia(value: string): PropertyMedia {
-  if (value.startsWith("/") && !value.startsWith("//"))
-    return { kind: "image", src: value };
+  if (value.startsWith("/") && !value.startsWith("//")) return { kind: "image", src: value };
   const url = safeUrl(value);
   if (!url) return { kind: "unavailable", src: "" };
 

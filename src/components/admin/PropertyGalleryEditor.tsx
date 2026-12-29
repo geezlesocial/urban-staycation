@@ -27,7 +27,15 @@ import {
   requestPhotoUpload,
 } from "@/lib/admin.functions";
 
-const categories = ["general", "exterior", "interior", "bedroom", "bathroom", "amenity", "view"] as const;
+const categories = [
+  "general",
+  "exterior",
+  "interior",
+  "bedroom",
+  "bathroom",
+  "amenity",
+  "view",
+] as const;
 type Category = (typeof categories)[number];
 type GalleryPhoto = {
   id: string;
@@ -109,7 +117,7 @@ export function PropertyGalleryEditor({
     [property.property_images],
   );
   const previewPhoto = previewId
-    ? sortedPhotos.find((photo) => photo.id === previewId) ?? null
+    ? (sortedPhotos.find((photo) => photo.id === previewId) ?? null)
     : null;
 
   async function refreshGallery() {
@@ -147,7 +155,9 @@ export function PropertyGalleryEditor({
       await refreshGallery();
       setStatus("Gallery changes saved.");
       if (result.purgePending) {
-        toast.message("The image was removed. Storage cleanup will retry during the next gallery cleanup.");
+        toast.message(
+          "The image was removed. Storage cleanup will retry during the next gallery cleanup.",
+        );
       } else {
         toast.success("Property gallery updated.");
       }
@@ -170,7 +180,9 @@ export function PropertyGalleryEditor({
     );
     const remaining = replacePhoto ? Math.min(1, slots) : slots;
     if (remaining === 0) {
-      toast.error(`Upload or remove the current queue before adding more than ${PROPERTY_IMAGE_MAX_BATCH} images.`);
+      toast.error(
+        `Upload or remove the current queue before adding more than ${PROPERTY_IMAGE_MAX_BATCH} images.`,
+      );
       return;
     }
     const candidates = Array.from(files).slice(0, remaining);
@@ -184,19 +196,23 @@ export function PropertyGalleryEditor({
         alt: replacePhoto?.alt ?? "",
         title: replacePhoto?.title ?? file.name.replace(/\.[^.]+$/, ""),
         caption: replacePhoto?.caption ?? "",
-        category: replacePhoto ? categoryValue(replacePhoto.category) : "general" as const,
+        category: replacePhoto ? categoryValue(replacePhoto.category) : ("general" as const),
         ...(replacePhoto
           ? { replaceImageId: replacePhoto.id, position: replacePhoto.sort_order }
           : {}),
-        status: validationError ? "failed" as const : "ready" as const,
+        status: validationError ? ("failed" as const) : ("ready" as const),
         progress: null,
         ...(validationError ? { error: validationError } : {}),
       } satisfies QueueItem;
     });
     if (files.length > candidates.length)
-      toast.error(`Choose no more than ${replacePhoto ? 1 : PROPERTY_IMAGE_MAX_BATCH} image${replacePhoto ? "" : "s"} in this selection.`);
+      toast.error(
+        `Choose no more than ${replacePhoto ? 1 : PROPERTY_IMAGE_MAX_BATCH} image${replacePhoto ? "" : "s"} in this selection.`,
+      );
     setQueue((current) => [...current, ...additions]);
-    setStatus(`${additions.length} image ${additions.length === 1 ? "file is" : "files are"} ready for review.`);
+    setStatus(
+      `${additions.length} image ${additions.length === 1 ? "file is" : "files are"} ready for review.`,
+    );
   }
 
   function updateItem(id: string, update: Partial<QueueItem>) {
@@ -254,12 +270,15 @@ export function PropertyGalleryEditor({
       setVersion(result.updatedAt);
       updateItem(item.id, { status: "saved", progress: 100, error: undefined });
       if (result.purgePending)
-        toast.message("Replacement saved. The old unreferenced image is queued for storage cleanup.");
+        toast.message(
+          "Replacement saved. The old unreferenced image is queued for storage cleanup.",
+        );
       return true;
     } catch (error) {
-      const message = error instanceof Error
-        ? error.message
-        : "Upload failed. Check storage availability and your access, then retry.";
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Upload failed. Check storage availability and your access, then retry.";
       updateItem(item.id, { status: "failed", progress: null, error: message });
       setStatus(message);
       return false;
@@ -274,7 +293,8 @@ export function PropertyGalleryEditor({
     let position = property.property_images.length;
     let saved = 0;
     for (const item of queue) {
-      if (item.status !== "ready" || !item.alt.trim() || propertyImageMetadataError(item.file)) continue;
+      if (item.status !== "ready" || !item.alt.trim() || propertyImageMetadataError(item.file))
+        continue;
       const targetPosition = item.position ?? position;
       if (!(await uploadItem(item, targetPosition))) break;
       if (!item.replaceImageId) position += 1;
@@ -282,7 +302,9 @@ export function PropertyGalleryEditor({
     }
     if (saved) {
       await refreshGallery();
-      setStatus(`${saved} ${saved === 1 ? "image was" : "images were"} saved to the property gallery.`);
+      setStatus(
+        `${saved} ${saved === 1 ? "image was" : "images were"} saved to the property gallery.`,
+      );
       toast.success(`${saved} ${saved === 1 ? "image" : "images"} saved to the gallery.`);
     }
   }
@@ -347,13 +369,22 @@ export function PropertyGalleryEditor({
       return;
     }
     const legacy = property.property_images.some(
-      (photo) => ids.includes(photo.id) && !photo.media_asset_id && photo.url.startsWith("/api/public/photos/"),
+      (photo) =>
+        ids.includes(photo.id) &&
+        !photo.media_asset_id &&
+        photo.url.startsWith("/api/public/photos/"),
     );
     if (legacy) {
-      toast.error("This older private image must be registered in the secure media catalog before it can be replaced or removed.");
+      toast.error(
+        "This older private image must be registered in the secure media catalog before it can be replaced or removed.",
+      );
       return;
     }
-    if (!window.confirm(`Remove ${ids.length === 1 ? "this image" : `${ids.length} selected images`} from the property gallery?`))
+    if (
+      !window.confirm(
+        `Remove ${ids.length === 1 ? "this image" : `${ids.length} selected images`} from the property gallery?`,
+      )
+    )
       return;
     await mutate({ action: "remove", imageIds: ids });
   }
@@ -363,10 +394,13 @@ export function PropertyGalleryEditor({
     setSaving(true);
     try {
       const result = await cleanupPropertyGalleryMedia({ data: { propertyId: property.id } });
-      setStatus(`Storage cleanup complete: ${result.purged} removed asset(s), ${result.expiredUploads} expired upload(s).`);
+      setStatus(
+        `Storage cleanup complete: ${result.purged} removed asset(s), ${result.expiredUploads} expired upload(s).`,
+      );
       toast.success("Property media cleanup checked.");
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Property media cleanup is unavailable.";
+      const message =
+        error instanceof Error ? error.message : "Property media cleanup is unavailable.";
       setStatus(message);
       toast.error(message);
     } finally {
@@ -376,11 +410,13 @@ export function PropertyGalleryEditor({
 
   const totalBytes = queue.reduce((total, item) => total + item.file.size, 0);
   const transferredBytes = queue.reduce(
-    (total, item) => total + (item.status === "saved"
-      ? item.file.size
-      : item.status === "uploading" && item.progress !== null
-        ? (item.file.size * item.progress) / 100
-        : 0),
+    (total, item) =>
+      total +
+      (item.status === "saved"
+        ? item.file.size
+        : item.status === "uploading" && item.progress !== null
+          ? (item.file.size * item.progress) / 100
+          : 0),
     0,
   );
   const batchProgress = totalBytes ? Math.round((transferredBytes / totalBytes) * 100) : 0;
@@ -388,7 +424,8 @@ export function PropertyGalleryEditor({
   return (
     <details className="min-w-0">
       <summary className="cursor-pointer py-3 font-semibold">
-        Gallery · {property.property_images.length} {property.property_images.length === 1 ? "item" : "items"}
+        Gallery · {property.property_images.length}{" "}
+        {property.property_images.length === 1 ? "item" : "items"}
       </summary>
       {property.property_images.length === 0 ? (
         <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
@@ -397,15 +434,21 @@ export function PropertyGalleryEditor({
       ) : (
         <>
           <div className="flex flex-wrap items-center justify-between gap-2 border-b py-3">
-            <p className="text-sm text-muted-foreground">Drag images to reorder, or use the move buttons for keyboard and touch.</p>
+            <p className="text-sm text-muted-foreground">
+              Drag images to reorder, or use the move buttons for keyboard and touch.
+            </p>
             <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
                 variant="outline"
                 disabled={!uploads || saving || activeId !== null}
-                onClick={() => setSelected(selected.size === sortedPhotos.length
-                  ? new Set()
-                  : new Set(sortedPhotos.map((photo) => photo.id)))}
+                onClick={() =>
+                  setSelected(
+                    selected.size === sortedPhotos.length
+                      ? new Set()
+                      : new Set(sortedPhotos.map((photo) => photo.id)),
+                  )
+                }
               >
                 {selected.size === sortedPhotos.length ? "Clear selection" : "Select all"}
               </Button>
@@ -423,7 +466,8 @@ export function PropertyGalleryEditor({
             {sortedPhotos.map((photo, index) => {
               const cover = photo.url === property.cover_image;
               const image = photo.media_kind === "image" && isImageMedia(photo.url);
-              const legacyInternal = !photo.media_asset_id && photo.url.startsWith("/api/public/photos/");
+              const legacyInternal =
+                !photo.media_asset_id && photo.url.startsWith("/api/public/photos/");
               const source = previews[photo.url] ?? photo.url;
               return (
                 <article
@@ -471,7 +515,11 @@ export function PropertyGalleryEditor({
                     >
                       <Maximize2 className="h-4 w-4" />
                     </Button>
-                    {cover && <span className="absolute left-2 top-2 rounded-full bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground">Cover</span>}
+                    {cover && (
+                      <span className="absolute left-2 top-2 rounded-full bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground">
+                        Cover
+                      </span>
+                    )}
                   </div>
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                     <label className="flex items-center gap-2 text-sm">
@@ -480,46 +528,105 @@ export function PropertyGalleryEditor({
                         aria-label={`Select ${photo.title || photo.alt}`}
                         checked={selected.has(photo.id)}
                         disabled={!uploads || saving || activeId !== null}
-                        onChange={(event) => setSelected((current) => {
-                          const next = new Set(current);
-                          if (event.target.checked) next.add(photo.id); else next.delete(photo.id);
-                          return next;
-                        })}
+                        onChange={(event) =>
+                          setSelected((current) => {
+                            const next = new Set(current);
+                            if (event.target.checked) next.add(photo.id);
+                            else next.delete(photo.id);
+                            return next;
+                          })
+                        }
                       />
                       Select
                     </label>
                     <span className="text-xs text-muted-foreground">Position {index + 1}</span>
                   </div>
-                  <form className="mt-3 grid gap-3" onSubmit={(event) => void saveMetadata(event, photo)}>
+                  <form
+                    className="mt-3 grid gap-3"
+                    onSubmit={(event) => void saveMetadata(event, photo)}
+                  >
                     <label className="grid gap-1 text-sm font-medium">
                       Title
-                      <Input name="title" maxLength={180} defaultValue={photo.title} disabled={!uploads || saving} />
+                      <Input
+                        name="title"
+                        maxLength={180}
+                        defaultValue={photo.title}
+                        disabled={!uploads || saving}
+                      />
                     </label>
                     <label className="grid gap-1 text-sm font-medium">
                       Alternative text
-                      <Input name="alt" maxLength={120} required defaultValue={photo.alt} disabled={!uploads || saving} />
+                      <Input
+                        name="alt"
+                        maxLength={120}
+                        required
+                        defaultValue={photo.alt}
+                        disabled={!uploads || saving}
+                      />
                     </label>
                     <label className="grid gap-1 text-sm font-medium">
                       Caption
-                      <Textarea name="caption" maxLength={2000} rows={2} defaultValue={photo.caption} disabled={!uploads || saving} />
+                      <Textarea
+                        name="caption"
+                        maxLength={2000}
+                        rows={2}
+                        defaultValue={photo.caption}
+                        disabled={!uploads || saving}
+                      />
                     </label>
                     <label className="grid gap-1 text-sm font-medium">
                       Category
-                      <select name="category" defaultValue={categoryValue(photo.category)} disabled={!uploads || saving} className="h-10 rounded-lg border bg-background px-3">
-                        {categories.map((category) => <option key={category} value={category}>{category[0]?.toUpperCase()}{category.slice(1)}</option>)}
+                      <select
+                        name="category"
+                        defaultValue={categoryValue(photo.category)}
+                        disabled={!uploads || saving}
+                        className="h-10 rounded-lg border bg-background px-3"
+                      >
+                        {categories.map((category) => (
+                          <option key={category} value={category}>
+                            {category[0]?.toUpperCase()}
+                            {category.slice(1)}
+                          </option>
+                        ))}
                       </select>
                     </label>
-                    {uploads && <Button type="submit" variant="outline" disabled={saving || activeId !== null}>Save details</Button>}
+                    {uploads && (
+                      <Button
+                        type="submit"
+                        variant="outline"
+                        disabled={saving || activeId !== null}
+                      >
+                        Save details
+                      </Button>
+                    )}
                   </form>
                   <div className="mt-3 grid grid-cols-2 gap-2">
-                    <Button type="button" variant="outline" disabled={!uploads || saving || activeId !== null || index === 0} onClick={() => void movePhoto(photo.id, -1)}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={!uploads || saving || activeId !== null || index === 0}
+                      onClick={() => void movePhoto(photo.id, -1)}
+                    >
                       <ArrowUp className="mr-1 h-4 w-4" /> Move up
                     </Button>
-                    <Button type="button" variant="outline" disabled={!uploads || saving || activeId !== null || index === sortedPhotos.length - 1} onClick={() => void movePhoto(photo.id, 1)}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={
+                        !uploads || saving || activeId !== null || index === sortedPhotos.length - 1
+                      }
+                      onClick={() => void movePhoto(photo.id, 1)}
+                    >
                       <ArrowDown className="mr-1 h-4 w-4" /> Move down
                     </Button>
                     {image && (
-                      <Button type="button" variant="outline" className="col-span-2" disabled={!uploads || saving || activeId !== null || cover} onClick={() => void mutate({ action: "select_cover", imageId: photo.id })}>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="col-span-2"
+                        disabled={!uploads || saving || activeId !== null || cover}
+                        onClick={() => void mutate({ action: "select_cover", imageId: photo.id })}
+                      >
                         {cover ? "Current cover" : "Set as cover"}
                       </Button>
                     )}
@@ -530,17 +637,30 @@ export function PropertyGalleryEditor({
                         type="file"
                         accept={PROPERTY_IMAGE_ACCEPT}
                         capture="environment"
-                        disabled={!uploads || saving || activeId !== null || !image || legacyInternal}
+                        disabled={
+                          !uploads || saving || activeId !== null || !image || legacyInternal
+                        }
                         onChange={(event) => {
                           chooseFiles(event.currentTarget.files, photo);
                           event.currentTarget.value = "";
                         }}
                       />
                     </label>
-                    <Button type="button" variant="destructive" className="col-span-2" disabled={!uploads || saving || activeId !== null || legacyInternal} onClick={() => void removeImages([photo.id])}>
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      className="col-span-2"
+                      disabled={!uploads || saving || activeId !== null || legacyInternal}
+                      onClick={() => void removeImages([photo.id])}
+                    >
                       Remove image
                     </Button>
-                    {legacyInternal && <p className="col-span-2 text-xs text-muted-foreground">Legacy private media remains visible but must be registered before safe replacement or removal.</p>}
+                    {legacyInternal && (
+                      <p className="col-span-2 text-xs text-muted-foreground">
+                        Legacy private media remains visible but must be registered before safe
+                        replacement or removal.
+                      </p>
+                    )}
                   </div>
                 </article>
               );
@@ -564,18 +684,24 @@ export function PropertyGalleryEditor({
             <div>
               <h3 className="font-semibold">Add images from a device</h3>
               <p className="text-sm text-muted-foreground">
-                Choose or drop up to {PROPERTY_IMAGE_MAX_BATCH} JPEG, PNG or WebP images (5 MB each). Camera capture is available on supported devices.
+                Choose or drop up to {PROPERTY_IMAGE_MAX_BATCH} JPEG, PNG or WebP images (5 MB
+                each). Camera capture is available on supported devices.
               </p>
             </div>
             <label className="grid cursor-pointer gap-2 rounded-lg border border-dashed p-4 text-sm">
-              <span className="inline-flex items-center gap-2"><ImagePlus className="h-4 w-4" /> Browse or drop image files</span>
+              <span className="inline-flex items-center gap-2">
+                <ImagePlus className="h-4 w-4" /> Browse or drop image files
+              </span>
               <Input
                 aria-label="Choose property images from device"
                 type="file"
                 multiple
                 accept={PROPERTY_IMAGE_ACCEPT}
                 disabled={activeId !== null || saving}
-                onChange={(event) => { chooseFiles(event.currentTarget.files); event.currentTarget.value = ""; }}
+                onChange={(event) => {
+                  chooseFiles(event.currentTarget.files);
+                  event.currentTarget.value = "";
+                }}
               />
             </label>
             <label className="grid cursor-pointer gap-2 rounded-lg border border-dashed p-4 text-sm">
@@ -586,7 +712,10 @@ export function PropertyGalleryEditor({
                 accept={PROPERTY_IMAGE_ACCEPT}
                 capture="environment"
                 disabled={activeId !== null || saving}
-                onChange={(event) => { chooseFiles(event.currentTarget.files); event.currentTarget.value = ""; }}
+                onChange={(event) => {
+                  chooseFiles(event.currentTarget.files);
+                  event.currentTarget.value = "";
+                }}
               />
             </label>
             {queue.length > 0 && (
@@ -594,68 +723,290 @@ export function PropertyGalleryEditor({
                 {queue.map((item) => {
                   const preview = previewUrls.current.get(item.id);
                   return (
-                    <article key={item.id} className="grid gap-3 rounded-lg border p-3 sm:grid-cols-[7rem_1fr]">
-                      {preview && <img src={preview} alt={`Local preview of ${item.file.name}; not uploaded yet`} className="h-24 w-28 rounded object-cover" />}
+                    <article
+                      key={item.id}
+                      className="grid gap-3 rounded-lg border p-3 sm:grid-cols-[7rem_1fr]"
+                    >
+                      {preview && (
+                        <img
+                          src={preview}
+                          alt={`Local preview of ${item.file.name}; not uploaded yet`}
+                          className="h-24 w-28 rounded object-cover"
+                        />
+                      )}
                       <div className="grid min-w-0 gap-2">
-                        <p className="break-all text-sm font-medium">{item.replaceImageId ? `Replacement: ${item.file.name}` : item.file.name}</p>
-                        <p className="text-xs text-muted-foreground">{(item.file.size / 1024 / 1024).toFixed(2)} MB · {item.status === "uploading" ? item.progress === 100 ? "Verifying stored image…" : item.progress === null ? "Preparing secure upload…" : `Uploading… ${item.progress}%` : item.status === "saved" ? "Saved to property gallery" : item.error ?? "Ready to upload"}</p>
-                        {item.status === "uploading" && item.progress !== null && <progress aria-label={`Upload progress for ${item.file.name}`} max={100} value={item.progress} className="h-2 w-full" />}
+                        <p className="break-all text-sm font-medium">
+                          {item.replaceImageId ? `Replacement: ${item.file.name}` : item.file.name}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {(item.file.size / 1024 / 1024).toFixed(2)} MB ·{" "}
+                          {item.status === "uploading"
+                            ? item.progress === 100
+                              ? "Verifying stored image…"
+                              : item.progress === null
+                                ? "Preparing secure upload…"
+                                : `Uploading… ${item.progress}%`
+                            : item.status === "saved"
+                              ? "Saved to property gallery"
+                              : (item.error ?? "Ready to upload")}
+                        </p>
+                        {item.status === "uploading" && item.progress !== null && (
+                          <progress
+                            aria-label={`Upload progress for ${item.file.name}`}
+                            max={100}
+                            value={item.progress}
+                            className="h-2 w-full"
+                          />
+                        )}
                         {item.status !== "saved" && (
                           <div className="grid gap-2 sm:grid-cols-2">
-                            <label className="grid gap-1 text-sm">Title<Input aria-label={`Image title for ${item.file.name}`} maxLength={180} value={item.title} disabled={activeId !== null} onChange={(event) => updateItem(item.id, { title: event.target.value })} /></label>
-                            <label className="grid gap-1 text-sm">Alternative text<Input aria-label={`Image description for ${item.file.name}`} maxLength={120} required value={item.alt} disabled={activeId !== null} onChange={(event) => updateItem(item.id, { alt: event.target.value })} /></label>
-                            <label className="grid gap-1 text-sm">Caption<Textarea maxLength={2000} rows={2} value={item.caption} disabled={activeId !== null} onChange={(event) => updateItem(item.id, { caption: event.target.value })} /></label>
-                            <label className="grid gap-1 text-sm">Category<select value={item.category} disabled={activeId !== null} onChange={(event) => updateItem(item.id, { category: categoryValue(event.target.value) })} className="h-10 rounded-lg border bg-background px-3">{categories.map((category) => <option key={category} value={category}>{category[0]?.toUpperCase()}{category.slice(1)}</option>)}</select></label>
+                            <label className="grid gap-1 text-sm">
+                              Title
+                              <Input
+                                aria-label={`Image title for ${item.file.name}`}
+                                maxLength={180}
+                                value={item.title}
+                                disabled={activeId !== null}
+                                onChange={(event) =>
+                                  updateItem(item.id, { title: event.target.value })
+                                }
+                              />
+                            </label>
+                            <label className="grid gap-1 text-sm">
+                              Alternative text
+                              <Input
+                                aria-label={`Image description for ${item.file.name}`}
+                                maxLength={120}
+                                required
+                                value={item.alt}
+                                disabled={activeId !== null}
+                                onChange={(event) =>
+                                  updateItem(item.id, { alt: event.target.value })
+                                }
+                              />
+                            </label>
+                            <label className="grid gap-1 text-sm">
+                              Caption
+                              <Textarea
+                                maxLength={2000}
+                                rows={2}
+                                value={item.caption}
+                                disabled={activeId !== null}
+                                onChange={(event) =>
+                                  updateItem(item.id, { caption: event.target.value })
+                                }
+                              />
+                            </label>
+                            <label className="grid gap-1 text-sm">
+                              Category
+                              <select
+                                value={item.category}
+                                disabled={activeId !== null}
+                                onChange={(event) =>
+                                  updateItem(item.id, {
+                                    category: categoryValue(event.target.value),
+                                  })
+                                }
+                                className="h-10 rounded-lg border bg-background px-3"
+                              >
+                                {categories.map((category) => (
+                                  <option key={category} value={category}>
+                                    {category[0]?.toUpperCase()}
+                                    {category.slice(1)}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
                           </div>
                         )}
-                        {item.status === "uploading" && item.progress !== 100 ? <Button type="button" variant="outline" onClick={cancelActiveUpload}>Cancel upload</Button> : item.status === "uploading" ? <span className="text-sm text-muted-foreground">Finishing verification…</span> : item.status === "failed" ? <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={activeId !== null || !item.alt.trim()} onClick={async () => { if (await uploadItem(item, item.position ?? property.property_images.length)) await refreshGallery(); }}>Retry upload</Button><Button type="button" variant="outline" disabled={activeId !== null} onClick={() => removeQueuedItem(item.id)}>Remove selected file</Button></div> : item.status !== "saved" ? <Button type="button" variant="outline" disabled={activeId !== null} onClick={() => removeQueuedItem(item.id)}>Remove selected file</Button> : null}
+                        {item.status === "uploading" && item.progress !== 100 ? (
+                          <Button type="button" variant="outline" onClick={cancelActiveUpload}>
+                            Cancel upload
+                          </Button>
+                        ) : item.status === "uploading" ? (
+                          <span className="text-sm text-muted-foreground">
+                            Finishing verification…
+                          </span>
+                        ) : item.status === "failed" ? (
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              disabled={activeId !== null || !item.alt.trim()}
+                              onClick={async () => {
+                                if (
+                                  await uploadItem(
+                                    item,
+                                    item.position ?? property.property_images.length,
+                                  )
+                                )
+                                  await refreshGallery();
+                              }}
+                            >
+                              Retry upload
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              disabled={activeId !== null}
+                              onClick={() => removeQueuedItem(item.id)}
+                            >
+                              Remove selected file
+                            </Button>
+                          </div>
+                        ) : item.status !== "saved" ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={activeId !== null}
+                            onClick={() => removeQueuedItem(item.id)}
+                          >
+                            Remove selected file
+                          </Button>
+                        ) : null}
                       </div>
                     </article>
                   );
                 })}
                 <Button
                   type="button"
-                  disabled={activeId !== null || saving || !queue.some((item) => item.status === "ready" && item.alt.trim() && !propertyImageMetadataError(item.file))}
+                  disabled={
+                    activeId !== null ||
+                    saving ||
+                    !queue.some(
+                      (item) =>
+                        item.status === "ready" &&
+                        item.alt.trim() &&
+                        !propertyImageMetadataError(item.file),
+                    )
+                  }
                   onClick={() => void uploadReadyItems()}
-                >{activeId ? "Uploading…" : "Upload selected images"}</Button>
-                {activeId !== null && <div className="grid gap-1 text-sm" aria-live="polite"><span>Overall batch transfer: {batchProgress}%</span><progress aria-label="Overall property image upload progress" max={100} value={batchProgress} className="h-2 w-full" /></div>}
+                >
+                  {activeId ? "Uploading…" : "Upload selected images"}
+                </Button>
+                {activeId !== null && (
+                  <div className="grid gap-1 text-sm" aria-live="polite">
+                    <span>Overall batch transfer: {batchProgress}%</span>
+                    <progress
+                      aria-label="Overall property image upload progress"
+                      max={100}
+                      value={batchProgress}
+                      className="h-2 w-full"
+                    />
+                  </div>
+                )}
               </div>
             )}
           </section>
 
-          <form className="grid gap-3 rounded-xl border p-4 sm:grid-cols-2" onSubmit={(event) => void addExternal(event)}>
+          <form
+            className="grid gap-3 rounded-xl border p-4 sm:grid-cols-2"
+            onSubmit={(event) => void addExternal(event)}
+          >
             <div className="sm:col-span-2">
               <h3 className="font-semibold">Add an HTTPS media reference</h3>
-              <p className="text-sm text-muted-foreground">The server stores the reference and never fetches this URL. Use a public HTTPS image/video or a supported YouTube/Vimeo link; avoid private or access-token URLs.</p>
+              <p className="text-sm text-muted-foreground">
+                The server stores the reference and never fetches this URL. Use a public HTTPS
+                image/video or a supported YouTube/Vimeo link; avoid private or access-token URLs.
+              </p>
             </div>
-            <label className="grid gap-1 text-sm font-medium sm:col-span-2">Media URL<Input type="url" name="url" required placeholder="https://…" maxLength={2048} disabled={saving || activeId !== null} /></label>
-            <label className="grid gap-1 text-sm font-medium">Title<Input name="title" maxLength={180} disabled={saving || activeId !== null} /></label>
-            <label className="grid gap-1 text-sm font-medium">Accessible description<Input name="alt" required maxLength={120} disabled={saving || activeId !== null} /></label>
-            <label className="grid gap-1 text-sm font-medium">Caption<Textarea name="caption" maxLength={2000} rows={2} disabled={saving || activeId !== null} /></label>
-            <label className="grid gap-1 text-sm font-medium">Category<select name="category" defaultValue="general" disabled={saving || activeId !== null} className="h-10 rounded-lg border bg-background px-3">{categories.map((category) => <option key={category} value={category}>{category[0]?.toUpperCase()}{category.slice(1)}</option>)}</select></label>
-            <Button type="submit" disabled={saving || activeId !== null}>Add media reference</Button>
+            <label className="grid gap-1 text-sm font-medium sm:col-span-2">
+              Media URL
+              <Input
+                type="url"
+                name="url"
+                required
+                placeholder="https://…"
+                maxLength={2048}
+                disabled={saving || activeId !== null}
+              />
+            </label>
+            <label className="grid gap-1 text-sm font-medium">
+              Title
+              <Input name="title" maxLength={180} disabled={saving || activeId !== null} />
+            </label>
+            <label className="grid gap-1 text-sm font-medium">
+              Accessible description
+              <Input name="alt" required maxLength={120} disabled={saving || activeId !== null} />
+            </label>
+            <label className="grid gap-1 text-sm font-medium">
+              Caption
+              <Textarea
+                name="caption"
+                maxLength={2000}
+                rows={2}
+                disabled={saving || activeId !== null}
+              />
+            </label>
+            <label className="grid gap-1 text-sm font-medium">
+              Category
+              <select
+                name="category"
+                defaultValue="general"
+                disabled={saving || activeId !== null}
+                className="h-10 rounded-lg border bg-background px-3"
+              >
+                {categories.map((category) => (
+                  <option key={category} value={category}>
+                    {category[0]?.toUpperCase()}
+                    {category.slice(1)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Button type="submit" disabled={saving || activeId !== null}>
+              Add media reference
+            </Button>
           </form>
           <div className="flex flex-wrap items-center gap-3">
-            <Button type="button" variant="outline" disabled={saving || activeId !== null} onClick={() => void cleanup()}>Check safe media cleanup</Button>
-            <span className="text-xs text-muted-foreground">Unreferenced storage is removed only after the database queues it and rechecks references.</span>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={saving || activeId !== null}
+              onClick={() => void cleanup()}
+            >
+              Check safe media cleanup
+            </Button>
+            <span className="text-xs text-muted-foreground">
+              Unreferenced storage is removed only after the database queues it and rechecks
+              references.
+            </span>
           </div>
         </div>
       ) : (
-        <p role="status" className="mt-4 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-          Gallery edits are unavailable until the secure storage credential, private bucket and managed gallery contract are explicitly accepted on this server.
+        <p
+          role="status"
+          className="mt-4 rounded-lg border border-dashed p-4 text-sm text-muted-foreground"
+        >
+          Gallery edits are unavailable until the secure storage credential, private bucket and
+          managed gallery contract are explicitly accepted on this server.
         </p>
       )}
-      <p role="status" aria-live="polite" className="sr-only">{status} (version {version})</p>
+      <p role="status" aria-live="polite" className="sr-only">
+        {status} (version {version})
+      </p>
 
-      <Dialog open={Boolean(previewPhoto)} onOpenChange={(open) => { if (!open) setPreviewId(null); }}>
+      <Dialog
+        open={Boolean(previewPhoto)}
+        onOpenChange={(open) => {
+          if (!open) setPreviewId(null);
+        }}
+      >
         <DialogContent className="max-h-[96dvh] w-[calc(100%-1rem)] max-w-6xl overflow-y-auto p-3 sm:p-6">
-          {previewPhoto && <>
-            <DialogHeader className="pr-8 text-left">
-              <DialogTitle>{previewPhoto.title || previewPhoto.alt}</DialogTitle>
-              <DialogDescription>{previewPhoto.caption || previewPhoto.alt}</DialogDescription>
-            </DialogHeader>
-            <PropertyMedia className="max-h-[76dvh] min-h-48 w-full rounded-lg object-contain" src={previews[previewPhoto.url] ?? previewPhoto.url} alt={previewPhoto.alt} loading="eager" />
-          </>}
+          {previewPhoto && (
+            <>
+              <DialogHeader className="pr-8 text-left">
+                <DialogTitle>{previewPhoto.title || previewPhoto.alt}</DialogTitle>
+                <DialogDescription>{previewPhoto.caption || previewPhoto.alt}</DialogDescription>
+              </DialogHeader>
+              <PropertyMedia
+                className="max-h-[76dvh] min-h-48 w-full rounded-lg object-contain"
+                src={previews[previewPhoto.url] ?? previewPhoto.url}
+                alt={previewPhoto.alt}
+                loading="eager"
+              />
+            </>
+          )}
         </DialogContent>
       </Dialog>
     </details>
