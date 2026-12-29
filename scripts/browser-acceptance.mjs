@@ -62,6 +62,32 @@ function onePixelPng(red, green, blue) {
 const ready = "button[aria-label^='Open chat']:enabled";
 const authClientReady = '[data-auth-client-ready="true"]';
 const log = (message) => console.log("Browser acceptance |", message);
+function sanitizeBrowserFailure(value) {
+  return String(value)
+    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[redacted-email]")
+    .replace(
+      /\b(?:Bearer\s+)?(?:eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_.-]+|sb_(?:secret|publishable)_[A-Za-z0-9_-]+)/gi,
+      "[redacted-token]",
+    )
+    .replace(
+      /\b(password|secret|token|api[_-]?key|authorization)\s*([:=])\s*[^\s,;)}]+/gi,
+      "$1$2[redacted]",
+    )
+    .replace(/(https?:\/\/[^\s"'<>?#]+)\?[^\s"'<>]*/gi, "$1?[redacted-query]")
+    .replace(/[\r\n\t]+/g, " ")
+    .slice(0, 500);
+}
+const browserDiagnostics = [];
+function observeBrowserPage(page, viewport) {
+  const record = (source, message) => {
+    browserDiagnostics.push(`${viewport}px ${source}: ${sanitizeBrowserFailure(message)}`);
+    if (browserDiagnostics.length > 12) browserDiagnostics.shift();
+  };
+  page.on("pageerror", (error) => record("pageerror", `${error.name}: ${error.message}`));
+  page.on("console", (message) => {
+    if (message.type() === "error") record("console", message.text());
+  });
+}
 async function waitForConfirmationLink(email) {
   for (let attempt = 0; attempt < 80; attempt++) {
     const inbox = await fetch(mailpitURL + "/api/v1/messages?limit=100");
@@ -275,6 +301,7 @@ try {
   browser = await chromium.launch({ channel: "chrome", headless: true });
   step = "responsive homepage viewport acceptance";
   const viewportPage = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  observeBrowserPage(viewportPage, 1280);
   await viewportPage.route("**/*", (route) =>
     [baseURL, API_URL].includes(new URL(route.request().url()).origin)
       ? route.continue()
@@ -441,6 +468,7 @@ try {
           : route.abort(),
       );
       const page = await context.newPage();
+      observeBrowserPage(page, width);
       page.setDefaultTimeout(45000);
       if (role === "visitor") return { page, context };
       const credentials = {
@@ -1525,6 +1553,7 @@ try {
       await panel.getByRole("heading", { name: "Public website announcements" }).waitFor();
       const settingsForm = panel.locator("form:has(input[name='expectedUpdatedAt'])");
       const staleSettingsPage = await manager.context.newPage();
+      observeBrowserPage(staleSettingsPage, width);
       await staleSettingsPage.goto("/admin/settings");
       await staleSettingsPage
         .getByRole("heading", { name: "Booking and reservation settings" })
@@ -1902,17 +1931,16 @@ try {
     log(width + " reconnect, refresh, resolution, UI and RLS isolation, logout passed");
   }
 } catch (error) {
-  const errorMessage = (error instanceof Error ? error.name + ": " + error.message : String(error))
-    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[redacted-email]")
-    .replace(
-      /\b(?:Bearer\s+)?(?:eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_.-]+|sb_(?:secret|publishable)_[A-Za-z0-9_-]+)/gi,
-      "[redacted-token]",
-    )
-    .slice(0, 1000);
+  const errorMessage = sanitizeBrowserFailure(
+    error instanceof Error ? error.name + ": " + error.message : String(error),
+  );
+  const safeDiagnostic = diagnostic ? sanitizeBrowserFailure(diagnostic) : "";
+  const browserEvidence = browserDiagnostics.slice(-5).join(" | ");
   const failure =
     "Isolated browser acceptance failed at " +
     step +
-    (diagnostic ? " (" + diagnostic + ")" : "") +
+    (safeDiagnostic ? " (" + safeDiagnostic + ")" : "") +
+    (browserEvidence ? " [browser evidence: " + browserEvidence + "]" : "") +
     ": " +
     errorMessage;
   console.error(

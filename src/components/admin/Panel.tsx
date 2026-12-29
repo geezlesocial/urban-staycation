@@ -38,6 +38,20 @@ import type { UnitOperationsData } from "@/lib/unit-operations.server";
 type Decision = Parameters<typeof decideBooking>[0]["data"];
 type Actions = { save: Save; decide: (command: Decision) => void };
 
+function localDateOrdinal(value: string | number | Date, timeZone: string) {
+  const instant = typeof value === "string" ? Date.parse(value) : value;
+  if (typeof instant === "number" && !Number.isFinite(instant)) return Number.NaN;
+  const parts = new Intl.DateTimeFormat("en", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(instant);
+  const part = (type: "year" | "month" | "day") =>
+    Number(parts.find((item) => item.type === type)?.value);
+  return Math.floor(Date.UTC(part("year"), part("month") - 1, part("day")) / 86_400_000);
+}
+
 function OperationsSchedule({
   schedule,
 }: {
@@ -311,6 +325,8 @@ function UnitOperationsQueue({
   userId: string;
   allowOverride?: boolean;
 }) {
+  const [taskFilter, setTaskFilter] = useState("open");
+  const [scheduleWindow, setScheduleWindow] = useState("week");
   if (!operations.ready)
     return (
       <section className={card} aria-label="Housekeeping and maintenance">
@@ -353,6 +369,27 @@ function UnitOperationsQueue({
       operationKey: crypto.randomUUID(),
       ...(note ? { note } : {}),
     });
+
+  const now = Date.now();
+  const visibleTasks = operations.tasks.filter((task) => {
+    const state = task.work_order_state ?? task.status;
+    if (scheduleWindow !== "all" && taskFilter !== "overdue") {
+      const timeZone = task.property_timezone ?? "UTC";
+      const offset =
+        localDateOrdinal(task.scheduled_for, timeZone) - localDateOrdinal(now, timeZone);
+      if (!Number.isFinite(offset)) return false;
+      if (scheduleWindow === "today" && offset !== 0) return false;
+      if (scheduleWindow === "week" && (offset < 0 || offset > 6)) return false;
+    }
+    if (taskFilter === "all") return true;
+    if (taskFilter === "inspection") return task.status === "needs_inspection";
+    if (taskFilter === "overdue")
+      return Boolean(
+        task.due_at && Date.parse(task.due_at) < now && !["completed", "cancelled"].includes(state),
+      );
+    if (taskFilter === "completed") return ["completed", "cancelled"].includes(state);
+    return !["completed", "cancelled"].includes(state);
+  });
 
   return (
     <section className={card} aria-label="Housekeeping and maintenance">
@@ -470,30 +507,374 @@ function UnitOperationsQueue({
           )}
         </section>
       )}
-      <Form
-        action="Schedule maintenance"
-        submit={(fields) =>
-          save({
-            kind: "unit_maintenance_task",
-            unitId: text(fields, "maintenanceUnit"),
-            startsOn: text(fields, "maintenanceStart"),
-            endsOn: text(fields, "maintenanceEnd"),
-            title: text(fields, "maintenanceTitle"),
-            idempotencyKey: crypto.randomUUID(),
-          })
-        }
-      >
-        <Field label="Unit" name="maintenanceUnit">
-          {operations.units.map((unit) => (
-            <option key={unit.id} value={unit.id}>
-              {unit.property_name} · {unit.name}
-            </option>
-          ))}
-        </Field>
-        <Field label="Work order" name="maintenanceTitle" />
-        <Field label="Unavailable from" name="maintenanceStart" type="date" />
-        <Field label="Unavailable until" name="maintenanceEnd" type="date" />
-      </Form>
+      {operations.advancedReady && (
+        <Form
+          action="Create maintenance work order"
+          submit={(fields) =>
+            save({
+              kind: "unit_work_order_create",
+              unitId: text(fields, "workOrderUnit"),
+              startsOn: text(fields, "workOrderStart"),
+              endsOn: text(fields, "workOrderEnd"),
+              title: text(fields, "workOrderTitle"),
+              category: text(fields, "workOrderCategory"),
+              priority: text(fields, "workOrderPriority") as "low" | "normal" | "high" | "urgent",
+              severity: text(fields, "workOrderSeverity") as "low" | "medium" | "high" | "critical",
+              dueAtLocal: text(fields, "workOrderDueLocal"),
+              estimatedMinutes: Number(text(fields, "workOrderMinutes")),
+              inspectionRequired: true,
+              ...(text(fields, "workOrderAsset")
+                ? { assetId: text(fields, "workOrderAsset") }
+                : {}),
+              idempotencyKey: crypto.randomUUID(),
+            })
+          }
+        >
+          <Field label="Unit · property timezone shown" name="workOrderUnit">
+            {operations.units.map((unit) => (
+              <option key={unit.id} value={unit.id}>
+                {unit.property_name} · {unit.name} ({unit.property_timezone})
+              </option>
+            ))}
+          </Field>
+          <Field label="Work order title" name="workOrderTitle" />
+          <Field label="Category" name="workOrderCategory" value="general" />
+          <Field label="Priority" name="workOrderPriority" value="normal">
+            <option value="low">Low</option>
+            <option value="normal">Normal</option>
+            <option value="high">High</option>
+            <option value="urgent">Urgent</option>
+          </Field>
+          <Field label="Severity" name="workOrderSeverity" value="medium">
+            <option value="low">Low</option>
+            <option value="medium">Medium</option>
+            <option value="high">High</option>
+            <option value="critical">Critical</option>
+          </Field>
+          <Field label="Inventory block starts" name="workOrderStart" type="date" />
+          <Field label="Inventory block ends (exclusive)" name="workOrderEnd" type="date" />
+          <Field
+            label="Due date/time · property local"
+            name="workOrderDueLocal"
+            type="datetime-local"
+          />
+          <Field
+            label="Estimated minutes"
+            name="workOrderMinutes"
+            type="number"
+            value="60"
+            min="1"
+            max="10080"
+          />
+          <Field label="Linked equipment (optional)" name="workOrderAsset" optional>
+            <option value="">No equipment linked</option>
+            {operations.assets
+              .filter((asset) => asset.operational_status !== "retired")
+              .map((asset) => (
+                <option key={asset.id} value={asset.id}>
+                  {asset.asset_name} · {asset.category}
+                </option>
+              ))}
+          </Field>
+        </Form>
+      )}
+      {operations.advancedReady && (
+        <section className="space-y-3 rounded-xl border p-3" aria-label="Property equipment">
+          <h3 className="font-semibold">Property equipment</h3>
+          <Form
+            action="Register equipment"
+            submit={(fields) => {
+              const unitId = text(fields, "assetUnit");
+              const unit = operations.units.find((candidate) => candidate.id === unitId);
+              if (!unit) {
+                toast.error("Choose a unit in your authorized property scope.");
+                return;
+              }
+              return save({
+                kind: "unit_asset",
+                action: "create",
+                propertyId: unit.property_id,
+                unitId,
+                name: text(fields, "assetName"),
+                category: text(fields, "assetCategory"),
+                location: text(fields, "assetLocation"),
+                warrantyReference: text(fields, "assetWarrantyReference") || undefined,
+                serviceReference: text(fields, "assetServiceReference") || undefined,
+                condition: text(fields, "assetCondition") as
+                  "unknown" | "good" | "fair" | "poor" | "unsafe",
+                intervalDays: Number(text(fields, "assetIntervalDays")) || undefined,
+                operationKey: crypto.randomUUID(),
+                reason: text(fields, "assetReason"),
+              });
+            }}
+          >
+            <Field label="Unit" name="assetUnit">
+              {operations.units.map((unit) => (
+                <option key={unit.id} value={unit.id}>
+                  {unit.property_name} · {unit.name}
+                </option>
+              ))}
+            </Field>
+            <Field label="Equipment name" name="assetName" />
+            <Field label="Category" name="assetCategory" />
+            <Field label="Location" name="assetLocation" optional />
+            <Field label="Warranty reference" name="assetWarrantyReference" optional />
+            <Field label="Service reference" name="assetServiceReference" optional />
+            <Field label="Condition" name="assetCondition" value="unknown">
+              <option value="unknown">Unknown</option>
+              <option value="good">Good</option>
+              <option value="fair">Fair</option>
+              <option value="poor">Poor</option>
+              <option value="unsafe">Unsafe</option>
+            </Field>
+            <Field
+              label="Service interval · days"
+              name="assetIntervalDays"
+              type="number"
+              min="1"
+              max="3650"
+              optional
+            />
+            <Field label="Registration reason" name="assetReason" />
+          </Form>
+          {operations.assets.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No equipment records in this authorized scope.
+            </p>
+          ) : (
+            <ul className="grid gap-2 sm:grid-cols-2">
+              {operations.assets.map((asset) => (
+                <li key={asset.id} className="rounded-lg border p-3 text-sm">
+                  <p className="font-semibold">
+                    {asset.asset_name} · {asset.category}
+                  </p>
+                  <p>
+                    {asset.condition.replaceAll("_", " ")} ·{" "}
+                    {asset.operational_status.replaceAll("_", " ")} · v{asset.version}
+                  </p>
+                  {asset.location && <p>Location: {asset.location}</p>}
+                  {asset.warranty_reference && <p>Warranty: {asset.warranty_reference}</p>}
+                  {asset.service_reference && <p>Service: {asset.service_reference}</p>}
+                  {asset.next_service_at && (
+                    <p>Next service: {new Date(asset.next_service_at).toLocaleString()} (UTC)</p>
+                  )}
+                  <details className="mt-1">
+                    <summary className="cursor-pointer">
+                      Equipment history (
+                      {
+                        operations.assetHistory.filter((event) => event.asset_id === asset.id)
+                          .length
+                      }
+                      )
+                    </summary>
+                    <ol className="mt-2 space-y-1 text-xs">
+                      {operations.assetHistory
+                        .filter((event) => event.asset_id === asset.id)
+                        .map((event) => (
+                          <li key={event.id}>
+                            {event.action.replaceAll("_", " ")} · {event.from_status ?? "new"} →{" "}
+                            {event.to_status} · {event.reason} ·{" "}
+                            {new Date(event.created_at).toLocaleString()}
+                          </li>
+                        ))}
+                    </ol>
+                  </details>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {asset.operational_status !== "retired" && (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            void save({
+                              kind: "unit_asset",
+                              action: "inspect",
+                              propertyId: asset.property_id,
+                              assetId: asset.id,
+                              condition: asset.condition === "unsafe" ? "unsafe" : "good",
+                              expectedVersion: asset.version,
+                              operationKey: crypto.randomUUID(),
+                              reason: "Inspection recorded from the property operations desk.",
+                            })
+                          }
+                        >
+                          Record inspection
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            void save({
+                              kind: "unit_asset",
+                              action: "retire",
+                              propertyId: asset.property_id,
+                              assetId: asset.id,
+                              expectedVersion: asset.version,
+                              operationKey: crypto.randomUUID(),
+                              reason: "Retired from active equipment inventory.",
+                            })
+                          }
+                        >
+                          Retire
+                        </Button>
+                        <details className="w-full rounded-md border px-2">
+                          <summary className="cursor-pointer py-2">Update equipment record</summary>
+                          <Form
+                            action="Save equipment"
+                            submit={(fields) =>
+                              save({
+                                kind: "unit_asset",
+                                action: "update",
+                                propertyId: asset.property_id,
+                                assetId: asset.id,
+                                name: text(fields, "assetEditName"),
+                                category: text(fields, "assetEditCategory"),
+                                location: text(fields, "assetEditLocation"),
+                                warrantyReference:
+                                  text(fields, "assetEditWarrantyReference") || undefined,
+                                serviceReference:
+                                  text(fields, "assetEditServiceReference") || undefined,
+                                condition: text(fields, "assetEditCondition") as
+                                  "unknown" | "good" | "fair" | "poor" | "unsafe",
+                                status: text(fields, "assetEditStatus") as
+                                  "active" | "needs_service" | "out_of_service",
+                                expectedVersion: asset.version,
+                                operationKey: crypto.randomUUID(),
+                                reason: text(fields, "assetEditReason"),
+                              })
+                            }
+                          >
+                            <Field label="Name" name="assetEditName" value={asset.asset_name} />
+                            <Field
+                              label="Category"
+                              name="assetEditCategory"
+                              value={asset.category}
+                            />
+                            <Field
+                              label="Location"
+                              name="assetEditLocation"
+                              value={asset.location}
+                              optional
+                            />
+                            <Field
+                              label="Warranty reference"
+                              name="assetEditWarrantyReference"
+                              value={asset.warranty_reference}
+                              optional
+                            />
+                            <Field
+                              label="Service reference"
+                              name="assetEditServiceReference"
+                              value={asset.service_reference}
+                              optional
+                            />
+                            <Field
+                              label="Condition"
+                              name="assetEditCondition"
+                              value={asset.condition}
+                            >
+                              <option value="unknown">Unknown</option>
+                              <option value="good">Good</option>
+                              <option value="fair">Fair</option>
+                              <option value="poor">Poor</option>
+                              <option value="unsafe">Unsafe</option>
+                            </Field>
+                            <Field
+                              label="Status"
+                              name="assetEditStatus"
+                              value={asset.operational_status}
+                            >
+                              <option value="active">Active</option>
+                              <option value="needs_service">Needs service</option>
+                              <option value="out_of_service">Out of service</option>
+                            </Field>
+                            <Field label="Reason" name="assetEditReason" />
+                          </Form>
+                        </details>
+                        <details className="w-full rounded-md border px-2">
+                          <summary className="cursor-pointer py-2">Schedule servicing</summary>
+                          <Form
+                            action="Save service schedule"
+                            submit={(fields) => {
+                              const serviceLocal = text(fields, "assetServiceAt");
+                              const parsed = new Date(`${serviceLocal}:00Z`);
+                              if (!serviceLocal || Number.isNaN(parsed.getTime())) {
+                                toast.error("Enter a valid service time in UTC.");
+                                return;
+                              }
+                              return save({
+                                kind: "unit_asset",
+                                action: "service_schedule",
+                                propertyId: asset.property_id,
+                                assetId: asset.id,
+                                serviceReference:
+                                  text(fields, "assetServiceReferenceUpdate") || undefined,
+                                nextServiceAt: parsed.toISOString(),
+                                intervalDays:
+                                  Number(text(fields, "assetServiceInterval")) || undefined,
+                                expectedVersion: asset.version,
+                                operationKey: crypto.randomUUID(),
+                                reason: text(fields, "assetServiceReason"),
+                              });
+                            }}
+                          >
+                            <Field
+                              label="Next service · UTC"
+                              name="assetServiceAt"
+                              type="datetime-local"
+                            />
+                            <Field
+                              label="Service reference"
+                              name="assetServiceReferenceUpdate"
+                              value={asset.service_reference}
+                              optional
+                            />
+                            <Field
+                              label="Repeat interval · days"
+                              name="assetServiceInterval"
+                              type="number"
+                              min="1"
+                              max="3650"
+                              optional
+                            />
+                            <Field label="Reason" name="assetServiceReason" />
+                          </Form>
+                        </details>
+                      </>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+      {!operations.advancedReady && (
+        <Form
+          action="Schedule maintenance"
+          submit={(fields) =>
+            save({
+              kind: "unit_maintenance_task",
+              unitId: text(fields, "maintenanceUnit"),
+              startsOn: text(fields, "maintenanceStart"),
+              endsOn: text(fields, "maintenanceEnd"),
+              title: text(fields, "maintenanceTitle"),
+              idempotencyKey: crypto.randomUUID(),
+            })
+          }
+        >
+          <Field label="Unit" name="maintenanceUnit">
+            {operations.units.map((unit) => (
+              <option key={unit.id} value={unit.id}>
+                {unit.property_name} · {unit.name}
+              </option>
+            ))}
+          </Field>
+          <Field label="Work order" name="maintenanceTitle" />
+          <Field label="Unavailable from" name="maintenanceStart" type="date" />
+          <Field label="Unavailable until" name="maintenanceEnd" type="date" />
+        </Form>
+      )}
       {operations.lifecycleReady && (
         <section className="space-y-3" aria-label="Guest service requests">
           <h3 className="font-semibold">Guest service requests</h3>
@@ -603,11 +984,67 @@ function UnitOperationsQueue({
           )}
         </section>
       )}
-      <h3 className="font-semibold">Task queue</h3>
-      {operations.tasks.length === 0 ? (
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h3 className="font-semibold">Operational schedule and work queue</h3>
+          <p className="text-xs text-muted-foreground">
+            Sorted by scheduled start. Overdue comparisons use each work order's stored due instant.
+          </p>
+        </div>
+        <label className="grid gap-1 text-sm font-semibold">
+          Show
+          <select
+            className="h-10 rounded-lg border bg-background px-2"
+            value={taskFilter}
+            onChange={(event) => setTaskFilter(event.currentTarget.value)}
+          >
+            <option value="open">Open tasks</option>
+            <option value="overdue">Overdue</option>
+            <option value="inspection">Needs inspection</option>
+            <option value="completed">Completed or cancelled</option>
+            <option value="all">All tasks</option>
+          </select>
+        </label>
+        <label className="grid gap-1 text-sm font-semibold">
+          Property-local schedule
+          <select
+            aria-label="Property-local schedule"
+            className="h-10 rounded-lg border bg-background px-2"
+            value={scheduleWindow}
+            onChange={(event) => setScheduleWindow(event.currentTarget.value)}
+          >
+            <option value="today">Today</option>
+            <option value="week">Today through next 6 days</option>
+            <option value="all">All scheduled dates</option>
+          </select>
+        </label>
+      </div>
+      {operations.advancedReady && operations.assignmentDirectoryReady && (
+        <section
+          className="grid gap-2 rounded-lg bg-secondary/40 p-3 sm:grid-cols-2 lg:grid-cols-3"
+          aria-label="Property team task workload"
+        >
+          <h4 className="font-semibold sm:col-span-full">Current workload</h4>
+          {operations.assignees.map((assignee) => (
+            <p key={`${assignee.property_id}:${assignee.user_id}`} className="text-sm">
+              {assignee.display_name} · {assignee.role}:{" "}
+              {
+                operations.tasks.filter(
+                  (task) =>
+                    task.property_id === assignee.property_id &&
+                    task.assigned_user_id === assignee.user_id &&
+                    !["completed", "cancelled"].includes(task.work_order_state ?? task.status),
+                ).length
+              }{" "}
+              open tasks
+            </p>
+          ))}
+        </section>
+      )}
+      {visibleTasks.length === 0 ? (
         <p>No operational tasks recorded.</p>
       ) : (
-        operations.tasks.map((task) => (
+        visibleTasks.map((task) => (
           <article key={task.id} className="space-y-2 rounded-xl border p-3">
             <p className="font-semibold">
               {task.property_name} · {task.unit_name} · {task.task_type.replaceAll("_", " ")}
@@ -617,7 +1054,56 @@ function UnitOperationsQueue({
               {new Date(task.scheduled_for).toLocaleString()} · {task.status.replaceAll("_", " ")} ·
               version {task.version}
             </p>
+            {operations.advancedReady && task.task_type === "maintenance" && (
+              <div className="grid gap-1 rounded-lg bg-secondary/40 p-3 text-sm sm:grid-cols-2">
+                <p>
+                  <strong>{task.work_order_reference}</strong> ·{" "}
+                  {task.work_order_state?.replaceAll("_", " ")}
+                </p>
+                <p>
+                  {task.category} · {task.priority} priority · {task.severity} severity
+                </p>
+                <p>
+                  Due{" "}
+                  {task.due_at
+                    ? new Date(task.due_at).toLocaleString(undefined, {
+                        timeZone: task.property_timezone,
+                      })
+                    : "not set"}{" "}
+                  · {task.property_timezone}
+                </p>
+                <p>
+                  Estimate {task.estimated_minutes} min
+                  {task.started_at
+                    ? ` · started ${new Date(task.started_at).toLocaleString()}`
+                    : ""}
+                  {task.completed_at
+                    ? ` · completed ${new Date(task.completed_at).toLocaleString()}`
+                    : ""}
+                </p>
+              </div>
+            )}
             {task.booking_id && <p className="text-xs">Reservation-linked turnover task</p>}
+            {operations.advancedReady && (
+              <details className="rounded-lg bg-secondary/40 px-3 py-2">
+                <summary className="cursor-pointer text-sm font-semibold">
+                  Assignment history (
+                  {operations.assignmentHistory.filter((event) => event.task_id === task.id).length}
+                  )
+                </summary>
+                <ol className="mt-2 space-y-1 text-xs">
+                  {operations.assignmentHistory
+                    .filter((event) => event.task_id === task.id)
+                    .map((event) => (
+                      <li key={event.id}>
+                        {event.previous_assignee_id ? "Reassigned" : "Assigned"} ·{" "}
+                        {event.assignee_id ?? "unassigned"} ·{" "}
+                        {new Date(event.created_at).toLocaleString()}
+                      </li>
+                    ))}
+                </ol>
+              </details>
+            )}
             <details className="rounded-lg bg-secondary px-3 py-2">
               <summary className="cursor-pointer text-sm font-semibold">
                 Task history ({task.history.length})
@@ -732,6 +1218,109 @@ function UnitOperationsQueue({
                     </form>
                   </>
                 )}
+              </div>
+            )}
+            {operations.advancedReady && task.task_type === "maintenance" && (
+              <div className="flex flex-wrap gap-2">
+                {(task.work_order_state ?? task.status) === "cancelled" ? (
+                  <Form
+                    action="Reopen work order"
+                    submit={(fields) =>
+                      save({
+                        kind: "unit_work_order_control",
+                        taskId: task.id,
+                        action: "reopen",
+                        expectedVersion: task.version,
+                        operationKey: crypto.randomUUID(),
+                        reason: text(fields, "workOrderReason"),
+                      })
+                    }
+                  >
+                    <Field label="Reopen reason" name="workOrderReason" />
+                  </Form>
+                ) : ["pending", "assigned"].includes(task.work_order_state ?? task.status) ? (
+                  <>
+                    <Form
+                      action="Cancel work order"
+                      submit={(fields) =>
+                        save({
+                          kind: "unit_work_order_control",
+                          taskId: task.id,
+                          action: "cancel",
+                          expectedVersion: task.version,
+                          operationKey: crypto.randomUUID(),
+                          reason: text(fields, "workOrderReason"),
+                        })
+                      }
+                    >
+                      <Field label="Cancellation reason" name="workOrderReason" />
+                    </Form>
+                    <details className="min-w-0 flex-1 rounded-lg border px-3">
+                      <summary className="cursor-pointer py-2 text-sm font-semibold">
+                        Reschedule work order
+                      </summary>
+                      <Form
+                        action="Save schedule"
+                        submit={(fields) =>
+                          save({
+                            kind: "unit_work_order_schedule",
+                            taskId: task.id,
+                            scheduledLocal: text(fields, "scheduledLocal"),
+                            dueLocal: text(fields, "dueLocal"),
+                            priority: text(fields, "schedulePriority") as
+                              "low" | "normal" | "high" | "urgent",
+                            severity: text(fields, "scheduleSeverity") as
+                              "low" | "medium" | "high" | "critical",
+                            estimatedMinutes: Number(text(fields, "scheduleMinutes")),
+                            expectedVersion: task.version,
+                            operationKey: crypto.randomUUID(),
+                            reason: text(fields, "scheduleReason"),
+                          })
+                        }
+                      >
+                        <Field
+                          label={`Start · ${task.property_timezone ?? "property local"}`}
+                          name="scheduledLocal"
+                          type="datetime-local"
+                        />
+                        <Field
+                          label={`Due · ${task.property_timezone ?? "property local"}`}
+                          name="dueLocal"
+                          type="datetime-local"
+                        />
+                        <Field
+                          label="Priority"
+                          name="schedulePriority"
+                          value={task.priority ?? "normal"}
+                        >
+                          <option value="low">Low</option>
+                          <option value="normal">Normal</option>
+                          <option value="high">High</option>
+                          <option value="urgent">Urgent</option>
+                        </Field>
+                        <Field
+                          label="Severity"
+                          name="scheduleSeverity"
+                          value={task.severity ?? "medium"}
+                        >
+                          <option value="low">Low</option>
+                          <option value="medium">Medium</option>
+                          <option value="high">High</option>
+                          <option value="critical">Critical</option>
+                        </Field>
+                        <Field
+                          label="Estimated minutes"
+                          name="scheduleMinutes"
+                          type="number"
+                          value={task.estimated_minutes ?? 60}
+                          min="1"
+                          max="10080"
+                        />
+                        <Field label="Reason" name="scheduleReason" />
+                      </Form>
+                    </details>
+                  </>
+                ) : null}
               </div>
             )}
           </article>

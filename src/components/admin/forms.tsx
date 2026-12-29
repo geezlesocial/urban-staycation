@@ -17,6 +17,8 @@ export function Field({
   optional = false,
   locked = false,
   step,
+  min,
+  max,
   children,
 }: {
   label: string;
@@ -26,6 +28,8 @@ export function Field({
   optional?: boolean;
   locked?: boolean;
   step?: string;
+  min?: number | string;
+  max?: number | string;
   children?: ReactNode;
 }) {
   const props = { name, defaultValue: value ?? "", required: !optional };
@@ -44,6 +48,8 @@ export function Field({
           readOnly={locked}
           type={type}
           step={step}
+          min={min}
+          max={max}
           className="h-10 min-w-0 read-only:opacity-75"
         />
       )}

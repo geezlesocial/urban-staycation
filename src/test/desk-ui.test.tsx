@@ -191,6 +191,9 @@ describe("Staff desk forms", () => {
       operationsSchedule: { arrivals: [], departures: [] },
     });
     render(<Panel section="bookings" userId={id} role="admin" />, { wrapper: wrapper() });
+    fireEvent.change(await screen.findByLabelText("Property-local schedule"), {
+      target: { value: "all" },
+    });
     const assignee = await screen.findByLabelText("Assign to");
     expect(within(assignee).queryByText("Other property teammate · housekeeping")).toBeNull();
     fireEvent.change(assignee, { target: { value: teammateId } });
@@ -263,6 +266,77 @@ describe("Staff desk forms", () => {
         },
       }),
     );
+  });
+
+  it("shows retained equipment history and service references only with advanced operations enabled", async () => {
+    api.load.mockResolvedValue({
+      section: "units",
+      rows: [],
+      destinations: [],
+      uploads: false,
+      previews: {},
+      unitOperations: {
+        ready: true,
+        assignmentDirectoryReady: true,
+        lifecycleReady: true,
+        advancedReady: true,
+        tasks: [],
+        assignees: [],
+        serviceRequests: [],
+        units: [
+          {
+            id,
+            property_id: propertyId,
+            name: "Garden suite",
+            property_name: "City Home",
+            property_timezone: "UTC",
+            state: "ready",
+            operational_version: 2,
+            operational_updated_at: "2030-05-01T09:00:00.000Z",
+            history: [],
+          },
+        ],
+        assets: [
+          {
+            id: teammateId,
+            property_id: propertyId,
+            unit_id: id,
+            asset_name: "Water heater",
+            category: "appliance",
+            location: "Utility closet",
+            condition: "good",
+            operational_status: "active",
+            next_service_at: "2030-10-01T09:00:00.000Z",
+            service_reference: "service-case-synthetic",
+            warranty_reference: "warranty-case-synthetic",
+            version: 3,
+          },
+        ],
+        assetHistory: [
+          {
+            id: 1,
+            asset_id: teammateId,
+            actor_user_id: id,
+            action: "inspected",
+            from_condition: "fair",
+            to_condition: "good",
+            from_status: "active",
+            to_status: "active",
+            reason: "Synthetic inspection passed.",
+            asset_version: 3,
+            created_at: "2030-05-01T09:00:00.000Z",
+          },
+        ],
+        assignmentHistory: [],
+      },
+    });
+    render(<Panel section="units" userId={id} role="owner" />, { wrapper: wrapper() });
+    const equipment = await screen.findByRole("region", { name: "Property equipment" });
+    expect(equipment).toHaveTextContent("Water heater");
+    expect(equipment).toHaveTextContent("warranty-case-synthetic");
+    expect(equipment).toHaveTextContent("service-case-synthetic");
+    expect(equipment).toHaveTextContent("Synthetic inspection passed.");
+    expect(equipment).toHaveTextContent("Register equipment");
   });
 
   it("routes a property-scoped guest request through the optimistic operational action", async () => {

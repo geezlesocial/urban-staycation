@@ -203,10 +203,32 @@ function Bookings() {
                       <div className="relative z-10 w-full space-y-3 border-t pt-3">
                         <h3 className="font-semibold">Stay service requests</h3>
                         {b.serviceRequests.map((request) => (
-                          <p className="text-sm" key={request.id}>
-                            {request.request_type.replaceAll("_", " ")} ·{" "}
-                            {request.status.replaceAll("_", " ")} · {request.description}
-                          </p>
+                          <article
+                            className="rounded-lg border bg-background p-3 text-sm"
+                            key={request.id}
+                          >
+                            <p className="font-medium">
+                              {request.request_type.replaceAll("_", " ")} ·{" "}
+                              {request.status.replaceAll("_", " ")}
+                            </p>
+                            <p className="text-muted-foreground">{request.description}</p>
+                            {request.history.length > 0 && (
+                              <details className="mt-2">
+                                <summary className="cursor-pointer text-xs font-semibold">
+                                  Request updates ({request.history.length})
+                                </summary>
+                                <ol className="mt-2 space-y-1 text-xs text-muted-foreground">
+                                  {request.history.map((event, index) => (
+                                    <li key={`${request.id}:${event.created_at}:${index}`}>
+                                      {event.action.replaceAll("_", " ")} ·{" "}
+                                      {event.status.replaceAll("_", " ")} ·{" "}
+                                      {new Date(event.created_at).toLocaleString()}
+                                    </li>
+                                  ))}
+                                </ol>
+                              </details>
+                            )}
+                          </article>
                         ))}
                         {b.booking_units.map((unit) => (
                           <form

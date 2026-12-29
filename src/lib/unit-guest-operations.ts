@@ -13,6 +13,15 @@ export type GuestUnitServiceRequest = {
   description: string;
   status: "open" | "acknowledged" | "in_progress" | "resolved" | "closed";
   created_at: string;
+  updated_at: string;
+  history: GuestUnitServiceRequestEvent[];
+};
+
+export type GuestUnitServiceRequestEvent = {
+  action:
+    "submitted" | "acknowledged" | "in_progress" | "resolved" | "closed" | "reopened" | "updated";
+  status: "open" | "acknowledged" | "in_progress" | "resolved" | "closed";
+  created_at: string;
 };
 
 export type GuestUnitBooking = {
@@ -31,19 +40,10 @@ type GuestUnitOperationsClient = {
     name: "read_my_booking_unit_readiness",
     args: { p_booking: string },
   ): Promise<{ data: unknown; error: RpcError | null }>;
-  from(name: "unit_service_requests"): {
-    select(columns: string): {
-      in(
-        column: "booking_id",
-        values: string[],
-      ): {
-        order(
-          column: "created_at",
-          options: { ascending: boolean },
-        ): Promise<{ data: unknown; error: RpcError | null }>;
-      };
-    };
-  };
+  rpc(
+    name: "read_my_unit_service_request_history",
+    args: { p_booking: string },
+  ): Promise<{ data: unknown; error: RpcError | null }>;
 };
 
 function client() {
@@ -76,6 +76,27 @@ function isRequest(value: unknown): value is GuestUnitServiceRequest {
     ["maintenance", "housekeeping", "amenity", "other"].includes(String(row["request_type"])) &&
     typeof row["description"] === "string" &&
     ["open", "acknowledged", "in_progress", "resolved", "closed"].includes(String(row["status"])) &&
+    typeof row["created_at"] === "string" &&
+    typeof row["updated_at"] === "string" &&
+    Array.isArray(row["history"]) &&
+    row["history"].every(isRequestEvent)
+  );
+}
+
+function isRequestEvent(value: unknown): value is GuestUnitServiceRequestEvent {
+  if (!value || typeof value !== "object") return false;
+  const row = value as Record<string, unknown>;
+  return (
+    [
+      "submitted",
+      "acknowledged",
+      "in_progress",
+      "resolved",
+      "closed",
+      "reopened",
+      "updated",
+    ].includes(String(row["action"])) &&
+    ["open", "acknowledged", "in_progress", "resolved", "closed"].includes(String(row["status"])) &&
     typeof row["created_at"] === "string"
   );
 }
@@ -88,29 +109,32 @@ export async function readGuestUnitOperations(
     ["confirmed", "checked_in", "checked_out", "completed"].includes(booking.status),
   );
   const clientDb = client();
-  const readinessRows = await Promise.all(
-    eligibleBookings.map(async (booking) => {
-      const result = await clientDb.rpc("read_my_booking_unit_readiness", {
-        p_booking: booking.id,
-      });
-      if (result.error) throw new Error("Stay readiness could not be loaded.");
-      const value = Array.isArray(result.data) ? result.data[0] : result.data;
-      if (!isReadiness(value)) throw new Error("Stay readiness response was invalid.");
-      return [booking.id, value] as const;
-    }),
-  );
-  const readinessByBooking = Object.fromEntries(readinessRows) as Record<
+  const [readinessResults, requestResults] = await Promise.all([
+    Promise.all(
+      eligibleBookings.map(async (booking) => {
+        const result = await clientDb.rpc("read_my_booking_unit_readiness", {
+          p_booking: booking.id,
+        });
+        if (result.error) throw new Error("Stay readiness could not be loaded.");
+        const value = Array.isArray(result.data) ? result.data[0] : result.data;
+        if (!isReadiness(value)) throw new Error("Stay readiness response was invalid.");
+        return [booking.id, value] as const;
+      }),
+    ),
+    Promise.all(
+      eligibleBookings.map(async (booking) => {
+        const result = await clientDb.rpc("read_my_unit_service_request_history", {
+          p_booking: booking.id,
+        });
+        if (result.error || !Array.isArray(result.data) || !result.data.every(isRequest))
+          throw new Error("Stay service requests could not be loaded.");
+        return result.data;
+      }),
+    ),
+  ]);
+  const readinessByBooking = Object.fromEntries(readinessResults) as Record<
     string,
     GuestUnitReadiness
   >;
-  const bookingIds = eligibleBookings.map((booking) => booking.id);
-  if (!bookingIds.length) return { readinessByBooking, requests: [] };
-  const result = await clientDb
-    .from("unit_service_requests")
-    .select("id,booking_id,unit_id,request_type,description,status,created_at")
-    .in("booking_id", bookingIds)
-    .order("created_at", { ascending: false });
-  if (result.error || !Array.isArray(result.data) || !result.data.every(isRequest))
-    throw new Error("Stay service requests could not be loaded.");
-  return { readinessByBooking, requests: result.data };
+  return { readinessByBooking, requests: requestResults.flat() };
 }

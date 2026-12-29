@@ -31,6 +31,10 @@ import {
   overrideUnitOperationalState,
   transitionUnitServiceRequest,
   transitionUnitOperationalTask,
+  createUnitWorkOrder,
+  updateUnitWorkOrderSchedule,
+  controlUnitWorkOrder,
+  manageUnitPropertyAsset,
 } from "./unit-operations.server";
 
 const emailTemplateSnapshotSchema = z.object({
@@ -548,6 +552,58 @@ export async function edit(caller: Caller, command: Edit) {
         operationKey: command.operationKey,
         ...(command.assigneeId ? { assigneeId: command.assigneeId } : {}),
         ...(command.note ? { note: command.note } : {}),
+      });
+      break;
+    }
+    case "unit_work_order_create": {
+      await createUnitWorkOrder(caller, {
+        unitId: command.unitId,
+        startsOn: command.startsOn,
+        endsOn: command.endsOn,
+        title: command.title,
+        category: command.category,
+        priority: command.priority,
+        severity: command.severity,
+        dueAtLocal: command.dueAtLocal,
+        estimatedMinutes: command.estimatedMinutes,
+        inspectionRequired: command.inspectionRequired,
+        ...(command.assetId ? { assetId: command.assetId } : {}),
+        idempotencyKey: command.idempotencyKey,
+      });
+      break;
+    }
+    case "unit_work_order_schedule": {
+      await updateUnitWorkOrderSchedule(caller, command);
+      break;
+    }
+    case "unit_work_order_control": {
+      await controlUnitWorkOrder(caller, command);
+      break;
+    }
+    case "unit_asset": {
+      await manageUnitPropertyAsset(caller, {
+        action: command.action,
+        propertyId: command.propertyId,
+        operationKey: command.operationKey,
+        reason: command.reason,
+        ...(command.assetId === undefined ? {} : { assetId: command.assetId }),
+        ...(command.unitId === undefined ? {} : { unitId: command.unitId }),
+        ...(command.name === undefined ? {} : { name: command.name }),
+        ...(command.category === undefined ? {} : { category: command.category }),
+        ...(command.location === undefined ? {} : { location: command.location }),
+        ...(command.condition === undefined ? {} : { condition: command.condition }),
+        ...(command.status === undefined ? {} : { status: command.status }),
+        ...(command.warrantyReference === undefined
+          ? {}
+          : { warrantyReference: command.warrantyReference }),
+        ...(command.serviceReference === undefined
+          ? {}
+          : { serviceReference: command.serviceReference }),
+        ...(command.nextServiceAt === undefined ? {} : { nextServiceAt: command.nextServiceAt }),
+        ...(command.intervalDays === undefined ? {} : { intervalDays: command.intervalDays }),
+        ...(command.expectedVersion === undefined
+          ? {}
+          : { expectedVersion: command.expectedVersion }),
       });
       break;
     }

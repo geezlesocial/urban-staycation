@@ -139,6 +139,7 @@ export const deskFilter = z
 export type DeskFilter = z.infer<typeof deskFilter>;
 const id = z.uuid();
 const title = z.string().trim().min(1).max(120);
+const localDateTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
 const list = z.array(title).max(60);
 const slug = z
   .string()
@@ -374,6 +375,75 @@ export const editSchema = z.discriminatedUnion("kind", [
       message: "Only assignment operations can include an assignee.",
       path: ["assigneeId"],
     }),
+  z
+    .object({
+      kind: z.literal("unit_work_order_create"),
+      unitId: id,
+      startsOn: z.iso.date(),
+      endsOn: z.iso.date(),
+      title: title.max(120),
+      category: z.string().trim().min(2).max(40),
+      priority: z.enum(["low", "normal", "high", "urgent"]),
+      severity: z.enum(["low", "medium", "high", "critical"]),
+      dueAtLocal: localDateTime,
+      estimatedMinutes: z.int().min(1).max(10080),
+      inspectionRequired: z.boolean(),
+      assetId: id.optional(),
+      idempotencyKey: z.uuid(),
+    })
+    .refine((command) => command.startsOn < command.endsOn, {
+      message: "The maintenance end date must follow its start date.",
+      path: ["endsOn"],
+    }),
+  z.object({
+    kind: z.literal("unit_work_order_control"),
+    taskId: id,
+    action: z.enum(["cancel", "reopen"]),
+    expectedVersion: z.int().positive(),
+    operationKey: z.uuid(),
+    reason: z.string().trim().min(1).max(500),
+  }),
+  z
+    .object({
+      kind: z.literal("unit_work_order_schedule"),
+      taskId: id,
+      scheduledLocal: localDateTime,
+      dueLocal: localDateTime,
+      priority: z.enum(["low", "normal", "high", "urgent"]),
+      severity: z.enum(["low", "medium", "high", "critical"]),
+      estimatedMinutes: z.int().min(1).max(10080),
+      expectedVersion: z.int().positive(),
+      operationKey: z.uuid(),
+      reason: z.string().trim().min(1).max(500),
+    })
+    .refine((command) => command.scheduledLocal < command.dueLocal, {
+      message: "The due time must follow the scheduled start.",
+      path: ["dueLocal"],
+    }),
+  z
+    .object({
+      kind: z.literal("unit_asset"),
+      action: z.enum(["create", "update", "inspect", "service_schedule", "retire"]),
+      propertyId: id,
+      assetId: id.optional(),
+      unitId: id.optional(),
+      name: z.string().trim().max(120).optional(),
+      category: z.string().trim().max(50).optional(),
+      location: z.string().trim().max(160).optional(),
+      condition: z.enum(["unknown", "good", "fair", "poor", "unsafe"]).optional(),
+      status: z.enum(["active", "needs_service", "out_of_service"]).optional(),
+      warrantyReference: z.string().trim().max(160).optional(),
+      serviceReference: z.string().trim().max(160).optional(),
+      nextServiceAt: z.iso.datetime({ offset: true }).optional(),
+      intervalDays: z.int().min(1).max(3650).optional(),
+      expectedVersion: z.int().positive().optional(),
+      operationKey: z.uuid(),
+      reason: z.string().trim().min(1).max(500),
+    })
+    .refine((command) => command.action !== "create" || (command.name && command.category), {
+      message: "A name and category are required to register equipment.",
+      path: ["name"],
+    }),
   z.object({
     kind: z.literal("unit_state_override"),
     unitId: id,
@@ -579,6 +649,10 @@ export const permission: Record<Edit["kind"], Section> = {
   booking_operation: "bookings",
   unit_maintenance_task: "bookings",
   unit_task: "bookings",
+  unit_work_order_create: "bookings",
+  unit_work_order_control: "bookings",
+  unit_work_order_schedule: "bookings",
+  unit_asset: "units",
   unit_state_override: "bookings",
   unit_service_request: "bookings",
   reservation: "bookings",

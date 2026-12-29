@@ -25,6 +25,13 @@ const unitLifecycleProposal = readFileSync(
   ),
   "utf8",
 );
+const advancedOperationsProposal = readFileSync(
+  new URL(
+    "../docs/managed-proposals/034_advanced_property_operations_and_guest_privacy.sql",
+    import.meta.url,
+  ),
+  "utf8",
+);
 
 export async function runUnitOperationalFoundationCheck(db) {
   await db.unsafe(proposal);
@@ -32,6 +39,30 @@ export async function runUnitOperationalFoundationCheck(db) {
   await db.unsafe(assigneeDirectoryProposal);
   await db.unsafe(noShowNotificationProposal);
   await db.unsafe(unitLifecycleProposal);
+  await db.unsafe(advancedOperationsProposal);
+  const [workOrderDefaultTrigger] = await db`
+    select count(*)::int as count from pg_catalog.pg_trigger
+    where tgrelid='public.unit_operational_tasks'::regclass
+      and tgname='unit_work_order_defaults' and not tgisinternal and tgenabled='O'`;
+  assert.equal(
+    workOrderDefaultTrigger.count,
+    1,
+    "legacy task inserts must receive advanced defaults",
+  );
+  const [advancedTablePrivileges] = await db`
+    select
+      has_table_privilege('authenticated','public.property_assets','select') as staff_asset_read,
+      has_table_privilege('service_role','public.property_assets','select') as service_asset_read,
+      has_table_privilege('service_role','public.property_asset_events','select') as service_asset_history_read,
+      has_table_privilege('service_role','public.unit_task_assignment_events','select') as service_assignment_read,
+      has_table_privilege('service_role','public.unit_work_order_attachments','select') as service_attachment_read,
+      has_table_privilege('authenticated','public.unit_work_order_attachments','insert') as direct_attachment_write`;
+  assert.equal(advancedTablePrivileges.staff_asset_read, true);
+  assert.equal(advancedTablePrivileges.service_asset_read, false);
+  assert.equal(advancedTablePrivileges.service_asset_history_read, false);
+  assert.equal(advancedTablePrivileges.service_assignment_read, false);
+  assert.equal(advancedTablePrivileges.service_attachment_read, false);
+  assert.equal(advancedTablePrivileges.direct_attachment_write, false);
   const [ownerRow] = await db`
     select r.user_id from public.user_roles r
     join auth.users u on u.id=r.user_id
@@ -44,17 +75,20 @@ export async function runUnitOperationalFoundationCheck(db) {
   const owner = ownerRow.user_id;
   const manager = randomUUID();
   const housekeeper = randomUUID();
+  const secondHousekeeper = randomUUID();
   const otherManager = randomUUID();
   const guest = randomUUID();
   await db`
     insert into auth.users(id,email,email_confirmed_at,is_anonymous) values
       (${manager},'unit-manager@example.test',clock_timestamp(),false),
       (${housekeeper},'unit-housekeeper@example.test',clock_timestamp(),false),
+      (${secondHousekeeper},'unit-housekeeper-two@example.test',clock_timestamp(),false),
       (${otherManager},'unit-other-manager@example.test',clock_timestamp(),false),
       (${guest},'unit-guest@example.test',clock_timestamp(),false)`;
   await db`
     insert into auth.mfa_factors(user_id,factor_type,status) values
       (${manager},'totp','verified'),(${housekeeper},'totp','verified'),
+      (${secondHousekeeper},'totp','verified'),
       (${otherManager},'totp','verified')`;
 
   const destination = randomUUID();
@@ -63,6 +97,7 @@ export async function runUnitOperationalFoundationCheck(db) {
   const firstUnit = randomUUID();
   const secondUnit = randomUUID();
   const overrideUnit = randomUUID();
+  const workOrderUnit = randomUUID();
   await db`
     insert into public.destinations(id,slug,name,country,timezone)
     values(${destination},${`ops-${destination}`},'Operations Test','Test','UTC')`;
@@ -84,10 +119,12 @@ export async function runUnitOperationalFoundationCheck(db) {
     insert into public.units(id,property_id,name,base_price_minor)
     values(${firstUnit},${property},'Turnover Unit',9000),
       (${secondUnit},${property},'Maintenance Unit',9000),
-      (${overrideUnit},${property},'Readiness Override Unit',9000)`;
+      (${overrideUnit},${property},'Readiness Override Unit',9000),
+      (${workOrderUnit},${property},'Work Order Unit',9000)`;
   await db`
     insert into public.user_roles(user_id,role,property_id) values
       (${manager},'admin',${property}),(${housekeeper},'housekeeping',${property}),
+      (${secondHousekeeper},'housekeeping',${property}),
       (${otherManager},'admin',${otherProperty})`;
 
   const asUser = (user, aal, action) =>
@@ -153,6 +190,18 @@ export async function runUnitOperationalFoundationCheck(db) {
     )`;
   await db`insert into public.booking_units(booking_id,unit_id,unit_name)
     values(${booking},${firstUnit},'Turnover Unit')`;
+  const readinessBooking = randomUUID();
+  await db`insert into public.bookings(
+    id,reference,property_id,user_id,guest_name,guest_email,guest_token_hash,status,
+    arrival,departure,currency,total_minor,deposit_minor,quote
+  ) values(
+    ${readinessBooking},${`OPS-${readinessBooking.replaceAll("-", "").slice(0, 14).toUpperCase()}`},
+    ${property},${guest},'Synthetic Readiness Guest','unit-guest@example.test','synthetic-only',
+    'confirmed',current_date+2,current_date+4,'USD',5000,5000,'{}'::jsonb
+  )`;
+  await db`insert into public.booking_units(booking_id,unit_id,unit_name) values
+    (${readinessBooking},${overrideUnit},'Readiness Unit A'),
+    (${readinessBooking},${secondUnit},'Readiness Unit B')`;
   await db`insert into public.unit_allocations(unit_id,booking_id,stay,kind,status)
     values(${firstUnit},${booking},daterange(current_date-1,current_date,'[)'),'booking','active')`;
   await db`insert into public.payments(
@@ -389,6 +438,33 @@ export async function runUnitOperationalFoundationCheck(db) {
     (sql) => sql`select readiness from public.read_my_booking_unit_readiness(${blockedBooking})`,
   );
   assert.equal(guestReadiness.readiness, "occupied");
+  const [allReadyReadiness] = await asUser(
+    guest,
+    "aal1",
+    (sql) => sql`select readiness from public.read_my_booking_unit_readiness(${readinessBooking})`,
+  );
+  assert.equal(allReadyReadiness.readiness, "ready", "a complete multi-unit booking can be ready");
+  await db`delete from public.unit_operational_status where unit_id=${secondUnit}`;
+  const [missingUnitReadiness] = await asUser(
+    guest,
+    "aal1",
+    (sql) => sql`select readiness from public.read_my_booking_unit_readiness(${readinessBooking})`,
+  );
+  assert.equal(missingUnitReadiness.readiness, "preparing", "a missing unit state is never ready");
+  await db`insert into public.unit_operational_status(unit_id,state) values(${secondUnit},'ready')`;
+  await db`alter table public.unit_operational_status drop constraint unit_operational_status_state_check`;
+  await db`alter table public.unit_operational_status disable trigger unit_operational_state_history_capture`;
+  await db`update public.unit_operational_status set state='unknown' where unit_id=${secondUnit}`;
+  const [unknownUnitReadiness] = await asUser(
+    guest,
+    "aal1",
+    (sql) => sql`select readiness from public.read_my_booking_unit_readiness(${readinessBooking})`,
+  );
+  assert.equal(unknownUnitReadiness.readiness, "preparing", "an unknown unit state is never ready");
+  await db`update public.unit_operational_status set state='ready' where unit_id=${secondUnit}`;
+  await db`alter table public.unit_operational_status enable trigger unit_operational_state_history_capture`;
+  await db`alter table public.unit_operational_status add constraint unit_operational_status_state_check
+    check (state in ('clean','dirty','inspection_pending','ready','occupied','out_of_service'))`;
   await assert.rejects(
     asUser(
       housekeeper,
@@ -450,8 +526,31 @@ export async function runUnitOperationalFoundationCheck(db) {
           sql`select count(*)::int as count from public.unit_service_requests where id=${serviceRequest.id}`,
       )
     )[0].count,
-    1,
-    "requester can read their own service request",
+    0,
+    "renters cannot directly read request rows, even for their own booking",
+  );
+  assert.equal(
+    (
+      await asUser(
+        guest,
+        "aal2",
+        (sql) => sql`select count(*)::int as count
+        from public.unit_service_request_events where request_id=${serviceRequest.id}`,
+      )
+    )[0].count,
+    0,
+    "renters cannot directly read internal service-request notes or staff identities at AAL2",
+  );
+  assert.equal(
+    (
+      await managerCall(
+        (sql) => sql`select count(*)::int as count
+        from public.unit_service_requests where id=${serviceRequest.id}`,
+        "aal1",
+      )
+    )[0].count,
+    0,
+    "staff direct service-request reads require AAL2",
   );
   assert.equal(
     (
@@ -611,6 +710,435 @@ export async function runUnitOperationalFoundationCheck(db) {
       },
     ],
     "service request lifecycle must append the complete versioned history",
+  );
+  const [guestSafeHistory] = await asUser(
+    guest,
+    "aal1",
+    (sql) => sql`select * from public.read_my_unit_service_request_history(${blockedBooking})
+      where request_id=${serviceRequest.id}`,
+  );
+  assert.equal(guestSafeHistory.status, "in_progress");
+  assert.equal(guestSafeHistory.history.length, 6);
+  assert.equal(JSON.stringify(guestSafeHistory).includes("Replaced the failed light."), false);
+  assert.equal(JSON.stringify(guestSafeHistory).includes(manager), false);
+  assert.deepEqual(
+    Object.keys(guestSafeHistory).sort(),
+    [
+      "booking_id",
+      "created_at",
+      "description",
+      "history",
+      "request_id",
+      "request_type",
+      "status",
+      "unit_id",
+      "updated_at",
+    ].sort(),
+    "the guest history projection only returns explicitly allowlisted fields",
+  );
+  assert.equal(
+    (
+      await asUser(
+        guest,
+        "aal2",
+        (sql) => sql`select count(*)::int as count
+      from public.unit_service_requests where id=${serviceRequest.id}`,
+      )
+    )[0].count,
+    0,
+    "a renter cannot read the raw request row through PostgREST, even for their own booking",
+  );
+  assert.equal(
+    (
+      await asUser(
+        guest,
+        "aal2",
+        (sql) => sql`select count(*)::int as count
+      from public.unit_service_request_events where request_id=${serviceRequest.id}`,
+      )
+    )[0].count,
+    0,
+    "a renter cannot read internal request notes or actor identities through PostgREST",
+  );
+  assert.equal(
+    (
+      await managerCall(
+        (sql) => sql`select count(*)::int as count
+      from public.unit_service_request_events where request_id=${serviceRequest.id}`,
+        "aal1",
+      )
+    )[0].count,
+    0,
+    "staff without AAL2 cannot read operational event notes",
+  );
+  assert.equal(
+    (
+      await asUser(
+        otherManager,
+        "aal2",
+        (sql) => sql`select count(*)::int as count
+      from public.unit_service_request_events where request_id=${serviceRequest.id}`,
+      )
+    )[0].count,
+    0,
+    "staff scoped to another property cannot read request history",
+  );
+  await assert.rejects(
+    asUser(
+      guest,
+      "aal1",
+      (sql) => sql`select * from public.read_my_unit_service_request_history(${randomUUID()})`,
+    ),
+    /BOOKING_NOT_FOUND/,
+    "guest history cannot be read across bookings",
+  );
+  assert.equal(
+    (
+      await managerCall(
+        (sql) => sql`select count(*)::int as count
+        from public.unit_service_request_events where request_id=${serviceRequest.id}`,
+      )
+    )[0].count,
+    6,
+    "property staff can read internal request history only with AAL2",
+  );
+
+  const assetCreateKey = randomUUID();
+  const assetNextServiceAt = new Date(Date.now() + 180 * 24 * 60 * 60 * 1000).toISOString();
+  const assetCreateArgs = (sql) => sql`select public.manage_property_asset(
+    'create',${property},null,${workOrderUnit},'Water heater','appliance','Utility closet',
+    'good','active','warranty-ref-synthetic','service-ref-synthetic',
+    ${assetNextServiceAt},180,null,${assetCreateKey},'Synthetic asset registration') as id`;
+  const [asset] = await managerCall(assetCreateArgs);
+  const [assetReplay] = await managerCall(assetCreateArgs);
+  assert.equal(assetReplay.id, asset.id, "equipment registration is idempotent");
+  assert.equal(
+    (
+      await managerCall(
+        (sql) => sql`select count(*)::int as count
+    from public.property_asset_events where asset_id=${asset.id}`,
+      )
+    )[0].count,
+    1,
+    "equipment registration is audited once",
+  );
+  const inspectAssetKey = randomUUID();
+  const inspectAsset = (sql) => sql`select public.manage_property_asset(
+    'inspect',${property},${asset.id},null,null,null,null,'good',null,null,null,null,null,
+    1,${inspectAssetKey},'Synthetic inspection passed') as id`;
+  const [inspectedAsset] = await managerCall(inspectAsset);
+  const [inspectionReplay] = await managerCall(inspectAsset);
+  assert.equal(inspectedAsset.id, asset.id);
+  assert.equal(inspectionReplay.id, asset.id, "equipment inspection replay is idempotent");
+  assert.equal(
+    (
+      await db`select version,last_inspected_at from public.property_assets
+    where id=${asset.id}`
+    )[0].version,
+    2,
+    "equipment inspection advances its version",
+  );
+  await assert.rejects(
+    managerCall(
+      (sql) => sql`select public.manage_property_asset(
+    'inspect',${property},${asset.id},null,null,null,null,'poor',null,null,null,null,null,
+    2,${inspectAssetKey},'Changed replay payload')`,
+    ),
+    /PROPERTY_ASSET_IDEMPOTENCY_CONFLICT/,
+    "asset operation keys cannot be reused with changed inspection data",
+  );
+  await assert.rejects(
+    managerCall(
+      (sql) => sql`select public.manage_property_asset(
+    'inspect',${property},${asset.id},null,null,null,null,'good','out_of_service',null,null,null,null,
+    2,${randomUUID()},'Inspection cannot edit unrelated equipment status')`,
+    ),
+    /PROPERTY_ASSET_INPUT_INVALID/,
+    "inspection commands cannot smuggle unrelated asset changes",
+  );
+  const serviceScheduleKey = randomUUID();
+  const nextServiceAt = new Date(Date.now() + 120 * 24 * 60 * 60 * 1000).toISOString();
+  const scheduleAssetService = (sql) => sql`select public.manage_property_asset(
+    'service_schedule',${property},${asset.id},null,null,null,null,null,null,null,null,
+    ${nextServiceAt},90,2,${serviceScheduleKey},'Synthetic preventive service schedule') as id`;
+  await managerCall(scheduleAssetService);
+  await managerCall(scheduleAssetService);
+  assert.equal(
+    (
+      await db`select version,service_interval_days from public.property_assets
+      where id=${asset.id}`
+    )[0].version,
+    3,
+    "service scheduling is idempotent and versioned",
+  );
+  const updateAssetKey = randomUUID();
+  const updateAsset = (sql) => sql`select public.manage_property_asset(
+    'update',${property},${asset.id},null,'Water heater east','appliance','Service closet',
+    'good','active',null,null,null,null,3,${updateAssetKey},'Corrected equipment location') as id`;
+  await managerCall(updateAsset);
+  await managerCall(updateAsset);
+  assert.equal(
+    (await db`select version,location from public.property_assets where id=${asset.id}`)[0].version,
+    4,
+    "asset edits are idempotent and retain the latest version",
+  );
+  assert.equal(
+    (
+      await asUser(
+        otherManager,
+        "aal2",
+        (sql) => sql`select count(*)::int as count
+    from public.property_assets where id=${asset.id}`,
+      )
+    )[0].count,
+    0,
+    "equipment cannot be listed across property tenants",
+  );
+  assert.equal(
+    (
+      await asUser(
+        guest,
+        "aal2",
+        (sql) => sql`select count(*)::int as count
+    from public.property_assets where id=${asset.id}`,
+      )
+    )[0].count,
+    0,
+    "renters cannot read staff equipment inventory",
+  );
+  assert.equal(
+    (
+      await managerCall(
+        (sql) => sql`select count(*)::int as count
+    from public.property_assets where id=${asset.id}`,
+        "aal1",
+      )
+    )[0].count,
+    0,
+    "staff must have fresh AAL2 to read equipment inventory",
+  );
+  await assert.rejects(
+    asUser(
+      otherManager,
+      "aal2",
+      (sql) => sql`select public.manage_property_asset(
+    'inspect',${property},${asset.id},null,null,null,null,'good',null,null,null,null,null,
+    2,${randomUUID()},'Cross-property inspection attempt')`,
+    ),
+    /PROPERTY_ASSET_FORBIDDEN/,
+  );
+  const workOrderKey = randomUUID();
+  const workOrderArgs = (sql, key, priority = "high") => sql`select public.create_unit_work_order(
+    ${workOrderUnit},current_date+3,current_date+4,'Inspect water heater','preventive',${priority},
+    'medium',((current_date+3)::timestamp+interval '12 hours'),120,true,
+    ${asset.id},${key}) as id`;
+  const [createdWorkOrder] = await managerCall((sql) => workOrderArgs(sql, workOrderKey));
+  const [workOrderReplay] = await managerCall((sql) => workOrderArgs(sql, workOrderKey));
+  assert.equal(workOrderReplay.id, createdWorkOrder.id, "work-order creation is idempotent");
+  await assert.rejects(
+    managerCall((sql) => workOrderArgs(sql, workOrderKey, "urgent")),
+    /UNIT_WORK_ORDER_IDEMPOTENCY_CONFLICT/,
+    "reusing a work-order key for different metadata is rejected",
+  );
+  const [workOrderRow] = await managerCall(
+    (sql) => sql`select work_order_reference,work_order_state,
+    category,priority,severity,estimated_minutes,property_timezone,asset_id
+    from public.unit_operational_tasks where id=${createdWorkOrder.id}`,
+  );
+  assert.match(workOrderRow.work_order_reference, /^WO-[A-F0-9]{16}$/);
+  assert.equal(workOrderRow.work_order_state, "pending");
+  assert.equal(workOrderRow.category, "preventive");
+  assert.equal(workOrderRow.priority, "high");
+  assert.equal(workOrderRow.severity, "medium");
+  assert.equal(workOrderRow.estimated_minutes, 120);
+  assert.equal(workOrderRow.property_timezone, "UTC");
+  assert.equal(workOrderRow.asset_id, asset.id);
+  const [assignedWorkOrder] = await managerCall(
+    (sql) => sql`select public.transition_unit_operational_task(
+    ${createdWorkOrder.id},'assign',${housekeeper},1,${randomUUID()},null) as status`,
+  );
+  assert.equal(assignedWorkOrder.status, "assigned");
+  assert.equal(
+    (
+      await managerCall(
+        (sql) => sql`select count(*)::int as count
+      from public.unit_task_assignment_events where task_id=${createdWorkOrder.id}`,
+      )
+    )[0].count,
+    1,
+    "assignment changes append property-scoped history",
+  );
+  const [assignmentAudit] = await managerCall(
+    (sql) => sql`select actor_user_id,assignee_id
+    from public.unit_task_assignment_events where task_id=${createdWorkOrder.id}`,
+  );
+  assert.equal(
+    assignmentAudit.actor_user_id,
+    manager,
+    "assignment history records the authenticated actor",
+  );
+  const assignmentRace = await Promise.allSettled([
+    managerCall(
+      (sql) => sql`select public.transition_unit_operational_task(
+      ${createdWorkOrder.id},'assign',${secondHousekeeper},2,${randomUUID()},null)`,
+    ),
+    managerCall(
+      (sql) => sql`select public.transition_unit_operational_task(
+      ${createdWorkOrder.id},'assign',${manager},2,${randomUUID()},null)`,
+    ),
+  ]);
+  assert.equal(
+    assignmentRace.filter((result) => result.status === "fulfilled").length,
+    1,
+    "concurrent assignments accept only one writer for a task version",
+  );
+  assert.equal(
+    assignmentRace.filter((result) => result.status === "rejected").length,
+    1,
+    "the competing stale assignment is rejected",
+  );
+  assert.equal(
+    (
+      await managerCall(
+        (sql) => sql`select count(*)::int as count
+      from public.unit_task_assignment_events where task_id=${createdWorkOrder.id}`,
+      )
+    )[0].count,
+    2,
+    "both successful assignment versions are retained in history",
+  );
+  assert.equal(
+    (
+      await managerCall(
+        (sql) => sql`select count(*)::int as count
+      from public.unit_task_assignment_events where task_id=${createdWorkOrder.id}
+        and actor_user_id=${manager}`,
+      )
+    )[0].count,
+    2,
+    "reassignment history records the authenticated actor for every version",
+  );
+  const scheduleConflictBooking = randomUUID();
+  await db`insert into public.bookings(
+    id,reference,property_id,user_id,guest_name,guest_email,guest_token_hash,status,
+    arrival,departure,currency,total_minor,deposit_minor,quote
+  ) values(
+    ${scheduleConflictBooking},${`OPS-${scheduleConflictBooking.replaceAll("-", "").slice(0, 14).toUpperCase()}`},
+    ${property},${guest},'Synthetic Conflict Guest','unit-guest@example.test','synthetic-only','confirmed',
+    current_date+7,current_date+9,'USD',5000,5000,'{}'::jsonb
+  )`;
+  await db`insert into public.booking_units(booking_id,unit_id,unit_name)
+    values(${scheduleConflictBooking},${workOrderUnit},'Work Order Unit')`;
+  await db`insert into public.unit_allocations(unit_id,booking_id,stay,kind,status)
+    values(${workOrderUnit},${scheduleConflictBooking},daterange(current_date+7,current_date+9,'[)'),
+      'booking','active')`;
+  await assert.rejects(
+    managerCall(
+      (sql) => sql`select public.update_unit_work_order_schedule(
+    ${createdWorkOrder.id},((current_date+7)::timestamp+interval '10 hours'),
+    ((current_date+7)::timestamp+interval '15 hours'),'urgent','high',180,
+    3,${randomUUID()},'Synthetic overlapping reservation test')`,
+    ),
+    /UNIT_MAINTENANCE_INVENTORY_CONFLICT/,
+    "work-order rescheduling cannot reserve dates already held by a guest booking",
+  );
+  const [scheduledWorkOrder] = await managerCall(
+    (sql) => sql`select public.update_unit_work_order_schedule(
+    ${createdWorkOrder.id},((current_date+3)::timestamp+interval '10 hours'),
+    ((current_date+3)::timestamp+interval '15 hours'),'urgent','high',180,
+    3,${randomUUID()},'Vendor confirmed the maintenance window.') as version`,
+  );
+  assert.equal(scheduledWorkOrder.version, 4);
+  const cancelKey = randomUUID();
+  const [cancelledWorkOrder] = await managerCall(
+    (sql) => sql`select public.control_unit_work_order(
+    ${createdWorkOrder.id},'cancel',4,${cancelKey},'Replacement part is unavailable.') as status`,
+  );
+  assert.equal(cancelledWorkOrder.status, "cancelled");
+  const [cancelAudit] = await managerCall(
+    (sql) => sql`select from_status,to_status,note
+    from public.unit_operational_task_events where task_id=${createdWorkOrder.id}
+      and action='cancel'`,
+  );
+  assert.equal(
+    cancelAudit.from_status,
+    "assigned",
+    "cancellation audit records the prior task state",
+  );
+  assert.equal(cancelAudit.to_status, "cancelled");
+  assert.equal(
+    (
+      await db`select work_order_state from public.unit_operational_tasks
+    where id=${createdWorkOrder.id}`
+    )[0].work_order_state,
+    "cancelled",
+  );
+  assert.equal(
+    (
+      await db`select status from public.unit_allocations
+    where id=(select blocked_allocation_id from public.unit_operational_tasks where id=${createdWorkOrder.id})`
+    )[0].status,
+    "released",
+  );
+  const [reopenedWorkOrder] = await managerCall(
+    (sql) => sql`select public.control_unit_work_order(
+    ${createdWorkOrder.id},'reopen',5,${randomUUID()},'Replacement part received.') as status`,
+  );
+  assert.equal(reopenedWorkOrder.status, "pending");
+  assert.equal(
+    (
+      await db`select status from public.unit_allocations
+    where id=(select blocked_allocation_id from public.unit_operational_tasks where id=${createdWorkOrder.id})`
+    )[0].status,
+    "active",
+    "reopening reestablishes the protected inventory block",
+  );
+  const [retiredAsset] = await managerCall(
+    (sql) => sql`select public.manage_property_asset(
+    'retire',${property},${asset.id},null,null,null,null,null,null,null,null,null,null,
+    4,${randomUUID()},'Synthetic equipment lifecycle ended') as id`,
+  );
+  assert.equal(retiredAsset.id, asset.id);
+  assert.equal(
+    (await db`select operational_status from public.property_assets where id=${asset.id}`)[0]
+      .operational_status,
+    "retired",
+    "retired equipment remains available in historical records",
+  );
+  assert.equal(
+    (
+      await managerCall(
+        (sql) => sql`select count(*)::int as count
+    from public.property_asset_events where asset_id=${asset.id}`,
+      )
+    )[0].count,
+    5,
+    "creation, inspection, service schedule, update and retirement have append-only audit events",
+  );
+
+  const conversionRequestKey = randomUUID();
+  const [conversionRequest] = await asUser(
+    guest,
+    "aal1",
+    (sql) => sql`select public.submit_my_unit_service_request(
+    ${readinessBooking},${overrideUnit},'maintenance','Synthetic fan service request.',${conversionRequestKey}) as id`,
+  );
+  const convert = (sql, key) => sql`select public.convert_unit_service_request_to_work_order(
+    ${conversionRequest.id},current_date+5,current_date+6,'appliance','normal','low',
+    ((current_date+5)::timestamp+interval '12 hours'),60,${key}) as id`;
+  const [convertedWorkOrder] = await managerCall((sql) => convert(sql, randomUUID()));
+  const [convertedWorkOrderReplay] = await managerCall((sql) => convert(sql, randomUUID()));
+  assert.equal(
+    convertedWorkOrderReplay.id,
+    convertedWorkOrder.id,
+    "converting a guest request creates at most one work order",
+  );
+  assert.equal(
+    (
+      await db`select count(*)::int as count from public.unit_operational_tasks
+    where source_service_request_id=${conversionRequest.id}`
+    )[0].count,
+    1,
   );
 
   const overrideKey = randomUUID();
@@ -800,7 +1328,30 @@ export async function runUnitOperationalFoundationCheck(db) {
     "demo no-show events must not enqueue customer email",
   );
 
+  await db`update public.properties set timezone='America/New_York' where id=${property}`;
+  await assert.rejects(
+    managerCall(
+      (sql) => sql`select public.create_unit_work_order(
+      ${workOrderUnit},date '2027-03-14',date '2027-03-15','DST gap check','preventive',
+      'normal','low',timestamp '2027-03-14 02:30',60,true,null,${randomUUID()})`,
+    ),
+    /UNIT_WORK_ORDER_LOCAL_TIME_INVALID/,
+    "a nonexistent property-local DST time is rejected rather than silently shifted",
+  );
+  const [timezoneWorkOrder] = await managerCall(
+    (sql) => sql`select public.create_unit_work_order(
+    ${workOrderUnit},date '2027-03-14',date '2027-03-15','DST valid-time check','preventive',
+    'normal','low',timestamp '2027-03-14 03:30',60,true,null,${randomUUID()}) as id`,
+  );
+  assert.equal(
+    (
+      await db`select due_at from public.unit_operational_tasks where id=${timezoneWorkOrder.id}`
+    )[0].due_at.toISOString(),
+    "2027-03-14T07:30:00.000Z",
+    "valid property-local scheduling is stored as the correct UTC instant after the DST boundary",
+  );
+
   console.log(
-    "PASS housekeeping, maintenance, unit readiness, guest service requests, and no-show operations: atomic checkout tasks, six-state readiness, reasoned versioned override, RLS/ACL isolation, MFA-protected staff lifecycle, idempotency and complete append-only request history, inspection/rework, block-safe return to service, transactional task notices, and no-show inventory release",
+    "PASS property operations: atomic checkout tasks, fail-closed multi-unit readiness, sanitized guest history and direct-read denial, property/AAL2 isolation, idempotent asset lifecycle and retained audit history, work-order scheduling and reassignment concurrency, reservation conflict protection, cancel/reopen inventory blocks, request conversion, inspection controls, and property-local DST validation",
   );
 }
