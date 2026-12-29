@@ -75,8 +75,8 @@ production readiness.
 | --- | --- | --- |
 | Dashboard | Implemented; operator UI acceptance recorded | Synthetic owner dashboard rendered after interactive MFA; hosted identity and metrics acceptance remain separate. |
 | Properties | Partially implemented | Property drafts, edits, gallery references, and private upload foundation exist; full hosted media and lifecycle acceptance remain open. |
-| Units | Partially implemented | Unit management exists; housekeeping, maintenance, assignment, and readiness controls remain gated or incomplete. |
-| Bookings | Partially implemented | Booking decisions and selected stay operations exist; inventory reconciliation, full amendments, no-show, and settlement acceptance remain open. |
+| Units | Partially implemented; operations foundation locally tested | `/admin/units` and `/admin/bookings` include the property-scoped task/request queues. Proposals 025–027 and proposal 033 cover checkout turnover, assignment/inspection, six readiness states, readiness history, reasoned versioned overrides, and check-in readiness. Proposal 033 is unapplied and the lifecycle gate stays closed pending managed acceptance; priority/severity, richer scheduling, equipment/media, and vendor operations remain open. |
+| Bookings | Partially implemented; operations foundation locally tested | Existing reservation transitions remain in place; checkout synchronizes readiness and creates turnover work under the proposed contracts. No-show and exception behavior has disposable SQL coverage. Full amendments/settlement, security-deposit accounting, hosted concurrency and readiness acceptance remain open. |
 | Availability calendar | Implemented; awaiting hosted backend acceptance | Core availability and block behavior has disposable tests; hosted concurrency and full operations remain unverified. |
 | Customers | Partially implemented | Scoped customer summaries and selected edits exist; consent, retention, and complete case management are incomplete. |
 | Payments | Partially implemented | Read-only payment and ledger summaries exist; gateway administration and confirmed settlement operations are disabled. |
