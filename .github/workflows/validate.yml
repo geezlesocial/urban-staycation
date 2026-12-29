@@ -24,6 +24,9 @@ jobs:
       - name: Windows DPAPI credential validation
         shell: powershell
         run: .\scripts\test-cms-credential.ps1
+      - name: Codespace lifecycle safety checks
+        shell: powershell
+        run: .\scripts\test-codespace-preview.ps1
 
   validate:
     runs-on: ubuntu-24.04
@@ -56,6 +59,8 @@ jobs:
           echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/leaks.tgz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/leaks.tgz" -C "$RUNNER_TEMP" gitleaks
           "$RUNNER_TEMP/gitleaks" git --redact --log-opts="${BASE_SHA:+$BASE_SHA..}HEAD" .
+      - name: Codespace remote helper syntax
+        run: bash -n scripts/codespace-preview.sh
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: "22.23.4"

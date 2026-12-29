@@ -30,14 +30,82 @@ cd "$preview"
 project_id=$(sed -n 's/^project_id *= *"\([^"]*\)".*/\1/p' supabase/config.toml | head -1)
 if [ "$project_id" != 'urban-staycation-preview' ]; then echo 'Local Supabase project id mismatch'; exit 31; fi
 
+# Codespaces may start the workspace process before Docker Desktop's Linux
+# daemon has finished restoring its state. Wait within a fixed bound, then
+# leave the existing containers and volumes untouched if the daemon is still
+# unavailable.
+docker_ready=0
+for attempt in $(seq 1 12); do
+  if timeout 3s docker info --format '{{.ServerVersion}}' >/dev/null 2>&1; then
+    docker_ready=1
+    break
+  fi
+  if [ "$attempt" -lt 12 ]; then sleep 2; fi
+done
+if [ "$docker_ready" -ne 1 ]; then
+  echo 'Docker daemon did not become ready within the bounded 60-second startup window; existing containers and volumes were left untouched'
+  exit 30
+fi
+
+is_transient_docker_error() {
+  local status="$1"
+  local output="$2"
+  if [ "$status" -eq 124 ]; then return 0; fi
+  case "$output" in
+    *"Cannot connect to the Docker daemon"*|*"Is the docker daemon running?"*|*"context deadline exceeded"*|*"error during connect"*) return 0 ;;
+  esac
+  return 1
+}
+
+inspect_existing_container() {
+  local name="$1"
+  local format="$2"
+  local attempt output status
+  for attempt in 1 2 3; do
+    if output=$(timeout 5s docker inspect --format "$format" "$name" 2>&1); then
+      printf '%s' "$output"
+      return 0
+    else
+      status=$?
+    fi
+    if is_transient_docker_error "$status" "$output" && [ "$attempt" -lt 3 ]; then
+      sleep 2
+      continue
+    fi
+    echo "Could not inspect the existing container safely: $name (exit $status)"
+    return 1
+  done
+  return 1
+}
+
+start_existing_container() {
+  local name="$1"
+  local attempt output status
+  for attempt in 1 2 3; do
+    if output=$(timeout 20s docker start "$name" 2>&1); then
+      return 0
+    else
+      status=$?
+    fi
+    if is_transient_docker_error "$status" "$output"; then
+      if [ "$attempt" -lt 3 ]; then sleep 2; continue; fi
+        echo "Docker remained unavailable while starting the existing container: $name (exit $status); no replacement or cleanup was attempted"
+        return 1
+    fi
+    echo "Existing container failed to start: $name (exit $status); no replacement or cleanup was attempted"
+    return 1
+  done
+  return 1
+}
+
 while IFS='|' read -r name expected; do
   [ -n "$name" ] || continue
-  actual=$(docker inspect --format '{{.Image}}' "$name" 2>/dev/null || true)
+  if ! actual=$(inspect_existing_container "$name" '{{.Image}}'); then exit 32; fi
   if [ "$actual" != "$expected" ]; then echo "Container or pinned image mismatch: $name"; exit 32; fi
-  running=$(docker inspect --format '{{.State.Running}}' "$name")
+  if ! running=$(inspect_existing_container "$name" '{{.State.Running}}'); then exit 32; fi
   if [ "$running" != 'true' ]; then
     if [ "$mode" = Status ]; then echo "Existing container not running: $name"; exit 33; fi
-    if ! docker start "$name" >/dev/null 2>&1; then echo "Existing container did not start: $name"; exit 34; fi
+    if ! start_existing_container "$name"; then exit 34; fi
   fi
 done <<'EXPECTED_IMAGES'
 supabase_db_urban-staycation-preview|sha256:284152f16ba3f38a86092f53e7b9b7a42a32d01ef9f1f23d430413a1af3b22a5
