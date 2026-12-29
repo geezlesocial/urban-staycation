@@ -1,24 +1,30 @@
 # Release readiness
 
-## Current checkpoint — 2026-12-29
+## Current checkpoint — 2026-12-30
 
-**Code:** implementation checkpoint `8921f69e8aac8e523580a48395c3b94767b021ce`; exact-head
-GitHub Actions run `52553500101` passed. **Local preview:** the operator reports
-successful Windows Start/Status checks with the two private loopback forwards,
-HTTP 200 for `/`, `/auth`, and the local Auth health endpoint, healthy Vite and
-all eight original Supabase services, and unchanged original volumes and
-aggregate identity/owner/audit/Storage counts. This is isolated preview
-acceptance only. The owner’s fresh MFA/AAL2 and ordinary-user administrator
-denial checks remain separate. **Recovery:** the operator reports a verified
-independent encrypted copy, documented in the private R: evidence record; the
-disposable-restore acceptance remains open.
-**Security:** the historically exposed local privileged key has no established
-safe rotation procedure for this CLI-managed stack. **Hosted staging and
-production: NO-GO.** No hosted mutations, data import, key change, provider
-activation, readiness-flag change, or deployment is authorized here. See the
-[master platform roadmap](MASTER_PLATFORM_COMPLETION_ROADMAP.md) for the
-capability inventory and sequence. The historical phase records below retain
-their original evidence and are not the current checkpoint.
+**Code:** this working increment is based on
+`a0f607c4237fcb7fff06703476cfe64aff8f2aaf`; prior exact-head GitHub Actions
+run `52568853711` passed. Local Vitest passed 317 tests across 54 files,
+TypeScript passed, targeted ESLint passed, and the production build passed
+after omitting the malformed inherited `STRIPE_SECRET_KEY` only in the build
+process environment. The default Vitest worker mode timed out before tests;
+the complete suite passed with one thread worker. The current exact-head CI is
+pending. The increment structures the existing property draft/editor form and
+provides a slug-filtered continuation to the saved-property Gallery.
+**Operator preview:** the operator reports successful fresh synthetic-owner
+password and TOTP authentication, administrator dashboard rendering after hard
+refresh, anonymous and ordinary-renter admin-route denial, and an empty state
+on the owner Bookings view. These are operator-reported UI results; they do not
+prove every RPC or explain whether the empty bookings result is database-empty
+or RLS-filtered. Private loopback forwarding remains in use. **Recovery:** the
+independent encrypted copy is operator-reported checksum-verified; disposable
+restore acceptance remains open. **Security:** the historically exposed local
+privileged key still has no established safe rotation procedure for this
+CLI-managed stack. **Hosted staging and production: NO-GO.** No hosted
+mutations, data import, key change, provider activation, readiness-flag change,
+or deployment is authorized here. See the [master platform roadmap](MASTER_PLATFORM_COMPLETION_ROADMAP.md)
+for the capability inventory and sequence. Historical phase records below
+retain their original evidence and are not the current checkpoint.
 
 ## Current Phase 8A.4-8A.7 gate (2026-12-25)
 

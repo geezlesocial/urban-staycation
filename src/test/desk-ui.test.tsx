@@ -72,9 +72,17 @@ describe("Staff desk forms", () => {
       previews: {},
     });
     render(<Panel section="properties" userId={id} role="admin" />, { wrapper: wrapper() });
-    const add = await screen.findByText("Add property");
+    const add = await screen.findByText("Add property draft");
     fireEvent.click(add);
     const form = within(add.closest("details")!);
+    expect(form.getByText("Overview")).toBeInTheDocument();
+    expect(form.getByText("Location and destination")).toBeInTheDocument();
+    expect(form.getByText("Media and gallery")).toBeInTheDocument();
+    expect(form.getByText("Accommodation units")).toBeInTheDocument();
+    expect(form.getByText("Pricing and availability")).toBeInTheDocument();
+    expect(form.getByText("Policies and arrival")).toBeInTheDocument();
+    expect(form.getByText("SEO and visibility")).toBeInTheDocument();
+    expect(form.getByText("Publication and review")).toBeInTheDocument();
     for (const [label, value] of [
       ["Name", "City apartment"],
       ["URL slug", "city-apartment"],
@@ -98,6 +106,10 @@ describe("Staff desk forms", () => {
           }),
         }),
       }),
+    );
+    expect(await screen.findByRole("link", { name: "Find this draft" })).toHaveAttribute(
+      "href",
+      "/admin/properties?q=city-apartment",
     );
   });
 

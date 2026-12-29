@@ -29,21 +29,24 @@ function Listing({
   property,
   destinations,
   save,
+  onDraftCreated,
 }: {
   property?: Property;
   destinations: Catalog["destinations"];
   save: Save;
+  onDraftCreated?: (slug: string) => void;
 }) {
   return (
     <Form
       action={property ? "Save property" : "Create draft"}
-      submit={(data) =>
-        save({
+      submit={async (data) => {
+        const slug = text(data, "slug");
+        const saved = await save({
           kind: "property",
           id: property?.id,
           fields: {
             name: text(data, "name"),
-            slug: text(data, "slug"),
+            slug,
             currency: text(data, "currency").toUpperCase(),
             property_type: text(data, "type"),
             destination_id: text(data, "destination"),
@@ -62,78 +65,205 @@ function Listing({
             accessibility: list(data, "access"),
             house_rules: text(data, "rules").split("\n").filter(Boolean),
           },
-        })
-      }
+        });
+        if (saved && !property) onDraftCreated?.(slug);
+      }}
     >
-      <Field name="name" label="Name" value={property?.name} />
-      <Field
-        name="slug"
-        label="URL slug (lowercase, hyphenated)"
-        value={property?.slug}
-        locked={!!property}
-      />
-      <Field name="destination" label="Destination" value={property?.destination_id}>
-        <option value="">Choose destination</option>
-        {destinations.map((dest) => (
-          <option value={dest.id} key={dest.id}>
-            {dest.name}
-            {dest.is_demo ? " · Demo" : ""}
-          </option>
-        ))}
-      </Field>
-      <Field
-        name="currency"
-        label="Currency code"
-        value={property?.currency ?? "PHP"}
-        locked={!!property}
-      />
-      <Field name="type" label="Property type" value={property?.property_type} />
-      <Field name="area" label="Neighbourhood" value={property?.neighbourhood} optional />
-      <Field name="tagline" label="Tagline" value={property?.tagline} optional />
-      <Field
-        name="description"
-        label="Description"
-        type="textarea"
-        value={property?.description}
-        optional
-      />
-      <Field
-        name="amenities"
-        label="Amenities (comma-separated keys)"
-        value={property?.amenities.join(", ")}
-        optional
-      />
-      <Field
-        name="access"
-        label="Accessibility keys (comma-separated)"
-        value={property?.accessibility.join(", ")}
-        optional
-      />
-      <Field
-        name="rules"
-        label="House rules (one per line)"
-        type="textarea"
-        value={property?.house_rules.join("\n")}
-        optional
-      />
-      <Field name="policy" label="Cancellation" value={property?.cancellation_policy ?? "moderate"}>
-        {["flexible", "moderate", "strict"].map((policy) => (
-          <option key={policy}>{policy}</option>
-        ))}
-      </Field>
-      <Field name="in" type="time" label="Check-in" value={property?.check_in_time ?? "15:00"} />
-      <Field name="out" type="time" label="Check-out" value={property?.check_out_time ?? "11:00"} />
-      <Field name="min" label="Minimum nights" type="number" value={property?.min_nights ?? 1} />
-      <Field name="max" label="Maximum nights" type="number" value={property?.max_nights ?? 60} />
-      <Field name="lead" label="Lead days" type="number" value={property?.lead_days ?? 0} />
-      <label>
-        <input name="instant" type="checkbox" defaultChecked={property?.instant_book} /> Instant
-        booking with verified payment
-      </label>
-      <label>
-        <input name="featured" type="checkbox" defaultChecked={property?.is_featured} /> Feature on
-        homepage when published
-      </label>
+      <details open className="grid gap-3 rounded-xl border p-4 sm:col-span-2">
+        <summary className="cursor-pointer font-semibold">Overview</summary>
+        <div className="grid gap-4 pt-2 sm:grid-cols-2">
+          <Field name="name" label="Property name" value={property?.name} />
+          <Field
+            name="slug"
+            label="URL slug (lowercase, hyphenated)"
+            value={property?.slug}
+            locked={!!property}
+          />
+          <Field name="type" label="Property type" value={property?.property_type} />
+          <Field name="tagline" label="Short description" value={property?.tagline} optional />
+          <div className="sm:col-span-2">
+            <Field
+              name="description"
+              label="Property description and highlights"
+              type="textarea"
+              value={property?.description}
+              optional
+            />
+          </div>
+          <Field
+            name="currency"
+            label="Currency code"
+            value={property?.currency ?? "PHP"}
+            locked={!!property}
+          />
+        </div>
+      </details>
+
+      <details className="grid gap-3 rounded-xl border p-4 sm:col-span-2">
+        <summary className="cursor-pointer font-semibold">Location and destination</summary>
+        <div className="grid gap-4 pt-2 sm:grid-cols-2">
+          <Field name="destination" label="Destination" value={property?.destination_id}>
+            <option value="">Choose destination</option>
+            {destinations.map((dest) => (
+              <option value={dest.id} key={dest.id}>
+                {dest.name}
+                {dest.is_demo ? " · Demo" : ""}
+              </option>
+            ))}
+          </Field>
+          <Field name="area" label="Neighbourhood" value={property?.neighbourhood} optional />
+          <p className="text-xs text-muted-foreground sm:col-span-2">
+            Address and map-coordinate editing are not part of the current property editor contract.
+          </p>
+        </div>
+      </details>
+
+      <details className="grid gap-3 rounded-xl border p-4 sm:col-span-2">
+        <summary className="cursor-pointer font-semibold">Media and gallery</summary>
+        <div className="grid gap-3 pt-2 text-sm text-muted-foreground">
+          {property ? (
+            <p>
+              Use this property’s Gallery section above to manage media references. Private uploads
+              appear only when the server upload gate and private bucket checks pass.
+            </p>
+          ) : (
+            <p>
+              Save this property as a draft first. The saved property’s Gallery section will then
+              provide the existing media controls; private uploads stay hidden unless storage is
+              verified and enabled.
+            </p>
+          )}
+          <p>Video processing, unit media, and a shared media library are not available yet.</p>
+        </div>
+      </details>
+
+      <details className="grid gap-3 rounded-xl border p-4 sm:col-span-2">
+        <summary className="cursor-pointer font-semibold">Accommodation units</summary>
+        <p className="pt-2 text-sm text-muted-foreground">
+          Save the draft, then add accommodation units in the existing Units section. Unit media is
+          not available yet.
+        </p>
+        <a className="text-sm font-semibold text-primary underline" href="/admin/units">
+          Open unit management
+        </a>
+      </details>
+
+      <details className="grid gap-3 rounded-xl border p-4 sm:col-span-2">
+        <summary className="cursor-pointer font-semibold">Amenities and accessibility</summary>
+        <div className="grid gap-4 pt-2 sm:grid-cols-2">
+          <Field
+            name="amenities"
+            label="Amenities (comma-separated keys)"
+            value={property?.amenities.join(", ")}
+            optional
+          />
+          <Field
+            name="access"
+            label="Accessibility keys (comma-separated)"
+            value={property?.accessibility.join(", ")}
+            optional
+          />
+        </div>
+      </details>
+
+      <details className="grid gap-3 rounded-xl border p-4 sm:col-span-2">
+        <summary className="cursor-pointer font-semibold">Pricing and availability</summary>
+        <div className="grid gap-4 pt-2 sm:grid-cols-2">
+          <Field
+            name="min"
+            label="Minimum nights"
+            type="number"
+            value={property?.min_nights ?? 1}
+          />
+          <Field
+            name="max"
+            label="Maximum nights"
+            type="number"
+            value={property?.max_nights ?? 60}
+          />
+          <Field name="lead" label="Lead days" type="number" value={property?.lead_days ?? 0} />
+          <p className="self-center text-xs text-muted-foreground">
+            Nightly prices and availability rules are managed through the existing Pricing and Units
+            sections after the draft is saved.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-4">
+          <a className="text-sm font-semibold text-primary underline" href="/admin/pricing">
+            Open pricing rules
+          </a>
+          <a className="text-sm font-semibold text-primary underline" href="/admin/units">
+            Open unit rates
+          </a>
+        </div>
+      </details>
+
+      <details className="grid gap-3 rounded-xl border p-4 sm:col-span-2">
+        <summary className="cursor-pointer font-semibold">Policies and arrival</summary>
+        <div className="grid gap-4 pt-2 sm:grid-cols-2">
+          <Field
+            name="policy"
+            label="Cancellation"
+            value={property?.cancellation_policy ?? "moderate"}
+          >
+            {["flexible", "moderate", "strict"].map((policy) => (
+              <option key={policy}>{policy}</option>
+            ))}
+          </Field>
+          <Field
+            name="in"
+            type="time"
+            label="Check-in"
+            value={property?.check_in_time ?? "15:00"}
+          />
+          <Field
+            name="out"
+            type="time"
+            label="Check-out"
+            value={property?.check_out_time ?? "11:00"}
+          />
+          <div className="sm:col-span-2">
+            <Field
+              name="rules"
+              label="House rules (one per line)"
+              type="textarea"
+              value={property?.house_rules.join("\n")}
+              optional
+            />
+          </div>
+        </div>
+      </details>
+
+      <details className="grid gap-3 rounded-xl border p-4 sm:col-span-2">
+        <summary className="cursor-pointer font-semibold">SEO and visibility</summary>
+        <div className="grid gap-3 pt-2 text-sm text-muted-foreground">
+          <p>
+            The current property contract has no separate SEO title or description fields. The URL
+            slug, short description, and property description remain the supported public metadata.
+          </p>
+          <label className="font-medium text-foreground">
+            <input name="featured" type="checkbox" defaultChecked={property?.is_featured} /> Feature
+            on homepage when published
+          </label>
+        </div>
+      </details>
+
+      <details className="grid gap-3 rounded-xl border p-4 sm:col-span-2">
+        <summary className="cursor-pointer font-semibold">Publication and review</summary>
+        <div className="grid gap-3 pt-2 text-sm text-muted-foreground">
+          <p>
+            New properties are saved as drafts. Publication is a separate action on a saved property
+            and requires a gallery image, a selected cover, and an active unit with a nightly price.
+          </p>
+          <label className="font-medium text-foreground">
+            <input
+              name="instant"
+              type="checkbox"
+              defaultChecked={property?.instant_book ?? false}
+            />
+            Instant booking with verified payment
+          </label>
+        </div>
+      </details>
     </Form>
   );
 }
@@ -662,6 +792,7 @@ function Gallery({
 
 export function Inventory({ catalog, save }: { catalog: Catalog; save: Save }) {
   const { section, rows, destinations } = catalog;
+  const [createdDraftSlug, setCreatedDraftSlug] = useState<string | null>(null);
   return (
     <>
       {section === "properties" && (
@@ -689,9 +820,33 @@ export function Inventory({ catalog, save }: { catalog: Catalog; save: Save }) {
             </Form>
           </details>
           <details className={card}>
-            <summary className="cursor-pointer font-bold text-primary">Add property</summary>
-            <Listing save={save} destinations={destinations} />
+            <summary className="cursor-pointer font-bold text-primary">Add property draft</summary>
+            <p className="pt-2 text-sm text-muted-foreground">
+              Create the private draft first, then continue with its gallery, units and pricing.
+            </p>
+            <Listing save={save} destinations={destinations} onDraftCreated={setCreatedDraftSlug} />
           </details>
+          {createdDraftSlug && (
+            <aside
+              role="status"
+              className="grid gap-2 rounded-xl border border-primary/30 bg-primary/5 p-4 text-sm"
+            >
+              <p>
+                Draft <strong>{createdDraftSlug}</strong> was saved. Find it below, open its
+                property card, and expand Gallery to continue media setup.
+              </p>
+              <a
+                className="w-fit font-semibold text-primary underline"
+                href={`/admin/properties?q=${encodeURIComponent(createdDraftSlug)}`}
+              >
+                Find this draft
+              </a>
+              <p className="text-muted-foreground">
+                Then configure units and rates in the existing Units and Pricing sections. This
+                workflow does not enable storage uploads.
+              </p>
+            </aside>
+          )}
         </>
       )}
       {rows.map((property) => (

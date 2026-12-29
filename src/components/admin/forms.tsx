@@ -61,7 +61,7 @@ export function Form({
   children,
   action = "Save",
 }: {
-  submit: (data: FormData) => void;
+  submit: (data: FormData) => unknown;
   children: ReactNode;
   action?: string;
 }) {
@@ -70,7 +70,7 @@ export function Form({
       className="grid gap-4 pt-3 sm:grid-cols-2"
       onSubmit={(event) => {
         event.preventDefault();
-        submit(new FormData(event.currentTarget));
+        void submit(new FormData(event.currentTarget));
       }}
     >
       {children}

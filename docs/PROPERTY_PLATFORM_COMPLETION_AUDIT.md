@@ -87,10 +87,12 @@ synthetic environment evidence, not hosted acceptance.
 
 Build on `property_images`, `media.server.ts`, the upload-session ticket, and
 the existing `Gallery` component. Do not create a parallel object store. The
-current editor distinction is important: `Add property` creates a draft with a
-single details form; the gallery editor appears only after a property row
-exists. Saved-property gallery controls already accept an HTTPS media
-reference, alt text, ordering, and cover selection. A private image queue is
+property create/edit form now groups supported fields into native Overview,
+Location, Media & Gallery, Units, Amenities, Pricing, Policies, SEO, and
+Publication sections. A successful new-draft save provides a slug-filtered
+continuation to the saved property, where the existing Gallery remains the
+media editor. Saved-property gallery controls accept an HTTPS media reference,
+alt text, ordering, and cover selection. A private image queue is
 conditionally rendered and currently supports device selection, camera capture,
 preview, progress, cancellation and retry, but its live use depends on
 `PROPERTY_UPLOADS_ENABLED`, a valid server-only key and a verified private
@@ -99,7 +101,7 @@ as accepted here.
 
 | Scope | Current evidence-backed state | Required acceptance before release |
 | --- | --- | --- |
-| Draft-first editor | Basic create/edit form; no guided sections or direct media continuation | Overview, Location, Media & Gallery, Units, Amenities, Pricing, Policies, SEO and Publication sections; draft save then guided media editor |
+| Draft-first editor | Structured sections over existing property fields; successful draft save provides a slug-filtered route back to the saved property and existing Gallery | Test the full save/refetch/continuation path and then continue to a dedicated guided media editor without changing current storage gates |
 | Property image gallery | HTTPS references, ordering and cover controls; gated private upload foundation on saved properties | Add/replace/remove with reference-safe deletion, alt text, keyboard-accessible ordering, device and camera input, cancellation/retry, audit and tenant/property authorization |
 | Video | Existing media reference rendering supports some direct/external media types | Validated asset lifecycle, property and unit scope, preview/poster, playback controls/captions and only approved muted autoplay; transcoding and watermark derivatives need a real reviewed processing service |
 | URL import | HTTPS media URL entry/reference exists; it is not a server-side remote import | SSRF-resistant fetch with DNS/IP revalidation, redirect/size/content-signature limits, timeouts and audit, or explicitly keep URL references distinct from imported assets |
@@ -121,7 +123,7 @@ production readiness.
 | Administrator route | Classification | Current boundary |
 | --- | --- | --- |
 | Dashboard | Implemented; operator UI acceptance recorded | Synthetic owner dashboard rendered after interactive MFA; hosted identity and metrics acceptance remain separate. |
-| Properties | Partially implemented | Property drafts and edits exist. Gallery references, cover selection/order controls and gated private image upload are available on saved properties; `Add property` has no structured media section or guided post-draft media continuation. Full media lifecycle and storage acceptance remain open. |
+| Properties | Partially implemented | Property drafts and edits exist. The editor groups supported fields into named sections and guides a successful draft save to the slug-filtered property list; Gallery references, cover selection/order controls and gated private image upload remain on saved properties. Full media lifecycle, a dedicated editor continuation, and storage acceptance remain open. |
 | Units | Partially implemented; advanced operations proposal locally tested | `/admin/units` and `/admin/bookings` include property-scoped task/request queues. Proposals 025–027, 033 and 034 add checkout turnover, assignment/inspection, six readiness states, sanitized renter history, work-order priority/severity, property-local scheduling, audited cancel/reopen, request conversion, retained equipment history, overdue/inspection filters and workload views. Proposals remain unapplied; lifecycle and advanced gates stay closed pending managed acceptance. Object storage and vendor operations remain gated. |
 | Bookings | Partially implemented; operations foundation locally tested | Existing reservation transitions remain in place; checkout synchronizes readiness and creates turnover work under the proposed contracts. No-show and exception behavior has disposable SQL coverage. Full amendments/settlement, security-deposit accounting, hosted concurrency and readiness acceptance remain open. |
 | Availability calendar | Implemented; awaiting hosted backend acceptance | Core availability and block behavior has disposable tests; hosted concurrency and full operations remain unverified. |
