@@ -1033,6 +1033,7 @@ try {
           await roomCard.getByLabel("Caption").fill("Synthetic room caption");
           await roomCard.getByLabel("Category").selectOption("bedroom");
           await roomCard.getByRole("button", { name: "Save details" }).click();
+          await gallery.getByText("Gallery changes saved.", { exact: true }).waitFor();
           const savedMetadata = await database`
           select title,caption,category from public.property_images
           where property_id=${property} and alt='Synthetic room gallery image'
