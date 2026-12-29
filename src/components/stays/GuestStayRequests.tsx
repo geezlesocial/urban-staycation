@@ -11,10 +11,13 @@ import {
   type getBooking,
 } from "@/lib/booking.functions";
 import {
+  formatStayRequestDetails,
+  formatStayRequestTimestamp,
   guestStayRequestCommand,
   stayRequestStatusLabel,
+  stayRequestEventLabel,
   type GuestStayRequestInput,
-  type StayRequestRecord,
+  type GuestStayRequestRecord,
 } from "@/lib/stay-requests";
 
 type Booking = Awaited<ReturnType<typeof getBooking>>;
@@ -33,13 +36,11 @@ export function GuestStayRequests({ booking, verified }: { booking: Booking; ver
   const cache = useQueryClient();
   const key = useRef<string | null>(null);
   const [kind, setKind] = useState<keyof typeof requestLabels>("early_check_in");
-  const [message, setMessage] = useState("");
   const submit = useMutation({
     mutationFn: (data: Parameters<typeof submitStayRequest>[0]["data"]) =>
       submitStayRequest({ data }),
     onSuccess: () => {
       key.current = null;
-      setMessage("");
       toast.success("Your request was sent to the property team.");
     },
     onError: (error) => toast.error(error.message || "The request could not be sent."),
@@ -102,15 +103,20 @@ export function GuestStayRequests({ booking, verified }: { booking: Booking; ver
               key={request.id}
               request={request}
               onRespond={(response) =>
-                respond.mutate({
+                respond.mutateAsync({
                   requestId: request.id,
                   expectedVersion: request.version,
                   response,
                 })
               }
               onWithdraw={() =>
-                withdraw.mutate({ requestId: request.id, expectedVersion: request.version })
+                withdraw.mutateAsync({ requestId: request.id, expectedVersion: request.version })
               }
+              units={booking.unitOptions}
+              services={booking.serviceOptions}
+              timeZone={booking.property.timezone}
+              respondPending={respond.isPending}
+              withdrawPending={withdraw.isPending}
             />
           ))}
         </ol>
@@ -267,35 +273,70 @@ function StayRequestItem({
   request,
   onRespond,
   onWithdraw,
+  units,
+  services,
+  timeZone,
+  respondPending,
+  withdrawPending,
 }: {
-  request: StayRequestRecord;
-  onRespond: (response: string) => void;
-  onWithdraw: () => void;
+  request: GuestStayRequestRecord;
+  onRespond: (response: string) => Promise<unknown>;
+  onWithdraw: () => Promise<unknown>;
+  units: Array<{ id: string; name: string; maxGuests: number }>;
+  services: Array<{ id: string; name: string; priceMinor: number; chargePer: string }>;
+  timeZone: string;
+  respondPending: boolean;
+  withdrawPending: boolean;
 }) {
   const [response, setResponse] = useState("");
+  const details = formatStayRequestDetails(request.details, { units, services });
   return (
     <li className="rounded-xl bg-secondary p-4">
       <p className="font-semibold">{requestLabels[request.request_type]}</p>
       <p className="mt-1">{stayRequestStatusLabel[request.status]}</p>
-      <dl className="mt-2 grid gap-x-4 gap-y-1 text-xs sm:grid-cols-2">
-        {Object.entries(request.details).map(([name, value]) => (
-          <div key={name}>
-            <dt className="inline capitalize">{name.replaceAll("_", " ")}: </dt>
-            <dd className="inline">{Array.isArray(value) ? value.join(", ") : String(value)}</dd>
+      <dl className="mt-3 grid gap-x-4 gap-y-2 text-sm sm:grid-cols-2">
+        {details.map(({ label, value }) => (
+          <div key={label}>
+            <dt className="text-xs text-muted-foreground">{label}</dt>
+            <dd className="font-medium">{value}</dd>
           </div>
         ))}
       </dl>
-      {request.applicant_response && (
-        <p className="mt-2">Your response: {request.applicant_response}</p>
+      {request.history.length > 0 && (
+        <ol aria-label="Request activity" className="mt-4 space-y-3 border-l-2 border-border pl-4">
+          {request.history.map((event) => (
+            <li key={`${event.request_version}-${event.created_at}`} className="text-sm">
+              <p className="font-medium">{stayRequestEventLabel(event)}</p>
+              {event.message && <p className="mt-1 text-muted-foreground">{event.message}</p>}
+              <time
+                className="mt-1 block text-xs text-muted-foreground"
+                dateTime={event.created_at}
+              >
+                {formatStayRequestTimestamp(event.created_at, timeZone)}
+              </time>
+            </li>
+          ))}
+        </ol>
       )}
-      {request.review_message && <p className="mt-2">Property team: {request.review_message}</p>}
+      {request.applicant_response &&
+        !request.history.some((event) => event.message === request.applicant_response) && (
+          <p className="mt-2">Your response: {request.applicant_response}</p>
+        )}
+      {request.review_message &&
+        !request.history.some((event) => event.message === request.review_message) && (
+          <p className="mt-2">Property team: {request.review_message}</p>
+        )}
       {request.status === "information_requested" && (
         <form
           className="mt-3 grid gap-2"
-          onSubmit={(event) => {
+          onSubmit={async (event) => {
             event.preventDefault();
-            onRespond(response);
-            setResponse("");
+            try {
+              await onRespond(response);
+              setResponse("");
+            } catch {
+              // Preserve the response text if the versioned update fails.
+            }
           }}
         >
           <label className="grid gap-1.5 text-sm font-semibold">
@@ -306,16 +347,28 @@ function StayRequestItem({
               minLength={10}
               maxLength={2000}
               required
+              disabled={respondPending}
             />
           </label>
-          <Button type="submit" variant="outline">
-            Send response
+          <Button type="submit" variant="outline" disabled={respondPending}>
+            {respondPending ? "Sending response…" : "Send response"}
           </Button>
         </form>
       )}
       {["submitted", "information_requested"].includes(request.status) && (
-        <Button className="mt-3" variant="outline" onClick={onWithdraw}>
-          Withdraw request
+        <Button
+          className="mt-3"
+          variant="outline"
+          disabled={withdrawPending}
+          onClick={async () => {
+            try {
+              await onWithdraw();
+            } catch {
+              // Keep the request visible; the mutation reports a safe error.
+            }
+          }}
+        >
+          {withdrawPending ? "Withdrawing…" : "Withdraw request"}
         </Button>
       )}
     </li>

@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import {
+  formatStayRequestDetails,
+  formatStayRequestTimestamp,
   guestStayRequestCommand,
   stayRequestDecision,
+  stayRequestEventLabel,
   stayRequestStatusLabel,
 } from "@/lib/stay-requests";
 
@@ -83,5 +86,57 @@ describe("guest stay request contract", () => {
     expect(stayRequestStatusLabel.approved_pending_reconciliation).toMatch(
       /pending.*reconciliation/i,
     );
+  });
+
+  it("renders request options by name and never exposes raw unit or service IDs", () => {
+    const unitId = randomUUID();
+    const serviceId = randomUUID();
+    const formatted = formatStayRequestDetails(
+      {
+        unit_ids: [unitId],
+        service_ids: [serviceId],
+        requested_time: "14:30",
+      },
+      {
+        units: [{ id: unitId, name: "Harbour Suite" }],
+        services: [{ id: serviceId, name: "Airport pickup" }],
+      },
+    );
+
+    expect(formatted).toEqual([
+      { label: "Requested local time", value: "14:30" },
+      { label: "Requested units", value: "Harbour Suite" },
+      { label: "Requested services", value: "Airport pickup" },
+    ]);
+    expect(JSON.stringify(formatted)).not.toContain(unitId);
+    expect(JSON.stringify(formatted)).not.toContain(serviceId);
+  });
+
+  it("describes request history without leaking actor identities", () => {
+    expect(
+      stayRequestEventLabel({
+        from_status: "submitted",
+        to_status: "information_requested",
+        message: "Please confirm the arrival time.",
+        request_version: 2,
+        created_at: "2026-12-28T10:00:00.000Z",
+      }),
+    ).toBe("Submitted for review → More information requested");
+    expect(
+      stayRequestEventLabel({
+        from_status: null,
+        to_status: "submitted",
+        message: null,
+        request_version: 1,
+        created_at: "2026-12-28T09:00:00.000Z",
+      }),
+    ).toBe("Request submitted");
+  });
+
+  it("formats activity in the property timezone and handles invalid timestamps", () => {
+    expect(formatStayRequestTimestamp("2026-12-28T10:00:00.000Z", "Asia/Manila")).toContain(
+      "28 Dec 2026, 18:00",
+    );
+    expect(formatStayRequestTimestamp("invalid", "Asia/Manila")).toBe("Time unavailable");
   });
 });

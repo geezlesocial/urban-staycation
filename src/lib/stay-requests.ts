@@ -123,6 +123,13 @@ export type StayRequestStatus =
   | "approved_pending_reconciliation"
   | "declined"
   | "withdrawn";
+export type StayRequestEventRecord = {
+  from_status: StayRequestStatus | null;
+  to_status: StayRequestStatus;
+  message: string | null;
+  request_version: number;
+  created_at: string;
+};
 export type StayRequestRecord = {
   id: string;
   request_type: GuestStayRequestCommand["requestType"];
@@ -135,6 +142,9 @@ export type StayRequestRecord = {
   updated_at: string;
 };
 
+export type GuestStayRequestRecord = StayRequestRecord & { history: StayRequestEventRecord[] };
+export type StayRequestDisplayOption = { id: string; name: string };
+
 export const stayRequestStatusLabel: Record<StayRequestStatus, string> = {
   submitted: "Submitted for review",
   information_requested: "More information requested",
@@ -142,3 +152,61 @@ export const stayRequestStatusLabel: Record<StayRequestStatus, string> = {
   declined: "Declined",
   withdrawn: "Withdrawn",
 };
+
+export function formatStayRequestDetails(
+  details: StayRequestRecord["details"],
+  options: { units?: StayRequestDisplayOption[]; services?: StayRequestDisplayOption[] } = {},
+) {
+  const fields: Array<{ label: string; value: string }> = [];
+  const add = (key: string, label: string) => {
+    const value = details[key];
+    if (value !== undefined && value !== "") fields.push({ label, value: String(value) });
+  };
+
+  add("requested_time", "Requested local time");
+  add("arrival", "Requested arrival");
+  add("departure", "Requested departure");
+  add("adults", "Adults");
+  add("children", "Children");
+  add("infants", "Infants");
+  add("reason", "Reason");
+  add("note", "Additional details");
+
+  for (const [key, label, available] of [
+    ["unit_ids", "Requested units", options.units ?? []],
+    ["service_ids", "Requested services", options.services ?? []],
+  ] as const) {
+    const selected = details[key];
+    if (!Array.isArray(selected)) continue;
+    const names = selected.map((id) => available.find((option) => option.id === id)?.name);
+    const unknownCount = names.filter((name) => !name).length;
+    const displayNames = names.filter((name): name is string => Boolean(name));
+    if (unknownCount) {
+      displayNames.push(
+        `${unknownCount} previously listed ${key === "unit_ids" ? "unit" : "service"}${unknownCount === 1 ? "" : "s"}`,
+      );
+    }
+    fields.push({ label, value: displayNames.join(", ") });
+  }
+
+  return fields;
+}
+
+export function stayRequestEventLabel(event: StayRequestEventRecord) {
+  if (event.from_status === null) return "Request submitted";
+  return `${stayRequestStatusLabel[event.from_status]} → ${stayRequestStatusLabel[event.to_status]}`;
+}
+
+export function formatStayRequestTimestamp(createdAt: string, timeZone: string) {
+  const instant = new Date(createdAt);
+  if (Number.isNaN(instant.getTime())) return "Time unavailable";
+  try {
+    return `${instant.toLocaleString("en-GB", {
+      timeZone,
+      dateStyle: "medium",
+      timeStyle: "short",
+    })} (${timeZone})`;
+  } catch {
+    return instant.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+  }
+}

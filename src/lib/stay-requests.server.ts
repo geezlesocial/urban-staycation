@@ -2,7 +2,12 @@ import type { Json } from "@/integrations/supabase/types";
 import type { Caller } from "./access.server";
 import { requireStaff } from "./access.server";
 import { currentPolicy, limitActions, securityEvent } from "./policy.server";
-import { type GuestStayRequestCommand, type StayRequestRecord } from "./stay-requests";
+import {
+  type GuestStayRequestCommand,
+  type GuestStayRequestRecord,
+  type StayRequestEventRecord,
+  type StayRequestRecord,
+} from "./stay-requests";
 
 type RpcError = { code?: string; message?: string };
 type RpcResult<T> = { data: T | null; error: RpcError | null };
@@ -17,6 +22,16 @@ type StayRequestRpc = {
   ): Promise<RpcResult<string | number>>;
 };
 type StayRequestReader = {
+  from(name: "bookings"): {
+    select(columns: string): {
+      eq(
+        column: "id",
+        value: string,
+      ): {
+        maybeSingle(): Promise<{ data: { user_id: string } | null; error: RpcError | null }>;
+      };
+    };
+  };
   from(name: "guest_stay_requests"): {
     select(columns: string): {
       eq(
@@ -38,6 +53,22 @@ type StayRequestReader = {
         data: Array<StayRequestRecord & { booking_id: string }> | null;
         error: RpcError | null;
       }>;
+    };
+  };
+  from(name: "guest_stay_request_events"): {
+    select(columns: string): {
+      in(
+        column: "request_id",
+        values: string[],
+      ): {
+        order(
+          column: "created_at",
+          options: { ascending: boolean },
+        ): Promise<{
+          data: Array<StayRequestEventRecord & { request_id: string }> | null;
+          error: RpcError | null;
+        }>;
+      };
     };
   };
 };
@@ -80,6 +111,14 @@ async function checkedRpc<T>(result: Promise<RpcResult<T>>) {
 export async function readGuestStayRequests(caller: Caller, bookingId: string) {
   requireReady();
   const client = caller.supabase as unknown as StayRequestReader;
+  if (!caller.userId) throw new Error("Stay request history is unavailable.");
+  const ownership = await client
+    .from("bookings")
+    .select("user_id")
+    .eq("id", bookingId)
+    .maybeSingle();
+  if (ownership.error || ownership.data?.user_id !== caller.userId)
+    throw new Error("Stay request history is unavailable.");
   const result = await client
     .from("guest_stay_requests")
     .select(
@@ -88,7 +127,39 @@ export async function readGuestStayRequests(caller: Caller, bookingId: string) {
     .eq("booking_id", bookingId)
     .order("created_at", { ascending: true });
   if (result.error) throw new Error("Stay request history is unavailable.");
-  return result.data ?? [];
+  const requests = result.data ?? [];
+  if (!requests.length) return [] satisfies GuestStayRequestRecord[];
+
+  // The booking owner is checked before this service-role projection is called.
+  // Constrain event reads to this booking's request IDs and select only guest-visible
+  // status/message fields; actor identities and internal operational notes are omitted.
+  const historyResult = await client
+    .from("guest_stay_request_events")
+    .select("request_id,from_status,to_status,message,request_version,created_at")
+    .in(
+      "request_id",
+      requests.map((request) => request.id),
+    )
+    .order("created_at", { ascending: true });
+  if (historyResult.error) throw new Error("Stay request history is unavailable.");
+  const eventsByRequest = new Map<string, StayRequestEventRecord[]>();
+  for (const row of historyResult.data ?? []) {
+    const event: StayRequestEventRecord = {
+      from_status: row.from_status,
+      to_status: row.to_status,
+      message: row.message,
+      request_version: row.request_version,
+      created_at: row.created_at,
+    };
+    const request_id = row.request_id;
+    const events = eventsByRequest.get(request_id) ?? [];
+    events.push(event);
+    eventsByRequest.set(request_id, events);
+  }
+  return requests.map((request) => ({
+    ...request,
+    history: eventsByRequest.get(request.id) ?? [],
+  })) satisfies GuestStayRequestRecord[];
 }
 
 export async function readStayRequestsForBookings(caller: Caller, bookingIds: string[]) {
