@@ -91,7 +91,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/urban-stage"
-          curl -fsSL --retry 3 https://github.com/supabase/cli/releases/download/v3.7.0/supabase_3.7.0_linux_amd64.tar.gz -o "$RUNNER_TEMP/local.tgz"
+          # Use the canonical v3.7.0 Linux asset name; the release digest is pinned below.
+          curl -fsSL --retry 3 https://github.com/supabase/cli/releases/download/v3.7.0/supabase_linux_amd64.tar.gz -o "$RUNNER_TEMP/local.tgz"
           echo "d2e87eaf79f96dce47c3fbfb116e0e83afdd8d4bc8c5ef83261d4eb074e6b3c1  $RUNNER_TEMP/local.tgz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/local.tgz" -C "$RUNNER_TEMP" supabase
           npm install --prefix "$RUNNER_TEMP/browser" --no-save --no-package-lock --ignore-scripts playwright-core@1.56.1
