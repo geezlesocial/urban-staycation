@@ -33,6 +33,7 @@ import {
   type EmailNotificationEvent,
 } from "@/lib/email-templates";
 import { bookingBalance } from "@/lib/ledger";
+import type { UnitOperationsData } from "@/lib/unit-operations.server";
 
 type Decision = Parameters<typeof decideBooking>[0]["data"];
 type Actions = { save: Save; decide: (command: Decision) => void };
@@ -305,7 +306,7 @@ function UnitOperationsQueue({
   userId,
   allowOverride = false,
 }: {
-  operations: Extract<DeskData, { section: "bookings" }>["unitOperations"];
+  operations: UnitOperationsData;
   save: Save;
   userId: string;
   allowOverride?: boolean;
@@ -558,10 +559,10 @@ function UnitOperationsQueue({
                       onSubmit={(event) => {
                         event.preventDefault();
                         const note = text(new FormData(event.currentTarget), "requestResolution");
-                        if (!note)
-                          return toast.error(
-                            "Add a resolution note before completing this request.",
-                          );
+                        if (!note) {
+                          toast.error("Add a resolution note before completing this request.");
+                          return;
+                        }
                         void transitionRequest(request.id, "resolve", request.version, note);
                       }}
                     >
@@ -583,8 +584,10 @@ function UnitOperationsQueue({
                       onSubmit={(event) => {
                         event.preventDefault();
                         const note = text(new FormData(event.currentTarget), "requestReopenNote");
-                        if (!note)
-                          return toast.error("Add a reason before reopening this request.");
+                        if (!note) {
+                          toast.error("Add a reason before reopening this request.");
+                          return;
+                        }
                         void transitionRequest(request.id, "reopen", request.version, note);
                       }}
                     >

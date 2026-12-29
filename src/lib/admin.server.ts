@@ -869,16 +869,20 @@ export async function loadAdmin(
         ...property,
         today: localToday(property.timezone),
       }));
-      const unitOperations = section === "units" ? await loadUnitOperations(caller) : undefined;
-      return {
-        section,
+      const shared = {
         rows,
         destinations: checked(destinations),
         uploads: uploadsEnabled(),
-        ...(unitOperations ? { unitOperations } : {}),
-        previews:
-          section === "properties" ? await draftPreviews(rows) : ({} as Record<string, string>),
-      } as const;
+      };
+      if (section === "units")
+        return {
+          section: "units",
+          ...shared,
+          unitOperations: await loadUnitOperations(caller),
+        } as const;
+      if (section === "properties")
+        return { section: "properties", ...shared, previews: await draftPreviews(rows) } as const;
+      return { section: "pricing", ...shared, previews: {} as Record<string, string> } as const;
     }
     case "bookings":
     case "notifications": {
@@ -921,20 +925,6 @@ export async function loadAdmin(
           : query.eq("status", "pending_request");
       }
       const bookingRows = checked(await query.range(offset, end));
-      const unitOperations =
-        section === "bookings"
-          ? await loadUnitOperations(caller)
-          : {
-              ready: false as const,
-              assignmentDirectoryReady: false as const,
-              lifecycleReady: false as const,
-              tasks: [],
-              units: [],
-              assignees: [],
-              serviceRequests: [],
-            };
-      const operationsSchedule =
-        section === "bookings" ? await readOperationsSchedule(caller) : undefined;
       const stayRequests = guestStayRequestsReady()
         ? await readStayRequestsForBookings(
             caller,
@@ -947,30 +937,37 @@ export async function loadAdmin(
         current.push(request);
         requestsByBooking.set(request.booking_id, current);
       }
-      return {
-        section,
-        unitOperations,
-        ...(operationsSchedule ? { operationsSchedule } : {}),
-        rows: bookingRows.map((row) => ({
-          ...row,
-          stay_requests: (requestsByBooking.get(row.id) ?? []).sort((a, b) =>
-            a.created_at.localeCompare(b.created_at),
+      const rows = bookingRows.map((row) => ({
+        ...row,
+        stay_requests: (requestsByBooking.get(row.id) ?? []).sort((a, b) =>
+          a.created_at.localeCompare(b.created_at),
+        ),
+        finance:
+          "payments" in row
+            ? { payments: row.payments, total: row.total_minor, currency: row.currency }
+            : null,
+        today: localToday(row.properties.timezone),
+        booking_operations_ready: operationsReady,
+        check_in_guest_verified:
+          operationsReady &&
+          row.booking_events.some(
+            (event) =>
+              event.to_status === "checked_in" && /guest identity verified/i.test(event.note ?? ""),
           ),
-          finance:
-            "payments" in row
-              ? { payments: row.payments, total: row.total_minor, currency: row.currency }
-              : null,
-          today: localToday(row.properties.timezone),
-          booking_operations_ready: operationsReady,
-          check_in_guest_verified:
-            operationsReady &&
-            row.booking_events.some(
-              (event) =>
-                event.to_status === "checked_in" &&
-                /guest identity verified/i.test(event.note ?? ""),
-            ),
-        })),
-      } as const;
+      }));
+      if (section === "bookings") {
+        const [unitOperations, operationsSchedule] = await Promise.all([
+          loadUnitOperations(caller),
+          readOperationsSchedule(caller),
+        ]);
+        return {
+          section: "bookings",
+          unitOperations,
+          ...(operationsSchedule ? { operationsSchedule } : {}),
+          rows,
+        } as const;
+      }
+      return { section: "notifications", rows } as const;
     }
     case "calendar": {
       const units = checked(

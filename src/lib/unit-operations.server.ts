@@ -29,6 +29,8 @@ export type UnitOperationalStateEvent = {
   created_at: string;
 };
 
+export type UnitOperationsData = Awaited<ReturnType<typeof loadUnitOperations>>;
+
 export type UnitOperationalTask = {
   id: string;
   unit_id: string;

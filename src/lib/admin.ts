@@ -579,6 +579,8 @@ export const permission: Record<Edit["kind"], Section> = {
   booking_operation: "bookings",
   unit_maintenance_task: "bookings",
   unit_task: "bookings",
+  unit_state_override: "bookings",
+  unit_service_request: "bookings",
   reservation: "bookings",
   customer: "customers",
   offer: "promotions",

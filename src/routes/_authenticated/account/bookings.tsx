@@ -12,8 +12,13 @@ import {
   latestBookingHistoryEvent,
   type BookingHistoryFilter,
 } from "@/lib/booking-history";
-import { guestUnitOperationsReady, readGuestUnitOperations } from "@/lib/unit-guest-operations";
+import {
+  guestUnitOperationsReady,
+  readGuestUnitOperations,
+  type GuestUnitServiceRequest,
+} from "@/lib/unit-guest-operations";
 import { sendUnitServiceRequest } from "@/lib/unit-guest-operations.functions";
+import type { UnitServiceRequestSubmission } from "@/lib/unit-guest-operations.functions";
 
 export const Route = createFileRoute("/_authenticated/account/bookings")({
   head: () => ({
@@ -56,7 +61,7 @@ function Bookings() {
       if (error) throw error;
       const rows = data ?? [];
       const operations = await readGuestUnitOperations(rows);
-      const requestsByBooking = new Map<string, typeof operations.requests>();
+      const requestsByBooking = new Map<string, GuestUnitServiceRequest[]>();
       for (const request of operations.requests) {
         const requests = requestsByBooking.get(request.booking_id) ?? [];
         requests.push(request);
@@ -70,8 +75,7 @@ function Bookings() {
     },
   });
   const submitRequest = useMutation({
-    mutationFn: (data: Parameters<typeof sendUnitServiceRequest>[0]["data"]) =>
-      sendUnitServiceRequest({ data }),
+    mutationFn: (data: UnitServiceRequestSubmission) => sendUnitServiceRequest({ data }),
     onSuccess: () => toast.success("Your service request was sent to the property team."),
     onError: (error) => toast.error(error.message || "Your request could not be saved."),
     onSettled: () => cache.invalidateQueries({ queryKey: ["my-bookings", userId] }),
@@ -214,8 +218,10 @@ function Bookings() {
                               const description = String(
                                 form.get("serviceDescription") ?? "",
                               ).trim();
-                              if (!description)
-                                return toast.error("Describe what you need help with.");
+                              if (!description) {
+                                toast.error("Describe what you need help with.");
+                                return;
+                              }
                               submitRequest.mutate({
                                 bookingId: b.id,
                                 unitId: unit.unit_id,

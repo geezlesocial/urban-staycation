@@ -11,7 +11,9 @@ const submission = z.object({
   idempotencyKey: z.uuid(),
 });
 
+export type UnitServiceRequestSubmission = z.infer<typeof submission>;
+
 export const sendUnitServiceRequest = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((value) => submission.parse(value))
+  .validator(submission)
   .handler(({ data, context }) => submitGuestUnitServiceRequest(context, data));
