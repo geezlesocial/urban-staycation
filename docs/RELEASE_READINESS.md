@@ -2,15 +2,18 @@
 
 ## Current checkpoint — 2026-12-30
 
-**Code:** this working increment is based on
-`a0f607c4237fcb7fff06703476cfe64aff8f2aaf`; prior exact-head GitHub Actions
-run `52568853711` passed. Local Vitest passed 317 tests across 54 files,
-TypeScript passed, targeted ESLint passed, and the production build passed
+**Code:** commit `3a5b7f8a4f3aec1dd5681440fe81c6688a51afef`; exact-head
+GitHub Actions run [52615007893](https://github.com/geezlesocial/urban-staycation/actions/runs/52615007893)
+passed both jobs, including secret scanning, dependency advisories, TypeScript,
+ESLint, unit/routing/authorization tests, disposable PostgreSQL, production
+build, native exports/type checks, isolated browser acceptance, and Windows
+lifecycle/credential validation. Local Vitest passed 317 tests across 54 files,
+TypeScript and full-repository ESLint passed, and the production build passed
 after omitting the malformed inherited `STRIPE_SECRET_KEY` only in the build
 process environment. The default Vitest worker mode timed out before tests;
-the complete suite passed with one thread worker. The current exact-head CI is
-pending. The increment structures the existing property draft/editor form and
-provides a slug-filtered continuation to the saved-property Gallery.
+the complete suite passed with one thread worker. This increment structures
+the existing property draft/editor form and provides a slug-filtered
+continuation to the saved-property Gallery.
 **Operator preview:** the operator reports successful fresh synthetic-owner
 password and TOTP authentication, administrator dashboard rendering after hard
 refresh, anonymous and ordinary-renter admin-route denial, and an empty state
