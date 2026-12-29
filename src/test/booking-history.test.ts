@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   BOOKING_HISTORY_FILTERS,
   bookingHistoryCriteria,
+  formatBookingHistoryTime,
+  guestBookingHistory,
   latestBookingHistoryEvent,
 } from "@/lib/booking-history";
 
@@ -39,6 +41,31 @@ describe("booking history filters", () => {
     expect(latestBookingHistoryEvent(events)).toEqual(events[1]);
     expect(events[0]?.to_status).toBe("confirmed");
     expect(latestBookingHistoryEvent([])).toBeNull();
+  });
+
+  it("returns an allowlisted status timeline and never projects private event notes", () => {
+    const events = [
+      {
+        to_status: "confirmed",
+        created_at: "2026-12-20T10:00:00Z",
+        note: "Internal staff-only note",
+        actor_id: "private-actor-id",
+      },
+    ];
+    const projected = guestBookingHistory(events);
+    expect(projected).toEqual([{ status: "confirmed", at: "2026-12-20T10:00:00Z" }]);
+    expect(JSON.stringify(projected)).not.toContain("staff-only");
+    expect(JSON.stringify(projected)).not.toContain("private-actor-id");
+  });
+
+  it("formats booking history in the property's local timezone with a safe UTC fallback", () => {
+    expect(formatBookingHistoryTime("2026-12-28T10:00:00.000Z", "Asia/Manila")).toBe(
+      "28 Dec 2026, 18:00 (Asia/Manila)",
+    );
+    expect(formatBookingHistoryTime("2026-12-28T10:00:00.000Z", "Invalid/Zone")).toBe(
+      "28 Dec 2026, 10:00 (UTC)",
+    );
+    expect(formatBookingHistoryTime("not-a-time", "UTC")).toBe("Time unavailable");
   });
 
   it("keeps completed and cancelled views tied to persisted terminal states", () => {

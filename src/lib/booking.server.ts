@@ -14,6 +14,7 @@ import type { Quote } from "@/lib/pricing";
 import { currentPolicy } from "./policy.server";
 import { isServiceRoleSupabaseKey } from "./supabase-key";
 import { guestStayRequestsReady, readGuestStayRequests } from "./stay-requests.server";
+import { guestBookingHistory } from "./booking-history";
 
 const admin = async () => {
   if (!isServiceRoleSupabaseKey(process.env["SUPABASE_SERVICE_ROLE_KEY"]))
@@ -248,7 +249,7 @@ export async function viewBooking(reference: string, token: string | undefined) 
         .single(),
       sb
         .from("booking_events")
-        .select("to_status,note,created_at")
+        .select("to_status,created_at")
         .eq("booking_id", b.id)
         .order("created_at"),
       sb
@@ -346,11 +347,7 @@ export async function viewBooking(reference: string, token: string | undefined) 
       destination: prop.data?.destination.name ?? "",
       timezone: prop.data?.timezone ?? "UTC",
     },
-    events: (events.data ?? []).map((e) => ({
-      status: e.to_status,
-      note: e.note,
-      at: e.created_at,
-    })),
+    events: guestBookingHistory(events.data ?? []),
     payments: (payments.data ?? []).map((p) => ({
       kind: p.kind,
       status: p.status,

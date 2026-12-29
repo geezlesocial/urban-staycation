@@ -10,6 +10,7 @@ import { BookingAmendmentPanel } from "@/components/stays/BookingAmendmentPanel"
 import { RefundRequestPanel } from "@/components/stays/RefundRequestPanel";
 import { useAuth } from "@/hooks/use-auth";
 import { cancelBooking, confirmBooking, getBooking } from "@/lib/booking.functions";
+import { formatBookingHistoryTime } from "@/lib/booking-history";
 import { CANCELLATION, formatDate, formatMoney, label, STATUS_LABELS } from "@/lib/format";
 
 export const Route = createFileRoute("/booking/$reference")({
@@ -270,18 +271,17 @@ function BookingPage() {
             <h2 id="history-title" className="text-xl font-semibold">
               Booking history
             </h2>
-            <ol className="mt-4 space-y-3 border-l-2 border-border pl-5">
+            <ol
+              aria-label="Booking status history"
+              className="mt-4 space-y-3 border-l-2 border-border pl-5"
+            >
               {b.events.map((e, i) => (
                 <li key={i} className="text-sm">
                   <span className="font-semibold">{label(STATUS_LABELS, e.status)}</span>
-                  {e.note ? ` — ${e.note}` : ""}
                   <span className="block text-xs text-muted-foreground">
-                    {new Date(e.at).toLocaleString("en-GB", {
-                      timeZone: b.property.timezone,
-                      dateStyle: "medium",
-                      timeStyle: "short",
-                    })}{" "}
-                    ({b.property.timezone})
+                    <time dateTime={e.at}>
+                      {formatBookingHistoryTime(e.at, b.property.timezone)}
+                    </time>
                   </span>
                 </li>
               ))}

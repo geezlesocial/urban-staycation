@@ -9,6 +9,7 @@ import { formatDate, formatMoney, label, STATUS_LABELS, toISODate } from "@/lib/
 import {
   BOOKING_HISTORY_FILTERS,
   bookingHistoryCriteria,
+  formatBookingHistoryTime,
   latestBookingHistoryEvent,
   type BookingHistoryFilter,
 } from "@/lib/booking-history";
@@ -46,7 +47,7 @@ function Bookings() {
       let query = supabase
         .from("bookings")
         .select(
-          "id,reference,status,arrival,departure,total_minor,currency,property:properties(name,check_in_time,check_out_time),booking_events(to_status,created_at),booking_units(unit_id,unit_name)",
+          "id,reference,status,arrival,departure,total_minor,currency,property:properties(name,check_in_time,check_out_time,timezone),booking_events(to_status,created_at),booking_units(unit_id,unit_name)",
         )
         .eq("user_id", userId)
         .order("arrival", { ascending: filter === "upcoming" || filter === "active" })
@@ -178,7 +179,7 @@ function Bookings() {
                         Latest stay update: {bookingText(latestEvent.to_status)}
                         <span aria-hidden="true"> · </span>
                         <time dateTime={latestEvent.created_at}>
-                          {new Date(latestEvent.created_at).toLocaleString()}
+                          {formatBookingHistoryTime(latestEvent.created_at, b.property?.timezone)}
                         </time>
                       </p>
                     )}

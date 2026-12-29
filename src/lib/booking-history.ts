@@ -17,6 +17,34 @@ export type BookingHistoryCriteria = {
 
 export type BookingHistoryEvent = { to_status: string; created_at: string };
 
+export type GuestBookingHistoryEvent = { status: string; at: string };
+
+/** Allowlist the two fields a renter needs; staff notes and actor identities stay server-side. */
+export function guestBookingHistory(
+  events: readonly { to_status: string; created_at: string }[],
+): GuestBookingHistoryEvent[] {
+  return events.map(({ to_status, created_at }) => ({ status: to_status, at: created_at }));
+}
+
+export function formatBookingHistoryTime(value: string, timeZone: string | null | undefined) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "Time unavailable";
+  const zone = timeZone || "UTC";
+  try {
+    return `${date.toLocaleString("en-GB", {
+      timeZone: zone,
+      dateStyle: "medium",
+      timeStyle: "short",
+    })} (${zone})`;
+  } catch {
+    return `${date.toLocaleString("en-GB", {
+      timeZone: "UTC",
+      dateStyle: "medium",
+      timeStyle: "short",
+    })} (UTC)`;
+  }
+}
+
 export function latestBookingHistoryEvent(events: BookingHistoryEvent[]) {
   return (
     [...events].sort((left, right) => right.created_at.localeCompare(left.created_at))[0] ?? null
