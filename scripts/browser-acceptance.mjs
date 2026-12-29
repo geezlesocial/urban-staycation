@@ -997,6 +997,7 @@ try {
             gallery.getByRole("img", { name: alt }).locator("xpath=ancestor::article");
           const coverCard = galleryCard("Synthetic property cover");
           await coverCard.getByRole("button", { name: "Set as cover" }).click();
+          await coverCard.getByRole("button", { name: "Current cover" }).waitFor();
           const selectedCover = await database`
           select cover_image from public.properties where id=${property}
         `;
