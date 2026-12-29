@@ -3,7 +3,7 @@
 ## Current checkpoint — 2026-12-29
 
 **Code:** implementation checkpoint `8921f69e8aac8e523580a48395c3b94767b021ce`; exact-head
-GitHub Actions run `52553180530` is in progress. **Local preview:** the operator reports
+GitHub Actions run `52553500101` passed. **Local preview:** the operator reports
 successful Windows Start/Status checks with the two private loopback forwards,
 HTTP 200 for `/`, `/auth`, and the local Auth health endpoint, healthy Vite and
 all eight original Supabase services, and unchanged original volumes and
