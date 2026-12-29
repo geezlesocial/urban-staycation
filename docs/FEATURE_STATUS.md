@@ -1,5 +1,22 @@
 # Feature status and administrative acceptance
 
+## Current accepted checkpoint — 2026-12-29
+
+The accepted branch head is `ad1a7433619df4c08efe294cfd52323498c884b1` and
+exact-head Actions run `52515096127` passed. The operator reports successful
+Windows Codespace Start/Status checks: both private forwards, `/`, `/auth`,
+local Auth health, Vite, and all eight original Supabase services were healthy;
+original database/Storage volumes and aggregate Auth, identity, MFA, profile,
+owner-role, audit, and Storage counts were unchanged. This verifies the
+reported local preview checkpoint only. Fresh owner AAL2 and ordinary-user
+administrator denial, independent encrypted backup, isolated restore, local
+privileged-key containment, hosted authorization, and production remain open.
+
+Use the [Master Platform Completion Roadmap](MASTER_PLATFORM_COMPLETION_ROADMAP.md)
+as the consolidated phase index; the route and feature tables below remain the
+more detailed capability evidence. Preserve all readiness flags and provider
+delivery gates until their individual acceptance requirements pass.
+
 The latest property-operations increment adds managed Proposal 034 on top of Proposals 025–027 and 033. It removes renters' direct reads of raw service-request and event tables, adds an allowlisted booking-owner history RPC, requires active verified AAL2 plus property scope for internal operational reads, and makes missing/unknown unit status fail readiness closed. It extends the existing task system with work-order references, category, priority/severity, property-local due times, optimistic rescheduling, audited cancel/reopen, request conversion, assignment history, and tenant-scoped asset/equipment records. `/admin/units` and `/admin/bookings` expose gated work-order, queue, workload, equipment and history controls; `/account/bookings` displays only sanitized request progress. Proposal 034 is not hosted-applied and `MANAGED_UNIT_ADVANCED_OPERATIONS_READY` remains unset. Private attachment metadata is only a contract: no bucket, upload, signed download or storage policy is enabled. Vendor operations remain gated.
 
 The prior financial increment adds a read-only booking balance projection to administrator booking details and a deterministic synthetic email-template check. The projection reports captured, pending, refunded, net, outstanding, and additional-refund-ceiling values from recorded payment rows, and sends inconsistent ledgers to review; it does not settle money or represent a separate security-deposit ledger. The email check renders fixed example values only and never contacts a provider or writes a delivery record. Renter booking details can submit and withdraw refund-review requests, and the admin Refunds view has an AAL2 review queue when `MANAGED_REFUND_RECONCILIATION_RPC_READY` is explicitly enabled. Proposal 030 remains unapplied, and all refund and email delivery readiness gates remain closed.

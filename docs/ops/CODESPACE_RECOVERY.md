@@ -4,6 +4,18 @@ This procedure operates only on the existing local preview Codespace. It does no
 
 ## Start and check
 
+### Latest operator-confirmed checkpoint (2026-12-29)
+
+The operator reports that the current Windows Start and read-only Status
+commands passed. Both `127.0.0.1:18080` and `127.0.0.1:54321` were owned by the
+matching private SSH tunnel; `/`, `/auth`, and the local Auth health endpoint
+returned HTTP 200; Vite and all eight original Supabase services were healthy.
+The original database and Storage volumes remained present, and aggregate
+Auth, identity, MFA, profile, owner-role, audit and Storage counts were
+unchanged. This is the operator-supplied live checkpoint; no recovery or
+database operation was repeated for this record. It does not verify fresh
+owner AAL2, ordinary-user denial, backup restoration or hosted authorization.
+
 From the repository root in Windows PowerShell:
 
 ```powershell

@@ -2,6 +2,16 @@
 
 **Checkpoint:** 2026-12-29, branch `feature/platform-foundation-admin`.
 
+**Accepted code head:** `ad1a7433619df4c08efe294cfd52323498c884b1`; exact-head CI run
+`52515096127` passed. The operator also reports that Windows Start/Status
+verification passed with both private loopback forwards, the public home,
+authentication route, and Auth health returning HTTP 200; the existing Vite
+server and eight Supabase services were healthy, and the original two volumes
+and aggregate Auth/profile/owner/audit/Storage counts were unchanged. This is
+operator-supplied live acceptance for the isolated preview, not hosted or
+production evidence. See the [master completion roadmap](MASTER_PLATFORM_COMPLETION_ROADMAP.md)
+for the consolidated current gates and phase sequence.
+
 This repository audit classifies delivered code and test evidence. “Verified”
 means the named local or disposable CI scenario passed; it does not imply
 hosted staging or production acceptance. The accepted P0 schema equivalence is

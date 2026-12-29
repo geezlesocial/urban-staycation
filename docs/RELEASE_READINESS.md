@@ -1,5 +1,24 @@
 # Release readiness
 
+## Current checkpoint — 2026-12-29
+
+**Code:** accepted head `ad1a7433619df4c08efe294cfd52323498c884b1`; exact-head
+GitHub Actions run `52515096127` passed. **Local preview:** the operator reports
+successful Windows Start/Status checks with the two private loopback forwards,
+HTTP 200 for `/`, `/auth`, and the local Auth health endpoint, healthy Vite and
+all eight original Supabase services, and unchanged original volumes and
+aggregate identity/owner/audit/Storage counts. This is isolated preview
+acceptance only. The owner’s fresh MFA/AAL2 and ordinary-user administrator
+denial checks remain separate. **Recovery:** the encrypted source backup is
+preserved, but independent-copy and disposable-restore acceptance remain open.
+**Security:** the historically exposed local privileged key has no established
+safe rotation procedure for this CLI-managed stack. **Hosted staging and
+production: NO-GO.** No hosted mutations, data import, key change, provider
+activation, readiness-flag change, or deployment is authorized here. See the
+[master platform roadmap](MASTER_PLATFORM_COMPLETION_ROADMAP.md) for the
+capability inventory and sequence. The historical phase records below retain
+their original evidence and are not the current checkpoint.
+
 ## Current Phase 8A.4-8A.7 gate (2026-12-25)
 
 **NO-GO for hosted staging acceptance, managed database changes, backup/export, owner activation, Lovable disconnection and production.** The Frankfurt project reference and region are operator-confirmed, but the dashboard's `PRODUCTION` branch badge conflicts with the project name “Staging.” The local application configuration points to a different Lovable-backed project. The prompt's historical schema/Auth counts have no underlying exports in this workspace. See the [Phase 8A.5–8A.7 checkpoint](PHASE_8A_5_7_CHECKPOINT.md), [Phase 8A.4](PHASE_8A_4_HOSTED_INFRASTRUCTURE.md), its [supplemental reconciliation](PHASE_8A_4_SUPPLEMENTAL_RECONCILIATION.md), [Phase 8A.5](PHASE_8A_5_HOSTED_SECURITY_ACCEPTANCE.md), and [Phase 8A.6](PHASE_8A_6_OWNER_ACTIVATION.md). Secure runtime binding now fails closed when expected/configured project IDs are missing or do not match the standard Supabase URL reference. The hosted schema query now reports effective API-role table/schema/function privileges. No hosted query, export, backup, migration, account change or deployment was performed. Do not enable `MANAGED_SUPPORT_ROUTING_RPC_READY`, public vendor registration, private uploads or live payments. The prior exact-head CI pass is not acceptance for the current changes; rerun and verify CI on the final SHA. The three CI RLS warnings reproduce the intentionally vulnerable pre-proposal fixture; hardened disposable checks run afterward. Neither result verifies hosted RLS.
