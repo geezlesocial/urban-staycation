@@ -1008,10 +1008,22 @@ try {
           await galleryCard("Synthetic room gallery image")
             .getByRole("button", { name: "Move up" })
             .click();
-          const reorderedImages = await database`
-          select alt,sort_order from public.property_images where property_id=${property}
-          order by sort_order
-        `;
+          let reorderedImages = [];
+          for (let attempt = 0; attempt < 40; attempt += 1) {
+            reorderedImages = await database`
+            select alt,sort_order from public.property_images
+            where property_id=${property}
+              and alt in ('Synthetic property cover','Synthetic room gallery image')
+            order by sort_order
+          `;
+            if (
+              reorderedImages.length === 2 &&
+              reorderedImages[0].alt === "Synthetic room gallery image" &&
+              reorderedImages[1].alt === "Synthetic property cover"
+            )
+              break;
+            await new Promise((resolve) => setTimeout(resolve, 100));
+          }
           assert.deepEqual(
             reorderedImages.map((image) => image.alt),
             ["Synthetic room gallery image", "Synthetic property cover"],
