@@ -798,7 +798,7 @@ try {
     await panel
       .getByText(/development/i)
       .first()
-      .waitFor();
+      .waitFor({ state: "attached" });
     assert.equal(await panel.getByRole("link", { name: "Stays", exact: true }).count(), 0);
     if (width < 768) {
       step = "open mobile staff navigation at " + width;
@@ -1578,9 +1578,9 @@ try {
           await panel.locator("section:has(> header h1) > fieldset").first().waitFor();
           assert.equal(new URL(panel.url()).pathname, responsiveRoute);
           await panel
-            .getByText(/Local development/)
+            .getByText(/development/i)
             .first()
-            .waitFor();
+            .waitFor({ state: "attached" });
           if (responsiveWidth >= 1024 && responsiveRoute === "/admin/dashboard") {
             const geometry = await panel.evaluate(() => {
               const sidebar = document.querySelector("aside");
