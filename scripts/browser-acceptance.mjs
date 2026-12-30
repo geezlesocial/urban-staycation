@@ -1469,7 +1469,37 @@ try {
             name: "Upload an image to the CMS library",
           });
           const cleanupUploadError = cleanupUploader.getByRole("alert");
-          await cleanupUploadSuccess.or(cleanupUploadError).waitFor({ state: "visible" });
+          const failedUploadRequests = [];
+          const captureFailedUploadRequest = (request) => {
+            if (request.resourceType() === "xhr" || request.resourceType() === "fetch") {
+              failedUploadRequests.push(
+                `${request.method()}:${request.failure()?.errorText ?? "request_failed"}`,
+              );
+            }
+          };
+          panel.on("requestfailed", captureFailedUploadRequest);
+          try {
+            await cleanupUploadSuccess
+              .or(cleanupUploadError)
+              .waitFor({ state: "visible", timeout: 45_000 });
+          } catch (cause) {
+            const progressValue = await cleanupUploader
+              .getByLabel("Media library upload progress")
+              .getAttribute("value")
+              .catch(() => null);
+            const statusText = await cleanupUploader.locator("span").allTextContents();
+            panel.off("requestfailed", captureFailedUploadRequest);
+            const failureDetails = [
+              `progress=${progressValue ?? "none"}`,
+              `status=${statusText.join(" ").trim() || "none"}`,
+              `failedXhr=${failedUploadRequests.join(",") || "none"}`,
+            ].join("; ");
+            throw new Error(
+              `Synthetic CMS cleanup upload produced no terminal UI state (${failureDetails})`,
+              { cause },
+            );
+          }
+          panel.off("requestfailed", captureFailedUploadRequest);
           if (await cleanupUploadError.isVisible()) {
             const message =
               (await cleanupUploadError.textContent())?.trim() || "unknown upload error";
