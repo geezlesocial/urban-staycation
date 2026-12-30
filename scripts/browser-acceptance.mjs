@@ -1392,6 +1392,36 @@ try {
         try {
           await setCoverButton.click({ timeout: 10000 });
         } catch (error) {
+          const pageState = await panel
+            .evaluate(() => ({
+              path: window.location.pathname,
+              title: document.title,
+              headings: Array.from(document.querySelectorAll("h1, h2, h3"))
+                .map((element) => element.textContent?.trim())
+                .filter(Boolean)
+                .slice(0, 16),
+              details: Array.from(document.querySelectorAll("details"))
+                .map((element) => ({
+                  summary: element.querySelector(":scope > summary")?.textContent?.trim() ?? "",
+                  open: element.open,
+                }))
+                .filter((item) => /QA stay|QA unit/i.test(item.summary))
+                .slice(0, 8),
+              alerts: Array.from(document.querySelectorAll('[role="alert"]'))
+                .map((element) => element.textContent?.trim())
+                .filter(Boolean)
+                .slice(0, 8),
+              unitGalleryRegions: document.querySelectorAll('[aria-label="Unit image gallery"]')
+                .length,
+            }))
+            .catch(() => ({
+              path: "unavailable",
+              title: "unavailable",
+              headings: [],
+              details: [],
+              alerts: [],
+              unitGalleryRegions: 0,
+            }));
           const renderedState = await unitGallery
             .evaluate((region) => ({
               connected: region.isConnected,
@@ -1415,9 +1445,10 @@ try {
           const persistedCover = await database`
             select media_cover_asset_id from public.units where id=${primaryUnit}
           `;
+          log("Unit gallery cover failure state: " + JSON.stringify(pageState));
           throw new Error(
             "Unit cover control was unavailable: " +
-              JSON.stringify({ renderedState, persistedCover, cause: String(error) }),
+              JSON.stringify({ renderedState, persistedCover, pageState, cause: String(error) }),
           );
         }
         await unitGallery.getByText("Unit gallery changes saved.", { exact: true }).waitFor();
