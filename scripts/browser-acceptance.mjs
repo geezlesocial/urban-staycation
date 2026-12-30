@@ -843,7 +843,7 @@ try {
     await nav.waitFor({ state: "visible" });
     step = "search visible staff navigation at " + width;
     const sectionSearch = panel.getByRole("searchbox", { name: "Find an admin section" });
-    await sectionSearch.fill("website content");
+    await sectionSearch.fill("website and content");
     await nav.getByRole("link", { name: "Website content" }).waitFor();
     await nav.getByRole("link", { name: "Media library" }).waitFor();
     assert.equal(await nav.locator("a").count(), 2);
