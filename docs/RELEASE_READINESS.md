@@ -6,7 +6,7 @@
 
 ## Milestone C.2 centralized media library — image acceptance passed
 
-This increment adds bulk CMS metadata editing, bounded unique-image storage accounting, and the Proposal 037 cleanup lifecycle. The summary reports catalog-known active source bytes by CMS/property scope, failure/archived/deletion states and complete references only when the bounded scan finishes. Provider storage totals are not available. CMS cleanup is available only for archived assets with a completed zero-reference scan and only behind the server-side `CMS_MEDIA_CLEANUP_ENABLED` gate; owner/admin fresh AAL2, database attachment locks, per-object retries and retained tombstones are required. Property deletion remains in Proposal 035. Exact-head CI [run 52708923507](https://github.com/geezlesocial/urban-staycation/actions/runs/52708923507) passed baseline and hardened browser acceptance using synthetic private Storage, disposable PostgreSQL lifecycle/concurrency checks, static checks, native checks, production build, and Windows validation. The browser flow covered CMS image upload/reference reuse, bulk metadata, archive/restore, cleanup of an archived unreferenced image, retained tombstones and private-object denial after removal. No persistent schema or gate changed. Local synthetic image-based C.2 is GO; persistent preview, hosted activation and production remain NO-GO.
+This increment adds bulk CMS metadata editing, bounded unique-image storage accounting, and the Proposal 037 cleanup lifecycle. The summary reports catalog-known active source bytes by CMS/property scope, failure/archived/deletion states and complete references only when the bounded scan finishes. Provider storage totals are not available. CMS cleanup is available only for archived assets with a completed zero-reference scan and only behind the server-side `CMS_MEDIA_CLEANUP_ENABLED` gate; owner/admin fresh AAL2, database attachment locks, per-object retries and retained tombstones are required. Property deletion remains in Proposal 035. Exact-head CI [run 52718175697](https://github.com/geezlesocial/urban-staycation/actions/runs/52718175697) passed baseline and hardened browser acceptance using synthetic private Storage, disposable PostgreSQL lifecycle/concurrency checks, static checks, native checks, production build, and Windows validation. The browser flow covered CMS image upload/reference reuse, selection and bulk metadata updates for two distinct CMS images, archive/restore, cleanup of an archived unreferenced image, retained tombstones and private-object denial after removal. No persistent schema or gate changed. Local synthetic image-based C.2 is GO; persistent preview, hosted activation and production remain NO-GO.
 
 ## Milestone B property gallery — isolated synthetic acceptance passed
 
@@ -26,8 +26,8 @@ preview, hosted activation and production remain NO-GO.
 
 ## Current checkpoint — 2026-12-30
 
-**C.2 implementation code:** commit `dfecc1cf1f61ea053f94024c6e36757a27f2837e`; exact-head
-GitHub Actions run [52708923507](https://github.com/geezlesocial/urban-staycation/actions/runs/52708923507)
+**C.2 implementation code:** commit `6e5c4ea3094a4678c2fa59876ae01c5af3ede8ac`; exact-head
+GitHub Actions run [52718175697](https://github.com/geezlesocial/urban-staycation/actions/runs/52718175697)
 passed both jobs, including secret scanning, dependency advisories, TypeScript,
 ESLint, unit/routing/authorization tests, disposable PostgreSQL, production
 build, native exports/type checks, baseline and hardened isolated browser
