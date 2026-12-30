@@ -1465,7 +1465,15 @@ try {
             .getByLabel("New library image alt text")
             .fill("Synthetic cleanup image");
           await centralMediaManager.getByRole("button", { name: "Upload image" }).click();
-          await cleanupUploadSuccess.waitFor({ state: "visible" });
+          const cleanupUploader = centralMediaManager.getByRole("group", {
+            name: "Upload an image to the CMS library",
+          });
+          const cleanupUploadError = cleanupUploader.getByRole("alert");
+          await cleanupUploadSuccess.or(cleanupUploadError).waitFor({ state: "visible" });
+          if (await cleanupUploadError.isVisible()) {
+            const message = (await cleanupUploadError.textContent())?.trim() || "unknown upload error";
+            throw new Error(`Synthetic CMS cleanup upload failed: ${message}`);
+          }
           const cleanupMediaRecord = await database`
             select value from public.site_settings
             where key like 'media:v1:%' and value->>'name'=${cleanupLibraryFilename}
