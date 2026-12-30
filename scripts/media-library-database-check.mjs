@@ -263,7 +263,7 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
     false,
     "Authenticated clients must not invoke the service-only cleanup RPC directly.",
   );
-  const makeCleanupCandidate = async (label, { referenced = false } = {}) => {
+  const makeCleanupCandidate = async (label, { archived = true, referenced = false } = {}) => {
     const id = randomUUID();
     const objectPath = `${owner}/${id}.png`;
     await db`insert into storage.objects(bucket_id,name)
@@ -289,15 +289,19 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
           status: "draft",
         })})`;
     }
-    await db`update site_settings
-      set value=jsonb_set(value,'{archivedAt}',to_jsonb(clock_timestamp()::text)),
-          updated_at=clock_timestamp()
-      where key=${`media:v1:${id}`}`;
+    if (archived) {
+      await db`update site_settings
+        set value=jsonb_set(value,'{archivedAt}',to_jsonb(clock_timestamp()::text)),
+            updated_at=clock_timestamp()
+        where key=${`media:v1:${id}`}`;
+    }
     const [asset] = await db`select catalog_version,storage_state,publication_status,visibility
       from media_assets where id=${id}`;
     assert.equal(asset.storage_state, "active");
-    assert.equal(asset.publication_status, "archived");
-    assert.equal(asset.visibility, "private");
+    if (archived) {
+      assert.equal(asset.publication_status, "archived");
+      assert.equal(asset.visibility, "private");
+    }
     return { id, objectPath, version: Number(asset.catalog_version) };
   };
 
@@ -396,7 +400,7 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
     "A rejected tombstone restore must leave the asset deleted.",
   );
 
-  const attachFirst = await makeCleanupCandidate("cleanup-attach-first");
+  const attachFirst = await makeCleanupCandidate("cleanup-attach-first", { archived: false });
   let attachedLockReady;
   let releaseAttachedLock;
   const attachedReady = new Promise((resolve) => {
