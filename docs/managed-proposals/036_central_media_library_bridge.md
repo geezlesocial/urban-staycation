@@ -74,14 +74,14 @@ storage, admin, and readiness gates remain unchanged. S3 remains disabled.
 
 ## Remaining Milestone C gaps
 
-The `/admin/media` screen currently combines the existing CMS manager with a
-separate, read-only property-gallery browser. It does not yet query one
-canonical catalog for complete cross-context usage, provide cross-context
-attach/detach, or report total storage bytes. The current CMS list computes
-CMS-only usage counts and marks them unknown if the bounded scan may be
-truncated; it does not present a partial scan as a complete total. Existing
-CMS pickers can select CMS assets, while property gallery selection continues
-through the property-scoped editor.
+The `/admin/media` inventory now reads CMS and property image metadata from
+this canonical catalog and shows per-asset references when its bounded scan is
+complete. The CMS picker is reusable across page, post, and category contexts.
+Property attachment continues through the property-scoped editor because
+Proposal 035 requires the image asset to belong to the selected property;
+cross-scope CMS-to-property attach/detach is therefore not supported. The
+catalog route links to the existing context editor instead of bypassing those
+authorization contracts. No complete global storage-byte total is presented.
 
 The proposal has no central orphan-cleanup/purge worker. Central hard deletion
 is not exposed; CMS supports archive/restore and existing Proposal 035 governs
@@ -91,8 +91,10 @@ media, and private operational attachments remain unavailable until their
 separate processing and authorization contracts are implemented and accepted.
 No arbitrary server-side URL fetch is added.
 
-**Decision:** local synthetic image development is GO. Unified durable
-cross-context picker and global inventory acceptance remain NO-GO pending a
-managed-schema review, approved disposable/runtime adapter work, and separate
-acceptance. Persistent preview activation, hosted activation, and production
-remain NO-GO.
+**Decision:** local synthetic CMS/property image development is GO. Canonical
+inventory and its baseline/hardened browser behavior are covered by exact-head
+CI; Proposal 036 remains unapplied outside disposable testing. Unified
+cross-scope attach/detach, central purge and complete global byte accounting
+remain NO-GO until a compatible authorization contract and disposable
+acceptance exist. Persistent preview activation, hosted activation, and
+production remain NO-GO.

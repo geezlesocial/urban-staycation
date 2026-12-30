@@ -1,8 +1,8 @@
 # Release readiness
 
-## Milestone C centralized media library — implementation in progress
+## Milestone C centralized media library — image inventory increment
 
-The current work adds `/admin/media`, an existing-gate CMS image uploader/manager, and a separate browse/link adapter for property galleries. CMS metadata edits retain optimistic concurrency and archive semantics; existing CMS pickers select CMS assets. CMS usage counts are not global. Proposal 036 now includes executable proposal-only SQL for canonical CMS backfill and CMS/property reference synchronization; the full disposable PostgreSQL integration harness passed. The SQL remains unapplied and the UI has not yet moved to a single canonical cross-context inventory or picker. Exact-head browser/CI acceptance is pending. Local synthetic image development is GO; persistent preview activation, hosted storage/authorization, and production are NO-GO. No hosted database or setting changed.
+`/admin/media` now reads CMS and property image records and their durable references from the Proposal 011/036 canonical catalog. It provides bounded search/filter/pagination, signed private previews and per-asset reference counts; the established CMS picker remains reusable across page/post/category editing and property attachment remains property-scoped. The baseline browser fixture verifies the fail-closed schema-pending state. Hardened browser checks apply Proposal 036 only to disposable PostgreSQL and verify synthetic CMS/property references. Proposal 036 remains unapplied to persistent preview and hosted environments. Cross-scope attachment, central purge, complete global byte accounting, unit media, remote import, video/document processing and operational attachments remain incomplete. Local synthetic image work is GO; persistent preview, hosted activation and production remain NO-GO. No hosted database or setting changed.
 
 ## Milestone B property gallery — isolated synthetic acceptance passed
 
@@ -22,8 +22,8 @@ preview, hosted activation and production remain NO-GO.
 
 ## Current checkpoint — 2026-12-30
 
-**Code:** commit `c03b2a84af82cb813bee295c0ef3bca18590e5e7`; exact-head
-GitHub Actions run [52650048285](https://github.com/geezlesocial/urban-staycation/actions/runs/52650048285)
+**Code:** commit `d673ca2eed119c00f73c189bf69af581e7eed485`; exact-head
+GitHub Actions run [52680909750](https://github.com/geezlesocial/urban-staycation/actions/runs/52680909750)
 passed both jobs, including secret scanning, dependency advisories, TypeScript,
 ESLint, unit/routing/authorization tests, disposable PostgreSQL, production
 build, native exports/type checks, isolated browser acceptance, and Windows
