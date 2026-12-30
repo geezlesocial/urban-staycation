@@ -1534,8 +1534,8 @@ try {
             .check();
           panel.once("dialog", (dialog) => void dialog.accept());
           await centralMediaManager.getByRole("button", { name: "Archive selected" }).click();
-          await panel.getByText("Updated 1 asset(s).", { exact: true }).waitFor();
           await centralMediaManager.getByLabel("Show archived media").check();
+          await cleanupManagerRow.getByRole("button", { name: "Restore asset" }).waitFor();
           const canonicalInventory = panel.getByRole("region", {
             name: "Canonical cross-context image inventory",
           });
