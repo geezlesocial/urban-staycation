@@ -16,9 +16,38 @@ import {
   mediaUploadMaxBytes,
   verifyMediaUploadTicket,
 } from "./media-upload-session.server";
+import {
+  videoContainerSignatureMatches,
+  videoExtension,
+  videoUploadMaxBytes,
+  videoUploadMimeTypes,
+  videoUploadMetadataError,
+  type VideoUploadMimeType,
+} from "./video-media-policy";
 
 const maxImagePixels = 25_000_000;
 const maxImageDimension = 8192;
+const allowedPropertyBucketMimeTypes = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  ...videoUploadMimeTypes,
+];
+
+function propertyImageBucketConfigurationMatches(bucket: {
+  public: boolean;
+  file_size_limit: number;
+  allowed_mime_types: string[] | null;
+}) {
+  const types = bucket.allowed_mime_types ?? [];
+  return (
+    !bucket.public &&
+    bucket.file_size_limit >= mediaUploadMaxBytes &&
+    bucket.file_size_limit <= videoUploadMaxBytes &&
+    types.every((type) => allowedPropertyBucketMimeTypes.includes(type)) &&
+    ["image/jpeg", "image/png", "image/webp"].every((type) => types.includes(type))
+  );
+}
 
 function propertyMediaStorageClient() {
   const url = process.env["SUPABASE_URL"];
@@ -199,6 +228,239 @@ export function uploadsEnabled() {
   );
 }
 
+function videoUploadsEnabled() {
+  return (
+    uploadsEnabled() &&
+    process.env["PROPERTY_VIDEO_UPLOADS_ENABLED"] === "true" &&
+    process.env["PROPERTY_VIDEO_MANAGED_RPC_READY"] === "true"
+  );
+}
+
+async function videoBucketReady() {
+  if (!propertyMediaServerReady()) return false;
+  try {
+    const { data, error } = await propertyMediaStorageClient().storage.getBucket("property-images");
+    const expected = ["image/jpeg", "image/png", "image/webp", ...videoUploadMimeTypes].toSorted();
+    return Boolean(
+      !error &&
+      data?.public === false &&
+      data.file_size_limit === videoUploadMaxBytes &&
+      data.allowed_mime_types?.toSorted().join(",") === expected.join(","),
+    );
+  } catch {
+    return false;
+  }
+}
+
+export async function propertyVideoUploadStatus(caller: Caller, input: unknown) {
+  await requireStaff(caller, "properties");
+  const request = z.object({ propertyId: z.uuid() }).parse(input);
+  const enabled = videoUploadsEnabled() && (await videoBucketReady());
+  return {
+    enabled,
+    maxBytes: videoUploadMaxBytes,
+    formats: [...videoUploadMimeTypes],
+    message: enabled
+      ? "Private video intake is available. Uploaded originals remain unpublished while inspection is pending."
+      : "Private video intake is gated until its approved server and storage contracts are available.",
+    propertyId: request.propertyId,
+  };
+}
+
+const videoUploadRequestSchema = z.object({
+  propertyId: z.uuid(),
+  unitId: z.uuid().optional(),
+  name: z.string().trim().min(1).max(255),
+  size: z.number().int().positive().max(videoUploadMaxBytes),
+  type: z.enum(videoUploadMimeTypes),
+});
+
+const videoFinalizeSchema = z.object({
+  asset_id: z.uuid(),
+  job_id: z.uuid(),
+  status: z.enum(["pending", "processing", "failed"]),
+});
+
+export async function createPropertyVideoUpload(caller: Caller, input: unknown) {
+  await requireStaff(caller, "properties");
+  if (!videoUploadsEnabled() || !(await videoBucketReady()))
+    throw new Error("Private video uploads are not enabled on this server.");
+  limitActions("mutation", caller.userId, 10, "property-video-media");
+  const request = videoUploadRequestSchema.parse(input);
+  const metadataError = videoUploadMetadataError(request);
+  if (metadataError) throw new Error(metadataError);
+  const extension = videoExtension(request.type as VideoUploadMimeType);
+  if (!request.name.toLowerCase().endsWith(`.${extension}`))
+    throw new Error("The selected video format and filename extension do not match.");
+  const id = crypto.randomUUID();
+  const purpose = request.unitId ? "unit-video" : "property-video";
+  const name = `${id}.${extension}`;
+  const objectPath = request.unitId
+    ? `${request.propertyId}/units/${request.unitId}/${name}`
+    : `${request.propertyId}/${name}`;
+  const now = Date.now();
+  const originalName = (request.name.split(/[\\/]/).at(-1) ?? "video").slice(0, 180);
+  const ticket = issueMediaUploadTicket({
+    version: 1,
+    id,
+    purpose,
+    actorId: caller.userId,
+    bucket: "property-images",
+    objectPath,
+    originalName,
+    contentType: request.type,
+    size: request.size,
+    issuedAt: now,
+    expiresAt: now + 30 * 60 * 1000,
+    ...(request.unitId
+      ? { resourceId: request.unitId, propertyId: request.propertyId }
+      : { propertyId: request.propertyId }),
+  });
+  await trustedGalleryRpc("property_video_begin_upload", {
+    p_actor: caller.userId,
+    p_session: id,
+    p_property: request.propertyId,
+    p_unit: request.unitId ?? null,
+    p_object_path: objectPath,
+    p_name: originalName,
+    p_mime: request.type,
+    p_size: request.size,
+    p_ticket_hash: createHash("sha256").update(ticket).digest("hex"),
+    p_expires_at: new Date(now + 30 * 60 * 1000).toISOString(),
+  });
+  const { data, error } = await propertyMediaStorageClient()
+    .storage.from("property-images")
+    .createSignedUploadUrl(objectPath, { upsert: false });
+  if (error || !data) throw new Error("Private video storage is unavailable. Try again later.");
+  return { name, token: data.token, ticket };
+}
+
+async function hashAndValidateStoredVideo(
+  signedUrl: string,
+  expectedSize: number,
+  contentType: VideoUploadMimeType,
+) {
+  const configuredOrigin = new URL(process.env["SUPABASE_URL"] ?? "");
+  const fileUrl = new URL(signedUrl);
+  if (
+    fileUrl.origin !== configuredOrigin.origin ||
+    (fileUrl.protocol !== "https:" &&
+      !(
+        fileUrl.protocol === "http:" &&
+        ["127.0.0.1", "localhost", "[::1]"].includes(fileUrl.hostname)
+      ))
+  )
+    throw new Error("The private video storage endpoint could not be verified.");
+  const response = await fetch(fileUrl, {
+    redirect: "error",
+    signal: AbortSignal.timeout(120_000),
+  });
+  if (!response.ok || !response.body) throw new Error("The uploaded video could not be verified.");
+  const hash = createHash("sha256");
+  const prefixParts: Buffer[] = [];
+  let prefixLength = 0;
+  let total = 0;
+  const reader = response.body.getReader();
+  let complete = false;
+  try {
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) {
+        complete = true;
+        break;
+      }
+      const bytes = Buffer.from(chunk.value);
+      total += bytes.length;
+      if (total > videoUploadMaxBytes || total > expectedSize)
+        throw new Error("The uploaded video exceeds its authorized size.");
+      hash.update(bytes);
+      if (prefixLength < 64 * 1024) {
+        const prefix = bytes.subarray(0, 64 * 1024 - prefixLength);
+        prefixParts.push(prefix);
+        prefixLength += prefix.length;
+      }
+    }
+  } finally {
+    if (!complete) await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+  if (total !== expectedSize)
+    throw new Error("The uploaded video size does not match its authorization.");
+  const prefix = Buffer.concat(prefixParts, prefixLength);
+  if (!videoContainerSignatureMatches(prefix, contentType))
+    throw new Error("The video container signature does not match the selected format.");
+  return { size: total, sha256: hash.digest("hex") };
+}
+
+const confirmPropertyVideoSchema = z.object({
+  propertyId: z.uuid(),
+  unitId: z.uuid().optional(),
+  ticket: z.string().min(1).max(4096),
+  title: z.string().trim().min(1).max(180),
+  caption: z.string().trim().max(2000).default(""),
+});
+
+export async function confirmPropertyVideoUpload(caller: Caller, input: unknown) {
+  await requireStaff(caller, "properties");
+  if (!videoUploadsEnabled() || !(await videoBucketReady()))
+    throw new Error("Private video uploads are not enabled on this server.");
+  limitActions("mutation", caller.userId, 10, "property-video-media");
+  const request = confirmPropertyVideoSchema.parse(input);
+  const purpose = request.unitId ? "unit-video" : "property-video";
+  const session = verifyMediaUploadTicket(request.ticket, { actorId: caller.userId, purpose });
+  if (
+    session.bucket !== "property-images" ||
+    session.propertyId !== request.propertyId ||
+    session.resourceId !== request.unitId ||
+    !videoUploadMimeTypes.includes(session.contentType as VideoUploadMimeType)
+  )
+    throw new Error("This upload is not authorized for the selected property or unit.");
+  const ticketHash = createHash("sha256").update(request.ticket).digest("hex");
+  const storage = propertyMediaStorageClient().storage.from("property-images");
+  const signed = await storage.createSignedUrl(session.objectPath, 120);
+  if (signed.error || !signed.data?.signedUrl)
+    throw new Error("The private video object could not be verified.");
+  const inspected = await hashAndValidateStoredVideo(
+    signed.data.signedUrl,
+    session.size,
+    session.contentType as VideoUploadMimeType,
+  );
+  const result = await trustedGalleryRpc("property_video_finalize_upload", {
+    p_actor: caller.userId,
+    p_session: session.id,
+    p_ticket_hash: ticketHash,
+    p_actual_size: inspected.size,
+    p_sha256: inspected.sha256,
+    p_title: request.title,
+    p_caption: request.caption,
+  });
+  return videoFinalizeSchema.parse(result);
+}
+
+const propertyVideoItemSchema = z.object({
+  asset_id: z.uuid(),
+  title: z.string(),
+  mime_type: z.enum(videoUploadMimeTypes),
+  file_size_bytes: z.number(),
+  processing_status: z.string(),
+  publication_status: z.string(),
+  job_status: z.string().nullable(),
+  created_at: z.iso.datetime({ offset: true }),
+});
+
+export async function listPropertyVideos(caller: Caller, input: unknown) {
+  await requireStaff(caller, "properties");
+  const request = z.object({ propertyId: z.uuid(), unitId: z.uuid().optional() }).parse(input);
+  if (!videoUploadsEnabled() || !(await videoBucketReady()))
+    return { enabled: false, items: [] as z.infer<typeof propertyVideoItemSchema>[] };
+  const rows = await trustedGalleryRpc("property_video_list", {
+    p_actor: caller.userId,
+    p_property: request.propertyId,
+    p_unit: request.unitId ?? null,
+  });
+  return { enabled: true, items: z.array(propertyVideoItemSchema).parse(rows) };
+}
+
 export const photoPath = z.object({
   propertyId: z.uuid(),
   name: z.string().regex(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.(jpg|png|webp)$/),
@@ -313,14 +575,7 @@ export async function createUnitPhotoUpload(caller: Caller, input: unknown) {
   if (metadataError) throw new Error(metadataError);
   const storage = propertyMediaStorageClient();
   const bucket = await storage.storage.getBucket("property-images");
-  if (
-    bucket.error ||
-    !bucket.data ||
-    bucket.data.public !== false ||
-    bucket.data.file_size_limit !== mediaUploadMaxBytes ||
-    bucket.data.allowed_mime_types?.slice().sort().join(",") !==
-      ["image/jpeg", "image/png", "image/webp"].join(",")
-  )
+  if (bucket.error || !bucket.data || !propertyImageBucketConfigurationMatches(bucket.data))
     throw new Error("Unit uploads need the verified private property-images bucket.");
   const ext = request.name.toLowerCase().split(".").pop();
   if (ext !== "jpg" && ext !== "jpeg" && ext !== "png" && ext !== "webp")
@@ -697,14 +952,7 @@ export async function createPhotoUpload(caller: Caller, input: unknown) {
   limitActions("mutation", caller.userId, 30, "property-media");
   const storage = propertyMediaStorageClient();
   const bucket = await storage.storage.getBucket("property-images");
-  if (
-    bucket.error ||
-    !bucket.data ||
-    bucket.data.public !== false ||
-    bucket.data.file_size_limit !== mediaUploadMaxBytes ||
-    bucket.data.allowed_mime_types?.slice().sort().join(",") !==
-      ["image/jpeg", "image/png", "image/webp"].join(",")
-  )
+  if (bucket.error || !bucket.data || !propertyImageBucketConfigurationMatches(bucket.data))
     throw new Error("Property uploads need a verified private storage bucket on this server.");
   const request = photoUploadRequestSchema.parse(input);
   const metadataError = propertyImageMetadataError({
@@ -770,12 +1018,7 @@ export async function confirmPhotoUpload(caller: Caller, input: unknown) {
   limitActions("mutation", caller.userId, 30, "property-media");
   const storage = propertyMediaStorageClient();
   const bucket = await storage.storage.getBucket("property-images");
-  if (
-    bucket.error ||
-    !bucket.data ||
-    bucket.data.public !== false ||
-    bucket.data.file_size_limit !== mediaUploadMaxBytes
-  )
+  if (bucket.error || !bucket.data || !propertyImageBucketConfigurationMatches(bucket.data))
     throw new Error("Property uploads need a verified private storage bucket on this server.");
   const request = photoUploadConfirmationSchema.parse(input);
   const session = verifyMediaUploadTicket(request.ticket, {
@@ -959,6 +1202,13 @@ const pendingPurgeSchema = z.array(
 const expiredUploadSchema = z.array(
   z.object({ session_id: z.uuid(), object_path: z.string().min(1).max(512) }),
 );
+const expiredVideoUploadSchema = z.array(
+  z.object({
+    session_id: z.uuid(),
+    unit_id: z.uuid().nullable(),
+    object_path: z.string().min(1).max(512),
+  }),
+);
 
 function scopedStoragePath(propertyId: string, objectPath: string) {
   if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(propertyId)) return false;
@@ -1055,7 +1305,35 @@ export async function cleanupPropertyGallery(caller: Caller, propertyId: unknown
     )
       expiredCount += 1;
   }
-  return { purged: completed, expiredUploads: expiredCount };
+  let expiredVideoCount = 0;
+  if (videoUploadsEnabled() && (await videoBucketReady())) {
+    const videoSessions = expiredVideoUploadSchema.parse(
+      await trustedGalleryRpc("property_video_expired_uploads", {
+        p_actor: caller.userId,
+        p_property: id,
+      }),
+    );
+    for (const session of videoSessions) {
+      const name = session.object_path.split("/").at(-1) ?? "";
+      const validName = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.(?:mp4|mov|webm)$/i.test(
+        name,
+      );
+      const validUnitPath = session.unit_id
+        ? session.object_path === `${id}/units/${session.unit_id}/${name}`
+        : session.object_path === `${id}/${name}`;
+      if (!validName || !validUnitPath) continue;
+      const removed = await storage.remove([session.object_path]);
+      if (removed.error) continue;
+      if (
+        (await trustedGalleryRpc("property_video_complete_expired_upload", {
+          p_actor: caller.userId,
+          p_session: session.session_id,
+        })) === true
+      )
+        expiredVideoCount += 1;
+    }
+  }
+  return { purged: completed, expiredUploads: expiredCount + expiredVideoCount };
 }
 
 export async function draftPreviews(

@@ -16,6 +16,10 @@ import {
   manageUnitGallery,
   unitGalleryMutationSchema,
   listUnitAttachableAssets,
+  propertyVideoUploadStatus,
+  createPropertyVideoUpload,
+  confirmPropertyVideoUpload,
+  listPropertyVideos,
 } from "./media.server";
 import { reportFilter } from "./reports";
 import { report } from "./reports.server";
@@ -115,6 +119,43 @@ export const getUnitAttachableAssetsFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(z.object({ unitId: z.uuid(), search: z.string().trim().max(100).default("") }))
   .handler(({ context, data }) => listUnitAttachableAssets(context, data));
+
+export const getPropertyVideoUploadStatusFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(z.object({ propertyId: z.uuid() }))
+  .handler(({ context, data }) => propertyVideoUploadStatus(context, data));
+export const requestPropertyVideoUploadFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    z.object({
+      propertyId: z.uuid(),
+      unitId: z.uuid().optional(),
+      name: z.string().trim().min(1).max(255),
+      size: z
+        .number()
+        .int()
+        .positive()
+        .max(25 * 1024 * 1024),
+      type: z.enum(["video/mp4", "video/quicktime", "video/webm"]),
+    }),
+  )
+  .handler(({ context, data }) => createPropertyVideoUpload(context, data));
+export const confirmPropertyVideoUploadFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    z.object({
+      propertyId: z.uuid(),
+      unitId: z.uuid().optional(),
+      ticket: z.string().min(1).max(4096),
+      title: z.string().trim().min(1).max(180),
+      caption: z.string().trim().max(2000).default(""),
+    }),
+  )
+  .handler(({ context, data }) => confirmPropertyVideoUpload(context, data));
+export const getPropertyVideosFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(z.object({ propertyId: z.uuid(), unitId: z.uuid().optional() }))
+  .handler(({ context, data }) => listPropertyVideos(context, data));
 
 export const getStaff = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

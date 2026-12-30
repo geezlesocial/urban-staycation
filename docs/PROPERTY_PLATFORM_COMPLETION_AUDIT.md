@@ -1,5 +1,11 @@
 # Property platform completion audit
 
+## Milestone E.1 — private video intake (in progress, 2026-12-31)
+
+Proposal 039 extends the existing canonical property/unit media model. Staff/AAL2-guarded intake uses a closed-by-default gate, 25 MiB cap, signed private upload, streamed size/hash verification and MP4/MOV/WebM header checks. Finalization creates a private draft asset, scoped usage reference and idempotent inspection job; it does not publish or serve playback. The saved property and unit gallery editors show the intake panel, local preview, progress and cancellation. Codec/container decode, duration/resource-limit validation, worker execution, derivatives, watermarking, captions and playback remain unimplemented. Disposable PostgreSQL acceptance passed locally; hardened browser acceptance and exact-head CI are pending; no persistent or hosted setting changed.
+
+Provider cost comparisons and their workload assumptions are in [VIDEO_MEDIA_COSTS.md](VIDEO_MEDIA_COSTS.md). No production vendor is selected.
+
 ## Milestone D — unit-specific image galleries (2026-12-30)
 
 Proposal 038 reuses the accepted canonical asset catalog, upload sessions,
@@ -19,8 +25,9 @@ configuration, application binding or readiness gate changed. Exact-head run
 passed both jobs at `6ca0b73aadf9c27a6feb20f88589762737148a51`. Hardened browser
 acceptance used actual synthetic image bytes in disposable private Storage and
 verified upload persistence, public routing, same-property reuse, unit/property
-reference accounting, and CMS/property regression flows. Video and remote URL
-media remain deferred to Milestone E or a separate reviewed contract.
+reference accounting, and CMS/property regression flows. At D acceptance, video
+and remote URL media were deferred. E.1 now implements gated private video
+intake; processing, public playback and remote imports remain unaccepted.
 
 ## Milestone B gallery acceptance update — 2026-12-30
 

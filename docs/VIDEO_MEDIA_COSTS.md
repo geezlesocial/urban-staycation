@@ -1,0 +1,93 @@
+# Video storage and delivery cost comparison
+
+**Price snapshot:** 2026-12-31, USD, public list prices. These are planning
+estimates, not quotes or approval to provision infrastructure. Excludes tax,
+discounts, account-specific offers, request charges, backups/replication,
+derivative growth unless shown, worker idle time, monitoring, support, and
+provider-specific minimums. Recheck the linked calculators before a purchase.
+
+## Stored originals only
+
+For comparable storage rows, assume an average 100 GB, 500 GB or 1,024 GB held
+for a full month. The estimates count only original objects.
+
+| Option | Published basis | 100 GB | 500 GB | 1,024 GB | Not included |
+| --- | --- | ---: | ---: | ---: | --- |
+| Supabase Pro Storage | $25/month base includes 100 GB; $0.0213/GB beyond that | $25.00 | $33.52 | $44.68 | Extra compute/projects, egress beyond quota, video worker, derivative bytes |
+| AWS S3 Standard, Frankfurt | $0.0245/GB-month, first 50 TB | $2.45 | $12.25 | $25.09 | Requests, KMS, transfer, CloudFront, MediaConvert, worker orchestration |
+| Azure Blob Hot LRS, Germany West Central | $0.0196/GB-month for first tier, Microsoft Retail Prices API | $1.96 | $9.80 | $20.07 | Operations, bandwidth, worker/encoding, monitoring and redundancy changes |
+| Mux Basic video, up to 720p | $0.0024 per stored minute-month; calculator's 3.33 Mbps assumption is about 40 minutes per decimal GB | $9.60 | $48.00 | $98.30 | Delivery above free minutes, extra static renditions, custom domain/DRM, other quality tiers |
+
+The Supabase figures use the current Pro base and storage quota. They are not a
+recommendation to upgrade the current project. Supabase lists 250 GB egress and
+250 GB cached egress in Pro, then separate uncached/cached overage rates. A
+video delivery forecast must model those paths separately.
+
+Mux bills stored **minutes**, not bytes. Its GB equivalents depend on bitrate;
+the table uses its published 3.33 Mbps calculator default and decimal GB. If a
+separate 720p static MP4 rendition is retained for every original minute, add
+about $0.0006 per stored content minute: approximately $2.40, $12.00 and $24.00
+for the respective rows above. Actual derivative duration, resolution, quality
+and retention change this amount.
+
+## Processing and playback examples
+
+- **Mux:** basic input starts at no charge, up to 100,000 delivery minutes are
+  included monthly, and basic 720p delivery starts at $0.0008 per delivered
+  minute after the included allowance. A simple starting-rate example at
+  500,000 delivery minutes is 400,000 billable minutes or $320 before plan
+  credits and volume tiers. Delivery minutes include buffering/preload that
+  results in bytes being sent; do not equate them directly to unique watches.
+- **AWS:** the current Frankfurt offer price for Basic AVC/H.264, HD, at most
+  30 fps, single-pass is $0.0085 per **normalized** output minute. AWS assigns
+  that combination a 2× multiplier, so one 1-minute HD output is two normalized
+  minutes, or $0.017 at that rate. One full pass over 4,000, 20,000 or 40,960
+  output minutes would therefore be about $68, $340 or $696.32 respectively.
+  This is a one-time processing example for that batch, not monthly storage;
+  output count, retries, settings and current volume tiers change the result.
+- **AWS playback:** CloudFront currently lists flat-rate plans at $0/month with
+  100 GB and 1 million requests, and $15/month with 50 TB and 10 million
+  requests. Subject to the plan's eligibility and allowances, 100 GB fits the
+  free transfer allowance; 500 GB or 1 TB fits the $15 plan allowance. S3
+  storage and MediaConvert remain separate. Validate the exact account and
+  request mix in AWS pricing tools.
+- **Azure:** Hot LRS storage is a byte/month line item. Transactions and internet
+  egress are additional. Azure Media Services retired in 2024; an Azure-hosted
+  FFmpeg worker therefore requires a separately priced VM/container, storage,
+  queue/orchestration, monitoring and engineering operations. No dependable
+  worker total can be stated without a measured workload and chosen SKU.
+
+## Architecture decision
+
+Keep the current Supabase canonical catalog and private original-object
+contract. E.1 remains closed by default. First measure real property-tour
+durations, upload volumes, derivative size, expected monthly delivered minutes,
+retention and residency requirements in disposable acceptance. Then compare:
+
+1. Supabase originals plus a bounded, isolated FFmpeg worker and private
+   derivatives/CDN.
+2. AWS S3 + MediaConvert + CloudFront, including multi-service IAM, egress and
+   operations costs.
+3. Azure Blob plus a separately operated worker or approved partner service.
+4. Mux-managed processing and delivery, including public/private playback,
+   signed access, watermark, caption, region/residency and export requirements.
+
+There is no evidence-backed winner from stored GB alone. Mux is easiest to
+estimate for low-volume video because processing and playback are minute-based;
+Supabase has the lowest incremental storage price at small volumes when the
+project already has the paid quota but still needs an independently secured
+worker; AWS may be suitable where its existing account and operating controls
+are already accepted; Azure needs a worker/partner decision because Media
+Services is retired. Do not add a provider or pay for infrastructure until a
+measured cost model, security review, recovery plan and separate operator
+approval pass.
+
+## Official price references
+
+- [Supabase pricing](https://supabase.com/pricing)
+- [AWS S3 pricing](https://aws.amazon.com/s3/pricing/) and [AWS current S3 offer price list](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/current/index.json)
+- [AWS MediaConvert pricing](https://aws.amazon.com/mediaconvert/pricing/) and [current MediaConvert offer price list](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSElementalMediaConvert/current/index.json)
+- [AWS CloudFront pricing](https://aws.amazon.com/cloudfront/pricing/)
+- [Azure Blob Storage pricing](https://azure.microsoft.com/en-us/pricing/details/storage/blobs/) and [Azure Retail Prices API documentation](https://learn.microsoft.com/rest/api/cost-management/retail-prices/azure-retail-prices)
+- [Mux pricing](https://www.mux.com/pricing), [Mux pricing overview](https://www.mux.com/docs/pricing/overview), and [Mux cost estimation](https://www.mux.com/docs/pricing/estimating-video-costs)
+- [Azure Media Services retirement record](https://learn.microsoft.com/en-us/lifecycle/end-of-support/end-of-support-2024)

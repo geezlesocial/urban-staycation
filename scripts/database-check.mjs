@@ -20,6 +20,7 @@ import { runRefundReconciliationCheck } from "./refund-reconciliation-check.mjs"
 import { runPropertyGalleryDatabaseCheck } from "./property-gallery-database-check.mjs";
 import { runMediaLibraryDatabaseCheck } from "./media-library-database-check.mjs";
 import { runUnitMediaDatabaseCheck } from "./unit-media-database-check.mjs";
+import { runVideoMediaDatabaseCheck } from "./video-media-database-check.mjs";
 
 const root = realpathSync(tmpdir());
 const work = mkdtempSync(join(root, "urban-isolated-"));
@@ -882,6 +883,39 @@ try {
     "The unit media proposal must be idempotent.",
   );
   await runUnitMediaDatabaseCheck(db, { asUser, destination, property, unit });
+  const videoMediaProposal = readFileSync(
+    new URL("../docs/managed-proposals/039_private_property_video_intake.sql", import.meta.url),
+    "utf8",
+  );
+  const videoMediaProposalPath = join(work, "private-property-video-proposal.sql");
+  writeFileSync(videoMediaProposalPath, videoMediaProposal);
+  const applyVideoMediaProposal = () =>
+    execFileSync(
+      join(process.env.PG_BIN ?? "", process.platform === "win32" ? "psql.exe" : "psql"),
+      [
+        "-X",
+        "--set=ON_ERROR_STOP=1",
+        "--host=127.0.0.1",
+        `--port=${port}`,
+        "--username=urban_qa",
+        "--dbname=postgres",
+        "--file",
+        videoMediaProposalPath,
+      ],
+      {
+        encoding: "utf8",
+        env: { ...process.env, PGPASSWORD: password, PGSSLMODE: "disable" },
+        windowsHide: true,
+      },
+    );
+  applyVideoMediaProposal();
+  applyVideoMediaProposal();
+  assert.equal(
+    (await db`select count(*)::int as count from media_schema_versions where version=5`)[0].count,
+    1,
+    "The private video proposal must apply idempotently.",
+  );
+  await runVideoMediaDatabaseCheck(db, { asUser, destination, property, unit });
   const inactiveSupport = randomUUID();
   await db`insert into auth.users(id) values(${inactiveSupport})`;
   await db`insert into user_roles(user_id,role) values(${inactiveSupport},'support')`;

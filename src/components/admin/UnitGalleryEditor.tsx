@@ -20,6 +20,7 @@ import {
 } from "@/lib/property-upload-policy";
 import { signedUnitPhotoUploadUrl, uploadPhotoWithProgress } from "@/lib/property-upload-client";
 import { PropertyMedia } from "@/components/stays/PropertyMedia";
+import { VideoUploadPanel } from "./VideoUploadPanel";
 
 const categories = [
   "general",
@@ -319,6 +320,7 @@ export function UnitGalleryEditor({ unitId, propertyId }: { unitId: string; prop
           copying bytes. Video and external imports are not available.
         </p>
       </header>
+      <VideoUploadPanel propertyId={propertyId} unitId={unitId} />
       {!enabled && (
         <p className="rounded-lg bg-muted p-3 text-sm">
           Private unit media operations are gated until the approved storage and server contract are

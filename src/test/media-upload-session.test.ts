@@ -128,4 +128,48 @@ describe("signed media upload sessions", () => {
       issueMediaUploadTicket({ ...cmsSession, objectPath: `${propertyId}/${id}.png` }, secret),
     ).toThrow(/object path does not match/i);
   });
+
+  it("binds property and unit video tickets to their property, unit, format, and bounded size", () => {
+    const propertyVideo: MediaUploadSession = {
+      version: 1,
+      id,
+      purpose: "property-video",
+      actorId,
+      bucket: "property-images",
+      objectPath: `${propertyId}/${id}.mp4`,
+      originalName: "walkthrough.mp4",
+      contentType: "video/mp4",
+      size: 1024,
+      issuedAt: now,
+      expiresAt: now + 60_000,
+      propertyId,
+    };
+    const propertyTicket = issueMediaUploadTicket(propertyVideo, secret);
+    expect(
+      verifyMediaUploadTicket(propertyTicket, { actorId, purpose: "property-video" }, secret, now),
+    ).toEqual(propertyVideo);
+
+    const unitId = "44444444-4444-4444-8444-444444444444";
+    const unitVideo = {
+      ...propertyVideo,
+      purpose: "unit-video" as const,
+      objectPath: `${propertyId}/units/${unitId}/${id}.webm`,
+      originalName: "unit-tour.webm",
+      contentType: "video/webm" as const,
+      resourceId: unitId,
+    };
+    const unitTicket = issueMediaUploadTicket(unitVideo, secret);
+    expect(
+      verifyMediaUploadTicket(unitTicket, { actorId, purpose: "unit-video" }, secret, now),
+    ).toEqual(unitVideo);
+    expect(() => issueMediaUploadTicket({ ...unitVideo, propertyId: undefined }, secret)).toThrow(
+      /storage scope/i,
+    );
+    expect(() =>
+      issueMediaUploadTicket({ ...unitVideo, size: 26 * 1024 * 1024 }, secret),
+    ).toThrow();
+    expect(() =>
+      issueMediaUploadTicket({ ...unitVideo, objectPath: `${propertyId}/${id}.webm` }, secret),
+    ).toThrow(/object path/i);
+  });
 });

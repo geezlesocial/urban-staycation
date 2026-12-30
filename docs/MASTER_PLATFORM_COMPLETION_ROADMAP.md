@@ -1,6 +1,12 @@
 # My Urban Staycation — Master Platform Completion Roadmap
 
-**Checkpoint:** 2026-12-30
+**Checkpoint:** 2026-12-31
+
+## Milestone E.1 — private video intake (in progress, 2026-12-31)
+
+Starting from accepted Milestone D commit `d3b1e38bbfcd45a235f15cb59c0a11d85134893b` (CI `52773351495`), Proposal 039 extends the canonical property/unit media catalog with scoped private video uploads, durable references and an idempotent inspection job. The admin intake panel supports a bounded single-request upload, progress, cancellation and local preview. Server finalization streams and hashes at most 25 MiB and checks MP4, QuickTime or WebM container headers. Originals stay private and draft; no full stream/codec/duration validation, worker, derivative, watermark, captions, playback or embedding is claimed. Disposable PostgreSQL acceptance passed locally; hardened browser acceptance and exact-head CI are pending. Proposal 039 and video gates remain off outside disposable CI; persistent preview, hosted and production activation remain NO-GO.
+
+Current provider price assumptions and storage/processing/delivery scenarios are recorded in [VIDEO_MEDIA_COSTS.md](VIDEO_MEDIA_COSTS.md); these are planning estimates and do not authorize provider activation.
 
 **Repository:** `geezlesocial/urban-staycation`
 
@@ -45,7 +51,7 @@ storage and readiness gates remain unchanged.
 
 ### Milestone C centralized media library — image inventory increment (2026-12-30)
 
-The protected `/admin/media` hub queries CMS and property image metadata and usage references from the Proposal 011/036 canonical catalog, with bounded search/filter/pagination, signed private previews, per-asset reference counts, and explicit unavailable/partial states. Property creation/edit links to the shared inventory and its property-scoped gallery editor. CMS pages, posts and categories reuse compatible CMS-owned images; property gallery attachment retains its property-scoped contract. Proposal 036 tests cover stable IDs/paths, backfill, reference synchronization, concurrent duplicate writes, draft privacy, archive safety and direct catalog-read denial. Cross-scope CMS-to-property attachment is not accepted because Proposal 035 requires property-owned media. Proposal 036 remains unapplied to persistent preview and hosted databases. Milestone D extends this catalog to unit image galleries; video and other non-image media remain future scope. No hosted database, bucket, setting, readiness gate, or binding changed.
+The protected `/admin/media` hub queries CMS and property image metadata and usage references from the Proposal 011/036 canonical catalog, with bounded search/filter/pagination, signed private previews, per-asset reference counts, and explicit unavailable/partial states. Property creation/edit links to the shared inventory and its property-scoped gallery editor. CMS pages, posts and categories reuse compatible CMS-owned images; property gallery attachment retains its property-scoped contract. Proposal 036 tests cover stable IDs/paths, backfill, reference synchronization, concurrent duplicate writes, draft privacy, archive safety and direct catalog-read denial. Cross-scope CMS-to-property attachment is not accepted because Proposal 035 requires property-owned media. Proposal 036 remains unapplied to persistent preview and hosted databases. Milestone D extended this catalog to unit image galleries; E.1 now covers private video intake, while processing, derivatives, captions, playback and other non-image media remain future scope. No hosted database, bucket, setting, readiness gate, or binding changed.
 
 ### Milestone C.2 image-based acceptance passed — centralized operations and accounting
 
@@ -154,7 +160,7 @@ readiness flag is to be enabled under this documentation milestone.
 
 ## Next actionable implementation milestone
 
-Milestone D implements unit-owned image references and unit/property authorization tests on the existing canonical catalog. Disposable PostgreSQL and the complete baseline/hardened browser/build CI passed in exact-head run `52771220684` for `6ca0b73aadf9c27a6feb20f88589762737148a51`. CMS reuse remains context-compatible and property assets stay property-owned. Provider-reported usage, unknown orphan objects, video/audio/document processing, URL import and private operational attachments remain outside this image milestone. Recommend Milestone E for video processing, playback, captions/posters and branded watermark derivatives. Proposal 038 remains unapplied until the managed workflow is available and separately approved.
+Milestone D implements unit-owned image references and unit/property authorization tests on the existing canonical catalog. Disposable PostgreSQL and the complete baseline/hardened browser/build CI passed in exact-head run `52771220684` for `6ca0b73aadf9c27a6feb20f88589762737148a51`. CMS reuse remains context-compatible and property assets stay property-owned. Provider-reported usage, unknown orphan objects, video/audio/document processing, URL import and private operational attachments remain outside this image milestone. Milestone E.1 now covers private video intake; after its browser and exact-head acceptance, the next video increment is E.2 media inspection and processing, followed by separately accepted derivatives, playback, captions/posters and branded watermark derivatives. Proposal 038 remains unapplied until the managed workflow is available and separately approved.
 
 ## Change and acceptance protocol
 

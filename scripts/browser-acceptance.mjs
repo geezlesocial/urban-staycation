@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { execFileSync, spawn } from "node:child_process";
-import { randomUUID, createHmac, randomBytes } from "node:crypto";
+import { randomUUID, createHmac, randomBytes, createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createServer } from "node:http";
@@ -187,6 +187,7 @@ try {
       "036_central_media_library_bridge.sql",
       "037_central_cms_media_cleanup.sql",
       "038_unit_gallery_lifecycle.sql",
+      "039_private_property_video_intake.sql",
     ]) {
       await database.unsafe(
         readFileSync(new URL("../docs/managed-proposals/" + proposal, import.meta.url), "utf8"),
@@ -241,17 +242,50 @@ try {
   const propertyBucket = listedBuckets.data.find((bucket) => bucket.name === "property-images");
   if (propertyBucket) {
     assert.equal(propertyBucket.public, false, "Property image bucket must remain private.");
-    assert.equal(propertyBucket.file_size_limit, 5 * 1024 * 1024);
-    assert.deepEqual(propertyBucket.allowed_mime_types?.toSorted(), [
-      "image/jpeg",
-      "image/png",
-      "image/webp",
-    ]);
+    if (hardenedContract) {
+      const configured = await auth.storage.updateBucket("property-images", {
+        public: false,
+        fileSizeLimit: 25 * 1024 * 1024,
+        allowedMimeTypes: [
+          "image/jpeg",
+          "image/png",
+          "image/webp",
+          "video/mp4",
+          "video/quicktime",
+          "video/webm",
+        ],
+      });
+      assert.equal(
+        configured.error,
+        null,
+        "Could not configure the disposable private video bucket.",
+      );
+      const refreshed = await auth.storage.getBucket("property-images");
+      assert.equal(refreshed.data?.public, false);
+      assert.equal(refreshed.data?.file_size_limit, 25 * 1024 * 1024);
+      assert.deepEqual(refreshed.data?.allowed_mime_types?.toSorted(), [
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+        "video/mp4",
+        "video/quicktime",
+        "video/webm",
+      ]);
+    } else {
+      assert.equal(propertyBucket.file_size_limit, 5 * 1024 * 1024);
+      assert.deepEqual(propertyBucket.allowed_mime_types?.toSorted(), [
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+      ]);
+    }
   } else {
     const createdBucket = await auth.storage.createBucket("property-images", {
       public: false,
-      fileSizeLimit: 5 * 1024 * 1024,
-      allowedMimeTypes: ["image/jpeg", "image/png", "image/webp"],
+      fileSizeLimit: hardenedContract ? 25 * 1024 * 1024 : 5 * 1024 * 1024,
+      allowedMimeTypes: hardenedContract
+        ? ["image/jpeg", "image/png", "image/webp", "video/mp4", "video/quicktime", "video/webm"]
+        : ["image/jpeg", "image/png", "image/webp"],
     });
     assert.equal(
       createdBucket.error,
@@ -304,6 +338,8 @@ try {
         PROPERTY_MEDIA_CREDENTIAL_APPROVED: "true",
         PROPERTY_MEDIA_ALLOW_SYNTHETIC_KEY_REUSE: "true",
         PROPERTY_GALLERY_MANAGED_RPC_READY: hardenedContract ? "true" : "false",
+        PROPERTY_VIDEO_MANAGED_RPC_READY: hardenedContract ? "true" : "false",
+        PROPERTY_VIDEO_UPLOADS_ENABLED: hardenedContract ? "true" : "false",
         PROPERTY_MEDIA_UPLOAD_SIGNING_KEY: randomBytes(32).toString("base64url"),
         PROPERTY_UPLOADS_ENABLED: "true",
         CMS_MEDIA_UPLOADS_ENABLED: "true",
@@ -1389,6 +1425,126 @@ try {
           );
           assert((await served.arrayBuffer()).byteLength > 0);
         }
+
+        step = "synthetic silent unit video upload and private inspection queue";
+        const videoPanel = unitGallery.getByRole("region", { name: "Private video intake" });
+        await videoPanel
+          .getByRole("button", { name: "Upload reviewed videos" })
+          .waitFor({ state: "visible" });
+        const silentVideoBytes = await panel.evaluate(async () => {
+          if (!globalThis.MediaRecorder || !HTMLCanvasElement.prototype.captureStream)
+            throw new Error("This browser does not support the synthetic silent-video fixture.");
+          const canvas = document.createElement("canvas");
+          canvas.width = 64;
+          canvas.height = 64;
+          const context = canvas.getContext("2d");
+          if (!context) throw new Error("Could not initialize the synthetic video canvas.");
+          const stream = canvas.captureStream(8);
+          const mimeType = "video/webm;codecs=vp8";
+          if (!MediaRecorder.isTypeSupported(mimeType)) {
+            for (const track of stream.getTracks()) track.stop();
+            throw new Error("The browser does not support synthetic VP8/WebM recording.");
+          }
+          const recorder = new MediaRecorder(stream, { mimeType });
+          const chunks = [];
+          recorder.addEventListener("dataavailable", (event) => {
+            if (event.data.size > 0) chunks.push(event.data);
+          });
+          const stopped = new Promise((resolve, reject) => {
+            recorder.addEventListener("stop", resolve, { once: true });
+            recorder.addEventListener("error", reject, { once: true });
+          });
+          recorder.start(100);
+          const start = performance.now();
+          while (performance.now() - start < 900) {
+            context.fillStyle = "#050505";
+            context.fillRect(0, 0, canvas.width, canvas.height);
+            context.fillStyle = "#007d77";
+            context.fillRect(Math.floor((performance.now() - start) % 48), 20, 16, 16);
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+          }
+          recorder.stop();
+          await stopped;
+          for (const track of stream.getTracks()) track.stop();
+          const blob = new Blob(chunks, { type: "video/webm" });
+          const bytes = new Uint8Array(await blob.arrayBuffer());
+          let binary = "";
+          for (let offset = 0; offset < bytes.length; offset += 8192)
+            binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
+          return btoa(binary);
+        });
+        const syntheticVideo = Buffer.from(silentVideoBytes, "base64");
+        assert(syntheticVideo.length > 16 && syntheticVideo.length <= 25 * 1024 * 1024);
+        await videoPanel.getByLabel("Select unit video files").setInputFiles({
+          name: "browser-unit-silent-walkthrough.webm",
+          mimeType: "video/webm",
+          buffer: syntheticVideo,
+        });
+        await videoPanel
+          .getByLabel("Video title for browser-unit-silent-walkthrough.webm")
+          .fill("Synthetic silent unit walkthrough");
+        await videoPanel
+          .getByLabel("Video description for browser-unit-silent-walkthrough.webm")
+          .fill("Generated in isolated disposable browser acceptance.");
+        await videoPanel.getByRole("button", { name: "Upload reviewed videos" }).click();
+        let videoRows = [];
+        for (let attempt = 0; attempt < 45; attempt += 1) {
+          videoRows = await database`
+            select a.id,a.object_path,a.file_size_bytes::int as file_size_bytes,a.sha256_hex,a.visibility,
+              a.publication_status,a.processing_status,j.status as job_status,
+              r.target_kind,r.unit_id,r.slot_key
+            from public.media_assets a
+            join public.media_usage_references r on r.asset_id=a.id
+            join public.media_processing_jobs j on j.asset_id=a.id and j.job_type='inspect'
+            where a.title='Synthetic silent unit walkthrough' and a.property_id=${property}
+              and a.unit_id=${primaryUnit}
+            order by a.created_at desc limit 1
+          `;
+          if (videoRows.length) break;
+          await wait(1000);
+        }
+        assert.equal(
+          videoRows.length,
+          1,
+          "A successful browser upload must create one canonical video asset.",
+        );
+        const videoRow = videoRows[0];
+        assert.equal(videoRow.file_size_bytes, syntheticVideo.length);
+        assert.equal(
+          videoRow.sha256_hex,
+          createHash("sha256").update(syntheticVideo).digest("hex"),
+        );
+        assert.equal(videoRow.visibility, "private");
+        assert.equal(videoRow.publication_status, "draft");
+        assert.equal(videoRow.processing_status, "pending");
+        assert.equal(videoRow.job_status, "queued");
+        assert.equal(videoRow.target_kind, "unit");
+        assert.equal(videoRow.unit_id, primaryUnit);
+        assert.equal(videoRow.slot_key, "unit-video");
+        const storedVideo = await auth.storage
+          .from("property-images")
+          .download(videoRow.object_path);
+        assert.equal(
+          storedVideo.error,
+          null,
+          "The real synthetic video bytes must persist in private Storage.",
+        );
+        assert.deepEqual(Buffer.from(await storedVideo.data.arrayBuffer()), syntheticVideo);
+        const unauthenticatedStorage = createClient(API_URL, ANON_KEY, {
+          auth: { persistSession: false, autoRefreshToken: false },
+        });
+        const deniedOriginal = await unauthenticatedStorage.storage
+          .from("property-images")
+          .download(videoRow.object_path);
+        assert(deniedOriginal.error, "Anonymous callers must not read the private original video.");
+        assert.equal(
+          (
+            await database`select count(*)::int as count from public.media_derivatives where asset_id=${videoRow.id}`
+          )[0].count,
+          0,
+          "E.1 does not invent a ready derivative or playback URL.",
+        );
+        await videoPanel.getByText("Private · queued for inspection").waitFor();
 
         step = "unit gallery cover, ordering, metadata and preview";
         const unitImageCard = (alt) =>

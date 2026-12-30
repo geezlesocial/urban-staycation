@@ -1,5 +1,11 @@
 # Feature status and administrative acceptance
 
+## Milestone E.1 — private video intake (in progress, 2026-12-31)
+
+Proposal 039 and the shared property/unit admin panel reuse the accepted canonical media assets, upload sessions, references, processing jobs and private Storage contract. Intake is separately gated and creates only a private/draft asset with an idempotent inspection job after size, SHA-256 and container-header checks. No decode, codec/duration/resource-limit validation, processing worker, derivative, watermark, caption, player, publication or embed is implemented. Disposable PostgreSQL acceptance passed locally; hardened browser acceptance and exact-head CI are pending. Persistent/hosted media and production remain NO-GO.
+
+Storage, transcode and playback cost assumptions are tracked in [VIDEO_MEDIA_COSTS.md](VIDEO_MEDIA_COSTS.md); no paid provider is selected or activated.
+
 ## Milestone D — unit-specific image media (2026-12-30)
 
 **Implemented and accepted in disposable CI.** Exact-head run

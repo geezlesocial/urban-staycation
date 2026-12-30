@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { PropertyMedia } from "@/components/stays/PropertyMedia";
 import { isImageMedia } from "@/lib/property-media";
+import { VideoUploadPanel } from "./VideoUploadPanel";
 import {
   PROPERTY_IMAGE_ACCEPT,
   PROPERTY_IMAGE_MAX_BATCH,
@@ -1010,5 +1011,6 @@ export function PropertyGalleryEditor({
         </DialogContent>
       </Dialog>
     </details>
+    <VideoUploadPanel propertyId={property.id} />
   );
 }

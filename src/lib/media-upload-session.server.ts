@@ -2,21 +2,30 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { isServiceRoleSupabaseKey } from "./supabase-key";
+import { videoUploadMaxBytes, videoUploadMimeTypes } from "./video-media-policy";
 
 export const mediaUploadMaxBytes = 5 * 1024 * 1024;
+export const mediaVideoUploadMaxBytes = videoUploadMaxBytes;
 const sessionLifetimeMs = 30 * 60 * 1000;
 
 export const mediaUploadSessionSchema = z
   .object({
     version: z.literal(1),
     id: z.uuid(),
-    purpose: z.enum(["cms-image", "property-image", "unit-image"]),
+    purpose: z.enum(["cms-image", "property-image", "unit-image", "property-video", "unit-video"]),
     actorId: z.uuid(),
     bucket: z.enum(["cms-media", "property-images"]),
     objectPath: z.string().min(1).max(200),
     originalName: z.string().trim().min(1).max(180),
-    contentType: z.enum(["image/jpeg", "image/png", "image/webp"]),
-    size: z.number().int().positive().max(mediaUploadMaxBytes),
+    contentType: z.enum([
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+      "video/mp4",
+      "video/quicktime",
+      "video/webm",
+    ]),
+    size: z.number().int().positive().max(mediaVideoUploadMaxBytes),
     issuedAt: z.number().int().positive(),
     expiresAt: z.number().int().positive(),
     resourceId: z.uuid().optional(),
@@ -31,6 +40,13 @@ export const mediaUploadSessionSchema = z
         !session.propertyId) ||
       (session.purpose === "unit-image" &&
         session.bucket === "property-images" &&
+        Boolean(session.resourceId && session.propertyId)) ||
+      (session.purpose === "property-video" &&
+        session.bucket === "property-images" &&
+        Boolean(session.propertyId) &&
+        !session.resourceId) ||
+      (session.purpose === "unit-video" &&
+        session.bucket === "property-images" &&
         Boolean(session.resourceId && session.propertyId)),
     "Upload purpose does not match its storage scope.",
   )
@@ -40,8 +56,19 @@ export const mediaUploadSessionSchema = z
         ? "jpg"
         : session.contentType === "image/png"
           ? "png"
-          : "webp";
+          : session.contentType === "image/webp"
+            ? "webp"
+            : session.contentType === "video/quicktime"
+              ? "mov"
+              : session.contentType.slice("video/".length);
     if (session.purpose === "unit-image")
+      return (
+        session.objectPath ===
+        `${session.propertyId}/units/${session.resourceId}/${session.id}.${extension}`
+      );
+    if (session.purpose === "property-video")
+      return session.objectPath === `${session.propertyId}/${session.id}.${extension}`;
+    if (session.purpose === "unit-video")
       return (
         session.objectPath ===
         `${session.propertyId}/units/${session.resourceId}/${session.id}.${extension}`
@@ -49,6 +76,16 @@ export const mediaUploadSessionSchema = z
     const prefix = session.purpose === "cms-image" ? session.actorId : session.resourceId;
     return session.objectPath === `${prefix}/${session.id}.${extension}`;
   }, "Upload object path does not match the signed identity and file type.")
+  .refine((session) => {
+    const videoPurpose = session.purpose.endsWith("-video");
+    if (videoPurpose)
+      return (
+        videoUploadMimeTypes.includes(
+          session.contentType as (typeof videoUploadMimeTypes)[number],
+        ) && session.size <= mediaVideoUploadMaxBytes
+      );
+    return session.contentType.startsWith("image/") && session.size <= mediaUploadMaxBytes;
+  }, "Upload file type or size does not match its purpose.")
   .refine((session) => session.expiresAt > session.issuedAt, "Upload ticket expiry is invalid.");
 
 export type MediaUploadSession = z.infer<typeof mediaUploadSessionSchema>;
@@ -123,12 +160,22 @@ export async function privateImageBucketReady(bucket: "cms-media" | "property-im
   try {
     const { data, error } = await supabaseAdmin.storage.getBucket(bucket);
     const requiredTypes = ["image/jpeg", "image/png", "image/webp"];
+    const allowed = data?.allowed_mime_types ?? [];
+    const allowedSet = [...requiredTypes, ...videoUploadMimeTypes];
+    const typesValid =
+      bucket === "cms-media"
+        ? allowed.length === requiredTypes.length &&
+          requiredTypes.every((type) => allowed.includes(type))
+        : allowed.every((type) => allowedSet.includes(type)) &&
+          requiredTypes.every((type) => allowed.includes(type));
     return Boolean(
       !error &&
       data?.public === false &&
-      data.file_size_limit === mediaUploadMaxBytes &&
-      data.allowed_mime_types?.length === requiredTypes.length &&
-      requiredTypes.every((type) => data.allowed_mime_types?.includes(type)),
+      (bucket === "property-images"
+        ? data.file_size_limit >= mediaUploadMaxBytes &&
+          data.file_size_limit <= mediaVideoUploadMaxBytes
+        : data.file_size_limit === mediaUploadMaxBytes) &&
+      typesValid,
     );
   } catch {
     return false;

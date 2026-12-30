@@ -1,5 +1,13 @@
 # Release readiness
 
+## Milestone E.1 — private video intake (in progress, 2026-12-31)
+
+Local synthetic development is in progress. Proposal 039 extends the canonical media catalog with private property/unit originals, scoped references and a queued inspection job. The current server validates bounded bytes, SHA-256 and container headers; it does not decode media or prove codec, duration or resource safety. No worker, derivatives, watermark, captions, public player or embed exists yet. Persistent preview and hosted uploads, readiness gates and production remain NO-GO.
+
+The full disposable PostgreSQL harness passed locally. Hardened browser acceptance and exact-head CI are still pending.
+
+The current provider cost snapshot and exclusions are recorded in [VIDEO_MEDIA_COSTS.md](VIDEO_MEDIA_COSTS.md). Pricing is not deployment approval.
+
 ## Milestone D — unit image media
 
 Proposal 038 and the unit gallery UI add a property-scoped, AAL2-guarded unit
@@ -15,9 +23,10 @@ passed both jobs for commit `6ca0b73aadf9c27a6feb20f88589762737148a51`.
 Proposal 038 is not applied to the persistent Codespace or
 hosted projects; persistent uploads/readiness gates remain unchanged. Local
 synthetic development is the only intended GO. Hosted authorization, persistent
-preview media activation and production remain NO-GO. Videos, remote imports and
-embeds are not implemented and should be considered only after Milestone E
-processing, safety and playback acceptance.
+preview media activation and production remain NO-GO. E.1 private video intake
+is now tracked separately above. Video processing, remote imports and public
+embeds remain unimplemented and require later processing, safety and playback
+acceptance.
 
 ## Milestone C centralized media library — image inventory increment
 
