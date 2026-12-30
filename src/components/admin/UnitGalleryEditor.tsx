@@ -130,7 +130,6 @@ export function UnitGalleryEditor({ unitId, propertyId }: { unitId: string; prop
     await Promise.all([
       cache.invalidateQueries({ queryKey: ["unit-gallery", unitId] }),
       cache.invalidateQueries({ queryKey: ["unit-gallery-attachable", unitId] }),
-      cache.invalidateQueries({ queryKey: ["desk"] }),
       cache.invalidateQueries({ queryKey: ["stay"] }),
     ]);
   }
