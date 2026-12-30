@@ -813,10 +813,16 @@ try {
   const mediaLibraryProposalPath = join(work, "central-media-library-proposal.sql");
   writeFileSync(
     mediaLibraryProposalPath,
-    readFileSync(
-      new URL("../docs/managed-proposals/036_central_media_library_bridge.sql", import.meta.url),
-      "utf8",
-    ),
+    [
+      readFileSync(
+        new URL("../docs/managed-proposals/036_central_media_library_bridge.sql", import.meta.url),
+        "utf8",
+      ),
+      readFileSync(
+        new URL("../docs/managed-proposals/037_central_cms_media_cleanup.sql", import.meta.url),
+        "utf8",
+      ),
+    ].join("\n"),
   );
   const applyMediaLibraryProposal = () =>
     execFileSync(

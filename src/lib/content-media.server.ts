@@ -5,6 +5,7 @@ import { imageType } from "./messages";
 import { securityEvent, limitActions } from "./policy.server";
 import { propertyImageMetadataError } from "./property-upload-policy";
 import { contentMediaObjectPath, contentMediaPublicUrl } from "./content-media-policy";
+import { summarizeCanonicalMedia, type CanonicalMediaSummary } from "./media-library-summary";
 import { publishedContentUsesMedia } from "./content.server";
 import { isServiceRoleSupabaseKey } from "./supabase-key";
 import {
@@ -54,8 +55,9 @@ export type ContentMediaItem = Omit<ContentMediaRecord, "objectPath"> & {
   category: NonNullable<ContentMediaRecord["category"]>;
   tags: string[];
   archivedAt: string | null;
+  storageState: "active" | "deletion_pending" | "deleted" | "legacy" | "unknown";
   updatedAt: string;
-  previewUrl: string;
+  previewUrl: string | null;
   inUse: boolean;
   usageCount: number;
   usageKnown: boolean;
@@ -77,6 +79,7 @@ type CatalogAssetRow = {
   title: string;
   category: ContentMediaItem["category"];
   tags: string[];
+  catalog_version: number;
   processing_status: "pending" | "processing" | "ready" | "failed" | "quarantined";
   publication_status: "draft" | "published" | "archived";
   visibility: "private" | "published";
@@ -109,6 +112,29 @@ type CatalogAdminClient = {
   from<Row>(table: string): CatalogQuery<Row>;
 };
 
+type CleanupAdminClient = {
+  rpc(
+    functionName: string,
+    args: Record<string, unknown>,
+  ): Promise<{ data: unknown; error: { code?: string } | null }>;
+  from<Row>(table: string): {
+    select(columns: string): {
+      eq(column: string, value: string): {
+        maybeSingle(): Promise<{ data: Row | null; error: { code?: string } | null }>;
+      };
+    };
+  };
+  storage: {
+    from(bucket: string): {
+      list(
+        path: string,
+        options: { limit: number; search: string },
+      ): Promise<{ data: Array<{ name: string }> | null; error: { code?: string } | null }>;
+      remove(paths: string[]): Promise<{ error: { code?: string } | null }>;
+    };
+  };
+};
+
 export type CanonicalMediaLibraryItem = {
   id: string;
   context: "cms" | "property";
@@ -128,8 +154,11 @@ export type CanonicalMediaLibraryItem = {
   publicationStatus: CatalogAssetRow["publication_status"];
   visibility: CatalogAssetRow["visibility"];
   archivedAt: string | null;
+  storageState: "active" | "deletion_pending" | "deleted" | "legacy" | "unknown";
+  cleanupEnabled: boolean;
   createdAt: string;
   updatedAt: string;
+  catalogVersion: number;
   previewUrl: string | null;
   referenceCount: number;
   referenceCounts: { cms: number; property: number; unit: number };
@@ -503,6 +532,21 @@ export async function listContentMedia(
               addReference(mediaPathId(url));
           }
     }
+    const storageStates = new Map<string, "active" | "deletion_pending" | "deleted">();
+    let storageStateSchemaMissing = false;
+    if (records.length) {
+      const states = await (supabaseAdmin as unknown as CatalogAdminClient)
+        .from<{ id: string; storage_state: "active" | "deletion_pending" | "deleted" }>("media_assets")
+        .select("id,storage_state")
+        .in("id", records.map(({ record }) => record.id));
+      if (!states.error) {
+        for (const row of states.data ?? []) storageStates.set(row.id, row.storage_state);
+      } else {
+        storageStateSchemaMissing = ["42P01", "PGRST205", "42703", "PGRST204"].includes(
+          states.error.code ?? "",
+        );
+      }
+    }
     const items = await Promise.all(
       records.map(async ({ record, updatedAt }) => ({
         id: record.id,
@@ -515,10 +559,12 @@ export async function listContentMedia(
         category: record.category ?? "general",
         tags: record.tags ?? [],
         archivedAt: record.archivedAt ?? null,
+        storageState: storageStates.get(record.id) ?? (storageStateSchemaMissing ? "legacy" : "unknown"),
         createdBy: record.createdBy,
         createdAt: record.createdAt,
         updatedAt,
-        previewUrl: await signedPreview(record),
+        previewUrl:
+          storageStates.get(record.id) === "deleted" ? null : await signedPreview(record),
         inUse: (recordsInUse.get(record.id) ?? 0) > 0,
         usageCount: recordsInUse.get(record.id) ?? 0,
         usageKnown,
@@ -572,7 +618,7 @@ export async function listCanonicalMediaLibrary(
   hasMore: boolean;
   nextOffset: number;
 }> {
-  await requireStaff(caller, "media");
+  const staffRole = await requireStaff(caller, "media");
   const request = canonicalListRequest.parse(input);
   if (!mediaEnabled())
     return {
@@ -605,7 +651,7 @@ export async function listCanonicalMediaLibrary(
   const catalog = supabaseAdmin as unknown as CatalogAdminClient;
   const selectedColumns = [
     "id,bucket,property_id,unit_id,object_path,original_filename,mime_type,file_size_bytes",
-    "sha256_hex,width,height,alt_text,caption,title,category,tags,processing_status",
+    "sha256_hex,width,height,alt_text,caption,title,category,tags,processing_status,catalog_version",
     "publication_status,visibility,catalog_archived_at,created_at,updated_at",
   ].join(",");
   let assetQuery = catalog
@@ -635,6 +681,16 @@ export async function listCanonicalMediaLibrary(
   }
   const assets = result.data ?? [];
   const assetIds = assets.map((asset) => asset.id);
+  const storageStates = new Map<string, "active" | "deletion_pending" | "deleted">();
+  if (assetIds.length) {
+    const states = await catalog
+      .from<{ id: string; storage_state: "active" | "deletion_pending" | "deleted" }>("media_assets")
+      .select("id,storage_state")
+      .in("id", assetIds);
+    if (!states.error) {
+      for (const row of states.data ?? []) storageStates.set(row.id, row.storage_state);
+    }
+  }
   const counts = new Map<string, { cms: number; property: number; unit: number }>();
   let referencesKnown = true;
   const referencePageSize = 500;
@@ -695,8 +751,15 @@ export async function listCanonicalMediaLibrary(
         publicationStatus: asset.publication_status,
         visibility: asset.visibility,
         archivedAt: asset.catalog_archived_at,
+        storageState: storageStates.get(asset.id) ?? "unknown",
+        cleanupEnabled:
+          asset.bucket === "cms-media" &&
+          (staffRole === "owner" || staffRole === "admin") &&
+          process.env["CMS_MEDIA_CLEANUP_ENABLED"] === "true" &&
+          storageStates.has(asset.id),
         createdAt: asset.created_at,
         updatedAt: asset.updated_at,
+        catalogVersion: Number(asset.catalog_version),
         previewUrl: preview.error ? null : (preview.data?.signedUrl ?? null),
         referenceCount: referenceCounts.cms + referenceCounts.property + referenceCounts.unit,
         referenceCounts,
@@ -712,6 +775,224 @@ export async function listCanonicalMediaLibrary(
     hasMore: assets.length === mediaPageSize,
     nextOffset: request.offset + assets.length,
   };
+}
+
+export async function getCanonicalMediaSummary(caller: Caller): Promise<{
+  enabled: boolean;
+  available: boolean;
+  reason: "feature_disabled" | "storage_unavailable" | "managed_schema_pending" | "catalog_unavailable" | null;
+  summary: CanonicalMediaSummary | null;
+}> {
+  await requireStaff(caller, "media");
+  if (!mediaEnabled())
+    return { enabled: false, available: true, reason: "feature_disabled", summary: null };
+  const [cmsReady, propertyReady] = await Promise.all([
+    privateBucketReady(),
+    privateImageBucketReady("property-images"),
+  ]);
+  const buckets = [
+    ...(cmsReady ? (["cms-media"] as const) : []),
+    ...(propertyReady ? (["property-images"] as const) : []),
+  ];
+  if (!buckets.length)
+    return { enabled: true, available: false, reason: "storage_unavailable", summary: null };
+
+  const catalog = supabaseAdmin as unknown as CatalogAdminClient;
+  const assets: Array<{
+    id: string;
+    scope: "cms" | "property";
+    size: number;
+    archived: boolean;
+    failed: boolean;
+  }> = [];
+  const assetPageSize = 500;
+  const assetScanLimit = 20_000;
+  let assetsComplete = false;
+  for (let offset = 0; offset < assetScanLimit; offset += assetPageSize) {
+    const page = await catalog
+      .from<{
+        id: string;
+        bucket: "cms-media" | "property-images";
+        file_size_bytes: number | string;
+        catalog_archived_at: string | null;
+      storage_state: "active" | "deletion_pending" | "deleted";
+        processing_status: CatalogAssetRow["processing_status"];
+      }>("media_assets")
+      .select("id,bucket,file_size_bytes,catalog_archived_at,storage_state,processing_status")
+      .in("bucket", buckets)
+      .in("mime_type", ["image/jpeg", "image/png", "image/webp"])
+      .order("id", { ascending: true })
+      .range(offset, offset + assetPageSize - 1);
+    if (page.error)
+      return {
+        enabled: true,
+        available: false,
+        reason:
+          page.error.code === "42P01" || page.error.code === "PGRST205" ||
+          page.error.code === "42703" || page.error.code === "PGRST204"
+            ? "managed_schema_pending"
+            : "catalog_unavailable",
+        summary: null,
+      };
+    const rows = page.data ?? [];
+    assets.push(
+      ...rows.map((row) => ({
+        id: row.id,
+        scope: row.bucket === "cms-media" ? ("cms" as const) : ("property" as const),
+        size: Number(row.file_size_bytes),
+        storageState: row.storage_state,
+        archived: row.catalog_archived_at !== null,
+        failed: row.processing_status === "failed" || row.processing_status === "quarantined",
+      })),
+    );
+    if (rows.length < assetPageSize) {
+      assetsComplete = true;
+      break;
+    }
+  }
+
+  const referenceAssetIds: string[] = [];
+  const referencePageSize = 500;
+  const referenceScanLimit = 50_000;
+  let referencesComplete = false;
+  for (let offset = 0; offset < referenceScanLimit; offset += referencePageSize) {
+    const page = await catalog
+      .from<{ asset_id: string }>("media_usage_references")
+      .select("asset_id")
+      .order("id", { ascending: true })
+      .range(offset, offset + referencePageSize - 1);
+    if (page.error)
+      return {
+        enabled: true,
+        available: false,
+        reason:
+          page.error.code === "42P01" || page.error.code === "PGRST205"
+            ? "managed_schema_pending"
+            : "catalog_unavailable",
+        summary: null,
+      };
+    const rows = page.data ?? [];
+    referenceAssetIds.push(...rows.map((row) => row.asset_id));
+    if (rows.length < referencePageSize) {
+      referencesComplete = true;
+      break;
+    }
+  }
+  return {
+    enabled: true,
+    available: true,
+    reason: null,
+    summary: summarizeCanonicalMedia(
+      assets,
+      referenceAssetIds,
+      cmsReady && propertyReady && assetsComplete && referencesComplete,
+    ),
+  };
+}
+
+const requestMediaCleanupSchema = z.object({
+  id: z.uuid(),
+  expectedVersion: z.number().int().positive(),
+});
+
+const cleanupClaimSchema = z.object({
+  status: z.enum(["claimed", "not_claimable"]),
+  job_id: z.uuid().optional(),
+  objects: z.array(z.object({ id: z.uuid(), bucket: z.literal("cms-media"), object_path: z.string().min(1).max(512) })),
+});
+
+export async function requestCanonicalCmsMediaCleanup(caller: Caller, input: unknown) {
+  await requireStaff(caller, "media");
+  const request = requestMediaCleanupSchema.parse(input);
+  if (process.env["CMS_MEDIA_CLEANUP_ENABLED"] !== "true")
+    throw new Error("Permanent media cleanup is disabled by the server gate.");
+  if (!mediaEnabled() || !(await privateBucketReady()))
+    throw new Error("The private CMS media prerequisite is unavailable.");
+  const authResult = await caller.supabase.auth.getUser();
+  if (
+    authResult.error ||
+    authResult.data.user?.id !== caller.userId ||
+    caller.claims?.aal !== "aal2" ||
+    !authResult.data.user.factors?.some((factor) => factor.status === "verified")
+  ) {
+    throw new Error("Fresh authenticator verification is required for permanent media cleanup.");
+  }
+  limitActions("mutation", caller.userId, 10, "cms-media-cleanup");
+
+  const admin = supabaseAdmin as unknown as CleanupAdminClient;
+  const requested = await admin.rpc("media_cleanup_request_cms", {
+    p_asset: request.id,
+    p_actor: caller.userId,
+    p_expected_version: request.expectedVersion,
+  });
+  if (requested.error || typeof requested.data !== "string") {
+    if (requested.error?.code === "23503")
+      throw new Error("This image still has an authorized content, property, or collection reference.");
+    if (requested.error?.code === "40001")
+      throw new Error("The image changed. Refresh the library and review its references before retrying.");
+    throw new Error("Cleanup could not be queued. The image and its stored bytes were not intentionally removed.");
+  }
+  const jobId = z.uuid().parse(requested.data);
+  const claimResponse = await admin.rpc("media_cleanup_claim", { p_job: jobId });
+  if (claimResponse.error) throw new Error("Cleanup status could not be claimed. The asset remains protected.");
+  const claim = cleanupClaimSchema.safeParse(claimResponse.data);
+  if (!claim.success) throw new Error("Cleanup returned an invalid job result. The asset remains protected.");
+  if (claim.data.status !== "claimed") {
+    const current = await admin
+      .from<{ storage_state: "active" | "deletion_pending" | "deleted" }>("media_assets")
+      .select("storage_state")
+      .eq("id", request.id)
+      .maybeSingle();
+    if (!current.error && current.data?.storage_state === "deleted")
+      return { status: "complete" as const, removedObjects: 0 };
+    return { status: "processing" as const, removedObjects: 0 };
+  }
+
+  let removedObjects = 0;
+  for (const object of claim.data.objects) {
+    const slash = object.object_path.lastIndexOf("/");
+    const folder = slash < 0 ? "" : object.object_path.slice(0, slash);
+    const filename = slash < 0 ? object.object_path : object.object_path.slice(slash + 1);
+    const exists = async () => {
+      const listed = await admin.storage.from(object.bucket).list(folder, { limit: 100, search: filename });
+      if (listed.error) throw new Error("storage_list_failed");
+      return (listed.data ?? []).some((entry) => entry.name === filename);
+    };
+    try {
+      if (await exists()) {
+        const removal = await admin.storage.from(object.bucket).remove([object.object_path]);
+        if (removal.error && (await exists())) throw new Error("storage_delete_failed");
+        if (await exists()) throw new Error("storage_delete_unverified");
+      }
+      const marked = await admin.rpc("media_cleanup_mark_object", {
+        p_job: jobId,
+        p_object: object.id,
+      });
+      if (marked.error) throw new Error("cleanup_state_update_failed");
+      removedObjects += 1;
+    } catch (cause) {
+      const safeCode = cause instanceof Error && /^[a-z0-9_-]{1,80}$/.test(cause.message)
+        ? cause.message
+        : "storage_cleanup_failed";
+      const retried = await admin.rpc("media_cleanup_retry", {
+        p_job: jobId,
+        p_safe_error_code: safeCode,
+      });
+      securityEvent("staff_write", "cms_media_cleanup_partial");
+      return {
+        status: retried.error || retried.data !== true
+          ? ("processing" as const)
+          : ("retryable" as const),
+        removedObjects,
+      };
+    }
+  }
+
+  const completed = await admin.rpc("media_cleanup_complete", { p_job: jobId });
+  if (completed.error || completed.data !== true)
+    throw new Error("Object removal finished but final catalog verification did not. The asset remains protected.");
+  securityEvent("staff_write", "cms_media_cleanup_complete");
+  return { status: "complete" as const, removedObjects };
 }
 
 function mediaPathId(value: string) {

@@ -600,6 +600,7 @@ function MediaLibraryAsset({
   const [category, setCategory] = useState(item.category);
   const [tags, setTags] = useState(item.tags.join(", "));
   const [saving, setSaving] = useState(false);
+  const editable = item.storageState === "active" || item.storageState === "legacy";
   useEffect(() => {
     setTitle(item.title);
     setAlt(item.alt);
@@ -665,18 +666,25 @@ function MediaLibraryAsset({
 
   return (
     <article className="grid min-w-0 gap-3 rounded-lg border p-3 sm:grid-cols-[10rem_minmax(0,1fr)]">
-      <img
-        src={item.previewUrl}
-        alt=""
-        className="aspect-video w-full rounded-md object-cover sm:aspect-square"
-        loading="lazy"
-      />
+      {item.previewUrl ? (
+        <img
+          src={item.previewUrl}
+          alt=""
+          className="aspect-video w-full rounded-md object-cover sm:aspect-square"
+          loading="lazy"
+        />
+      ) : (
+        <div className="grid aspect-video place-items-center rounded-md bg-muted p-3 text-center text-xs text-muted-foreground sm:aspect-square">
+          Stored object has been removed. Catalog and audit evidence remain.
+        </div>
+      )}
       <div className="grid min-w-0 content-start gap-2">
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"
             checked={selected}
             aria-label={"Select " + item.name}
+            disabled={!editable}
             onChange={(event) => onSelectedChange(event.target.checked)}
           />
           Select asset
@@ -689,7 +697,7 @@ function MediaLibraryAsset({
             {new Date(item.createdAt).toLocaleDateString()}
           </p>
           <p className="text-xs text-muted-foreground">
-            {item.archivedAt ? "Archived" : "Active"} ·{" "}
+            {item.archivedAt ? "Archived" : "Active"} · storage {item.storageState} ·{" "}
             {item.usageKnown
               ? item.usageCount
                 ? `${item.usageCount} CMS references`
@@ -702,6 +710,7 @@ function MediaLibraryAsset({
           <Input
             aria-label={"Library title for " + item.name}
             value={title}
+            disabled={!editable}
             maxLength={180}
             onChange={(event) => setTitle(event.target.value)}
           />
@@ -711,6 +720,7 @@ function MediaLibraryAsset({
           <Input
             aria-label={`Library alt text for ${item.name}`}
             value={alt}
+            disabled={!editable}
             maxLength={120}
             onChange={(event) => setAlt(event.target.value)}
           />
@@ -720,6 +730,7 @@ function MediaLibraryAsset({
           <Input
             aria-label={`Library caption for ${item.name}`}
             value={caption}
+            disabled={!editable}
             maxLength={240}
             onChange={(event) => setCaption(event.target.value)}
           />
@@ -730,6 +741,7 @@ function MediaLibraryAsset({
             aria-label={"Library category for " + item.name}
             className="h-10 rounded-md border bg-background px-3"
             value={category}
+            disabled={!editable}
             onChange={(event) => setCategory(event.target.value as ContentMediaItem["category"])}
           >
             <option value="general">General</option>
@@ -747,22 +759,27 @@ function MediaLibraryAsset({
           <Input
             aria-label={"Library tags for " + item.name}
             value={tags}
+            disabled={!editable}
             maxLength={640}
             onChange={(event) => setTags(event.target.value)}
             placeholder="city, balcony, family"
           />
         </label>
         <div className="flex flex-wrap gap-2">
-          <Button type="button" disabled={saving} onClick={() => void saveMetadata()}>
+          <Button type="button" disabled={saving || !editable} onClick={() => void saveMetadata()}>
             Save media details
           </Button>
           <Button
             type="button"
             variant="outline"
-            disabled={saving}
+            disabled={saving || !editable}
             onClick={() => void toggleArchived()}
           >
-            {item.archivedAt ? "Restore asset" : "Archive asset"}
+            {!editable
+              ? "Cleanup in progress"
+              : item.archivedAt
+                ? "Restore asset"
+                : "Archive asset"}
           </Button>
         </div>
       </div>
@@ -775,11 +792,21 @@ export function MediaLibraryManager() {
   const [layout, setLayout] = useState<"grid" | "list">("grid");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkSaving, setBulkSaving] = useState(false);
+  const [bulkCategory, setBulkCategory] = useState<ContentMediaItem["category"]>("general");
+  const [bulkTags, setBulkTags] = useState("");
+  const [bulkResults, setBulkResults] = useState<Array<{ name: string; ok: boolean }>>([]);
   useEffect(() => {
     const visibleIds = new Set(library.items.map((item) => item.id));
     setSelectedIds((current) => current.filter((id) => visibleIds.has(id)));
   }, [library.items]);
-  const selectedItems = library.items.filter((item) => selectedIds.includes(item.id));
+  const selectedItems = library.items.filter(
+    (item) =>
+      selectedIds.includes(item.id) &&
+      (item.storageState === "active" || item.storageState === "legacy"),
+  );
+  const selectableItems = library.items.filter(
+    (item) => item.storageState === "active" || item.storageState === "legacy",
+  );
   async function bulkArchive(archived: boolean) {
     if (!selectedItems.length || bulkSaving) return;
     if (
@@ -792,25 +819,63 @@ export function MediaLibraryManager() {
     )
       return;
     setBulkSaving(true);
-    let succeeded = 0;
-    let failed = 0;
+    const results: Array<{ id: string; name: string; ok: boolean }> = [];
     for (const item of selectedItems) {
       try {
         await setContentMediaArchivedFn({
           data: { id: item.id, expectedUpdatedAt: item.updatedAt, archived },
         });
-        succeeded += 1;
+        results.push({ id: item.id, name: item.name, ok: true });
       } catch {
-        failed += 1;
+        results.push({ id: item.id, name: item.name, ok: false });
       }
     }
-    setSelectedIds([]);
+    setBulkResults(results.map(({ name, ok }) => ({ name, ok })));
+    setSelectedIds(results.filter((item) => !item.ok).map((item) => item.id));
     await library.refresh();
     setBulkSaving(false);
-    if (failed && succeeded)
-      toast.error(`${succeeded} asset(s) updated; ${failed} failed. Refresh and review failures.`);
-    else if (failed) toast.error("No assets were updated. Refresh and review the errors.");
+    const succeeded = results.filter((item) => item.ok).length;
+    const failed = results.length - succeeded;
+    if (failed) toast.error(`${succeeded} asset(s) updated; ${failed} failed. Review each result.`);
     else toast.success(`Updated ${succeeded} asset(s).`);
+  }
+  async function bulkUpdateMetadata() {
+    if (!selectedItems.length || bulkSaving) return;
+    const tags = [...new Set(bulkTags.split(",").map((tag) => tag.trim()).filter(Boolean))];
+    if (tags.length > 20 || tags.some((tag) => tag.length > 32)) {
+      toast.error("Use at most 20 tags, each no longer than 32 characters.");
+      return;
+    }
+    if (!window.confirm(`Apply this category and tag set to ${selectedItems.length} selected CMS image(s)?`))
+      return;
+    setBulkSaving(true);
+    const results: Array<{ id: string; name: string; ok: boolean }> = [];
+    for (const item of selectedItems) {
+      try {
+        await updateContentMediaMetadataFn({
+          data: {
+            id: item.id,
+            expectedUpdatedAt: item.updatedAt,
+            title: item.title,
+            alt: item.alt,
+            caption: item.caption,
+            category: bulkCategory,
+            tags,
+          },
+        });
+        results.push({ id: item.id, name: item.name, ok: true });
+      } catch {
+        results.push({ id: item.id, name: item.name, ok: false });
+      }
+    }
+    setBulkResults(results.map(({ name, ok }) => ({ name, ok })));
+    setSelectedIds(results.filter((item) => !item.ok).map((item) => item.id));
+    await library.refresh();
+    setBulkSaving(false);
+    const succeeded = results.filter((item) => item.ok).length;
+    const failed = results.length - succeeded;
+    if (failed) toast.error(`${succeeded} asset(s) updated; ${failed} failed. Review each result.`);
+    else toast.success(`Updated metadata for ${succeeded} asset(s).`);
   }
   return (
     <section aria-labelledby="media-library-heading" className="grid gap-3 rounded-xl border p-4">
@@ -910,16 +975,51 @@ export function MediaLibraryManager() {
               type="checkbox"
               aria-label="Select all visible media"
               checked={
-                library.items.length > 0 &&
-                library.items.every((item) => selectedIds.includes(item.id))
+                selectableItems.length > 0 &&
+                selectableItems.every((item) => selectedIds.includes(item.id))
               }
               onChange={(event) =>
-                setSelectedIds(event.target.checked ? library.items.map((item) => item.id) : [])
+                setSelectedIds(event.target.checked ? selectableItems.map((item) => item.id) : [])
               }
             />
             Select visible assets
           </label>
           <span className="text-sm text-muted-foreground">{selectedIds.length} selected</span>
+          <label className="grid min-w-40 gap-1 text-xs font-medium">
+            Bulk category
+            <select
+              aria-label="Bulk media category"
+              className="h-9 rounded-md border bg-background px-2 text-sm"
+              value={bulkCategory}
+              disabled={bulkSaving || !selectedItems.length}
+              onChange={(event) => setBulkCategory(event.target.value as ContentMediaItem["category"])}
+            >
+              {["general", "property", "interior", "amenity", "brand", "destination", "offer", "editorial"].map((category) => (
+                <option key={category} value={category}>{category}</option>
+              ))}
+            </select>
+          </label>
+          <label className="grid min-w-48 gap-1 text-xs font-medium">
+            Replace tags (comma-separated)
+            <Input
+              aria-label="Bulk media tags"
+              value={bulkTags}
+              disabled={bulkSaving || !selectedItems.length}
+              maxLength={660}
+              onChange={(event) => setBulkTags(event.target.value)}
+              placeholder="brand, destination"
+              className="h-9"
+            />
+          </label>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!selectedItems.length || bulkSaving}
+            aria-busy={bulkSaving}
+            onClick={() => void bulkUpdateMetadata()}
+          >
+            Apply category and tags
+          </Button>
           <Button
             type="button"
             variant="outline"
@@ -936,6 +1036,18 @@ export function MediaLibraryManager() {
           >
             Restore selected
           </Button>
+        </div>
+      )}
+      {bulkResults.length > 0 && (
+        <div role="status" aria-live="polite" className="rounded-lg border p-3 text-sm">
+          <p className="font-medium">Last bulk operation: {bulkResults.filter((item) => item.ok).length} succeeded, {bulkResults.filter((item) => !item.ok).length} failed.</p>
+          <ul className="mt-2 grid gap-1">
+            {bulkResults.map((item, index) => (
+              <li key={`${item.name}:${index}`}>
+                {item.ok ? "Succeeded" : "Failed; refresh and retry if the asset is still eligible"}: {item.name}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
       {library.loading && library.items.length === 0 ? (

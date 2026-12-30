@@ -4,6 +4,10 @@
 
 `/admin/media` now reads CMS and property image records and their durable references from the Proposal 011/036 canonical catalog. It provides bounded search/filter/pagination, signed private previews and per-asset reference counts; the established CMS picker remains reusable across page/post/category editing and property attachment remains property-scoped. The baseline browser fixture verifies the fail-closed schema-pending state. Hardened browser checks apply Proposal 036 only to disposable PostgreSQL and verify synthetic CMS/property references. Proposal 036 remains unapplied to persistent preview and hosted environments. Cross-scope attachment, central purge, complete global byte accounting, unit media, remote import, video/document processing and operational attachments remain incomplete. Local synthetic image work is GO; persistent preview, hosted activation and production remain NO-GO. No hosted database or setting changed.
 
+## Milestone C.2 centralized media library — implementation in review
+
+This increment adds bulk CMS metadata editing, bounded unique-image storage accounting, and the Proposal 037 cleanup lifecycle. The summary reports catalog-known active source bytes by CMS/property scope, failure/archived/deletion states and complete references only when the bounded scan finishes. Provider storage totals are not available. CMS cleanup is available only for archived assets with a completed zero-reference scan and only behind the server-side `CMS_MEDIA_CLEANUP_ENABLED` gate; owner/admin fresh AAL2, database attachment locks, per-object retries and retained tombstones are required. Property deletion remains in Proposal 035. Disposable PostgreSQL and actual synthetic private-storage browser tests are added; exact-head CI remains the acceptance gate. No persistent schema or gate changed. Local synthetic implementation is in review; persistent preview, hosted activation and production remain NO-GO.
+
 ## Milestone B property gallery — isolated synthetic acceptance passed
 
 Starting from `cb71d65a6cfef5b529f6a96949c975ee72b06669`, the disposable

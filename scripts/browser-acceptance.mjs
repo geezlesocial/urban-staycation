@@ -280,6 +280,7 @@ try {
         PROPERTY_MEDIA_UPLOAD_SIGNING_KEY: randomBytes(32).toString("base64url"),
         PROPERTY_UPLOADS_ENABLED: "true",
         CMS_MEDIA_UPLOADS_ENABLED: "true",
+        CMS_MEDIA_CLEANUP_ENABLED: "true",
         SUPABASE_PUBLISHABLE_KEY: ANON_KEY,
         VITE_SUPABASE_PUBLISHABLE_KEY: ANON_KEY,
         SUPABASE_PROJECT_ID: "local",
@@ -1339,6 +1340,30 @@ try {
         await centralManagedAsset
           .getByRole("checkbox", { name: "Select browser-cms-central-library.png" })
           .check();
+        await centralMediaManager.getByLabel("Bulk media category").selectOption("editorial");
+        await centralMediaManager
+          .getByLabel("Bulk media tags")
+          .fill("central, synthetic");
+        panel.once("dialog", (dialog) => void dialog.accept());
+        await centralMediaManager.getByRole("button", { name: "Apply category and tags" }).click();
+        await panel.getByText("Updated metadata for 1 asset(s).", { exact: true }).waitFor();
+        const updatedCentralRecord = await database`
+          select value from public.site_settings
+          where key like 'media:v1:%' and value->>'name'='browser-cms-central-library.png'
+          limit 1
+        `;
+        assert.equal(updatedCentralRecord.length, 1);
+        assert.equal(updatedCentralRecord[0].value.category, "editorial");
+        assert.deepEqual(updatedCentralRecord[0].value.tags, ["central", "synthetic"]);
+        if (hardenedContract) {
+          const updatedCentralAsset = await database`
+            select category,tags from public.media_assets where id=${updatedCentralRecord[0].value.id}
+          `;
+          assert.deepEqual(updatedCentralAsset[0], {
+            category: "editorial",
+            tags: ["central", "synthetic"],
+          });
+        }
         panel.once("dialog", (dialog) => void dialog.accept());
         await centralMediaManager.getByRole("button", { name: "Archive selected" }).click();
         await panel.getByText("Updated 1 asset(s).", { exact: true }).waitFor();
@@ -1352,6 +1377,79 @@ try {
           .check();
         await centralMediaManager.getByRole("button", { name: "Restore selected" }).click();
         await panel.getByText("Updated 1 asset(s).", { exact: true }).waitFor();
+
+        if (hardenedContract) {
+        step = "central media reference-safe permanent cleanup";
+        await centralMediaManager.getByLabel("Image file").setInputFiles({
+          name: "browser-cms-cleanup.png",
+          mimeType: "image/png",
+          buffer: cmsImage,
+        });
+        await centralMediaManager.getByLabel("New library image alt text").fill("Synthetic cleanup image");
+        await centralMediaManager.getByRole("button", { name: "Upload image" }).click();
+        await panel.getByText("Image uploaded to the private CMS library.", { exact: true }).waitFor();
+        const cleanupMediaRecord = await database`
+          select value from public.site_settings
+          where key like 'media:v1:%' and value->>'name'='browser-cms-cleanup.png'
+          limit 1
+        `;
+        assert.equal(cleanupMediaRecord.length, 1, "Cleanup fixture metadata was not persisted.");
+        const cleanupMedia = cleanupMediaRecord[0].value;
+        const cleanupMediaObject = await auth.storage.from("cms-media").download(cleanupMedia.objectPath);
+        assert.equal(cleanupMediaObject.error, null, "Cleanup fixture bytes were not stored privately.");
+        await centralMediaManager.getByLabel("Filter media by category").selectOption("general");
+        const cleanupManagerRow = centralMediaManager
+          .locator("article")
+          .filter({ hasText: "browser-cms-cleanup.png" });
+        await cleanupManagerRow.waitFor();
+        await cleanupManagerRow
+          .getByRole("checkbox", { name: "Select browser-cms-cleanup.png" })
+          .check();
+        panel.once("dialog", (dialog) => void dialog.accept());
+        await centralMediaManager.getByRole("button", { name: "Archive selected" }).click();
+        await panel.getByText("Updated 1 asset(s).", { exact: true }).waitFor();
+        await centralMediaManager.getByLabel("Show archived media").check();
+
+        const canonicalInventory = panel.getByRole("region", {
+          name: "Canonical cross-context image inventory",
+        });
+        await canonicalInventory.getByLabel("Include archived canonical media").check();
+        const cleanupInventoryRow = canonicalInventory
+          .locator("article")
+          .filter({ hasText: "browser-cms-cleanup.png" });
+        await cleanupInventoryRow.waitFor();
+        await cleanupInventoryRow
+          .getByRole("button", { name: "Permanently remove unused image" })
+          .waitFor();
+        panel.once("dialog", (dialog) => void dialog.accept());
+        await cleanupInventoryRow
+          .getByRole("button", { name: "Permanently remove unused image" })
+          .click();
+        await panel
+          .getByText("Image objects were removed; the catalog and audit tombstone were retained.", {
+            exact: true,
+          })
+          .waitFor();
+        const cleanupAcceptance = await database`
+          select a.storage_state,j.status,
+            (select count(*)::int from public.media_cleanup_objects o where o.job_id=j.id) as object_count,
+            (select count(*)::int from public.media_cleanup_objects o where o.job_id=j.id and o.status='deleted') as deleted_count,
+            exists(select 1 from storage.objects s where s.bucket_id='cms-media' and s.name=${cleanupMedia.objectPath}) as source_exists,
+            exists(select 1 from public.site_settings s where s.key=${`media:v1:${cleanupMedia.id}`}) as tombstone_exists
+          from public.media_assets a join public.media_cleanup_jobs j on j.asset_id=a.id
+          where a.id=${cleanupMedia.id}
+        `;
+        assert.deepEqual(cleanupAcceptance[0], {
+          storage_state: "deleted",
+          status: "complete",
+          object_count: 1,
+          deleted_count: 1,
+          source_exists: false,
+          tombstone_exists: true,
+        });
+        const deletedDownload = await auth.storage.from("cms-media").download(cleanupMedia.objectPath);
+        assert.ok(deletedDownload.error, "A deleted private object must no longer be downloadable.");
+        }
         await panel.goto("/admin/content");
         await categoryEditor.locator(":scope > summary").click();
         await categoryEditor.getByRole("button", { name: "Add gallery image" }).click();

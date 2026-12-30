@@ -1,10 +1,16 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ContentMediaProvider, MediaLibraryManager } from "@/components/admin/ContentMediaPicker";
-import { listCanonicalMediaLibraryFn } from "@/lib/content-media.functions";
+import {
+  getCanonicalMediaSummaryFn,
+  listCanonicalMediaLibraryFn,
+  requestCanonicalCmsMediaCleanupFn,
+} from "@/lib/content-media.functions";
+import type { CanonicalMediaLibraryItem } from "@/lib/content-media.server";
 import { getAdmin } from "@/lib/admin.functions";
 import type { Tables } from "@/integrations/supabase/types";
 import { isImageMedia } from "@/lib/property-media";
@@ -62,6 +68,7 @@ function CanonicalMediaInventory({ userId }: { userId: string }) {
   const [category, setCategory] = useState("all");
   const [mimeType, setMimeType] = useState("all");
   const [includeArchived, setIncludeArchived] = useState(false);
+  const [cleanupId, setCleanupId] = useState<string | null>(null);
   const query = useQuery({
     queryKey: [
       "canonical-media-library",
@@ -86,9 +93,46 @@ function CanonicalMediaInventory({ userId }: { userId: string }) {
     gcTime: 0,
   });
   const result = query.data;
+  const summaryQuery = useQuery({
+    queryKey: ["canonical-media-summary", userId],
+    queryFn: () => getCanonicalMediaSummaryFn(),
+    retry: false,
+    refetchOnWindowFocus: true,
+  });
   const catalogUnavailableMessage =
     "Canonical image inventory is unavailable because its authorized catalog or " +
     "private storage prerequisites are not ready.";
+
+  async function cleanAsset(item: CanonicalMediaLibraryItem) {
+    if (cleanupId) return;
+    const pending = item.storageState === "deletion_pending";
+    if (
+      !window.confirm(
+        pending
+          ? `Resume permanent cleanup for ${item.name}? Remaining verified objects may be deleted.`
+          : `Permanently delete ${item.name} and any tracked image derivatives? This cannot be undone.`,
+      )
+    )
+      return;
+    setCleanupId(item.id);
+    try {
+      const outcome = await requestCanonicalCmsMediaCleanupFn({
+        data: { id: item.id, expectedVersion: item.catalogVersion },
+      });
+      if (outcome.status === "complete") {
+        toast.success("Image objects were removed; the catalog and audit tombstone were retained.");
+      } else if (outcome.status === "retryable") {
+        toast.error("Some objects remain protected in a retryable cleanup job.");
+      } else {
+        toast.message("Cleanup is already running; refresh the inventory shortly.");
+      }
+      await Promise.all([query.refetch(), summaryQuery.refetch()]);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Media cleanup could not be completed.");
+    } finally {
+      setCleanupId(null);
+    }
+  }
 
   return (
     <section
@@ -155,6 +199,119 @@ function CanonicalMediaInventory({ userId }: { userId: string }) {
           </select>
         </label>
       </div>
+
+      <section
+        aria-labelledby="canonical-media-summary-heading"
+        className="grid gap-3 rounded-lg border p-3"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h4 id="canonical-media-summary-heading" className="font-semibold">
+              Catalog-known image storage
+            </h4>
+            <p className="text-xs text-muted-foreground">
+              Unique asset metadata, not a provider-reported bucket total. Concurrent changes can
+              occur while the bounded catalog scan runs.
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={summaryQuery.isFetching}
+            onClick={() => void summaryQuery.refetch()}
+          >
+            {summaryQuery.isFetching ? "Refreshing…" : "Refresh inventory"}
+          </Button>
+        </div>
+        {summaryQuery.isPending ? (
+          <p role="status" className="text-sm">Loading catalog totals…</p>
+        ) : summaryQuery.isError || !summaryQuery.data ? (
+          <p role="alert" className="text-sm">
+            Catalog totals could not be verified. No empty result is assumed.
+          </p>
+        ) : !summaryQuery.data.enabled ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            Media inventory is disabled by the existing server gate.
+          </p>
+        ) : !summaryQuery.data.available || !summaryQuery.data.summary ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            {summaryQuery.data.reason === "managed_schema_pending"
+              ? "Inventory totals are unavailable until the managed catalog proposal is accepted."
+              : "The authorized catalog or private storage prerequisite is unavailable."}
+          </p>
+        ) : (
+          <>
+            {!summaryQuery.data.summary.complete && (
+              <p role="status" className="rounded-md bg-muted px-3 py-2 text-sm">
+                Inventory is incomplete. Asset and byte figures below are lower bounds; reference
+                and unreferenced totals are withheld.
+              </p>
+            )}
+            <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <div>
+                <dt className="text-xs text-muted-foreground">Tracked image assets</dt>
+                <dd className="font-semibold">
+                  {summaryQuery.data.summary.complete
+                    ? summaryQuery.data.summary.trackedImageAssets
+                    : `At least ${summaryQuery.data.summary.trackedImageAssets}`}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">Active / archived</dt>
+                <dd className="font-semibold">
+                  {summaryQuery.data.summary.activeImages} / {summaryQuery.data.summary.archivedImages}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">
+                  Deletion pending / deleted tombstones
+                </dt>
+                <dd className="font-semibold">
+                  {summaryQuery.data.summary.deletionPendingAssets} / {summaryQuery.data.summary.deletedAssets}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">Catalog-known image bytes</dt>
+                <dd className="font-semibold">
+                  {summaryQuery.data.summary.complete
+                    ? formatBytes(summaryQuery.data.summary.knownImageBytes)
+                    : `At least ${formatBytes(summaryQuery.data.summary.knownImageBytes)}`}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">Failed processing</dt>
+                <dd className="font-semibold">{summaryQuery.data.summary.failedProcessing}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">CMS / property bytes</dt>
+                <dd className="font-semibold">
+                  {formatBytes(summaryQuery.data.summary.bytesByScope.cms)} /{" "}
+                  {formatBytes(summaryQuery.data.summary.bytesByScope.property)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">Catalog references</dt>
+                <dd className="font-semibold">
+                  {summaryQuery.data.summary.referenceCount ?? "Unavailable; scan incomplete"}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">Referenced / unreferenced assets</dt>
+                <dd className="font-semibold">
+                  {summaryQuery.data.summary.referencedAssets === null
+                    ? "Unavailable; scan incomplete"
+                    : `${summaryQuery.data.summary.referencedAssets} / ${summaryQuery.data.summary.unreferencedAssets}`}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">Provider-reported bytes</dt>
+                <dd className="font-semibold">Not available from this catalog contract</dd>
+              </div>
+            </dl>
+          </>
+        )}
+      </section>
       <label className="flex items-center gap-2 text-sm">
         <input
           aria-label="Include archived canonical media"
@@ -216,6 +373,7 @@ function CanonicalMediaInventory({ userId }: { userId: string }) {
                   {item.mimeType} · {item.processingStatus} · {item.publicationStatus}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">{formatReferences(item)}</p>
+                <p className="mt-1 text-xs text-muted-foreground">Storage lifecycle: {item.storageState}</p>
                 {item.checksum ? (
                   <p className="mt-1 break-all text-xs text-muted-foreground">
                     SHA-256 {item.checksum}
@@ -235,6 +393,29 @@ function CanonicalMediaInventory({ userId }: { userId: string }) {
                   {item.context === "cms" ? "Manage in website content" : "Manage property gallery"}
                 </Link>
               </Button>
+              {item.cleanupEnabled && item.context === "cms" && item.archivedAt &&
+                ((item.storageState === "active" && item.referencesKnown && item.referenceCount === 0) ||
+                  item.storageState === "deletion_pending") && (
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    className="w-full"
+                    disabled={cleanupId !== null}
+                    onClick={() => void cleanAsset(item)}
+                  >
+                    {cleanupId === item.id
+                      ? "Verifying cleanup…"
+                      : item.storageState === "deletion_pending"
+                        ? "Resume safe cleanup"
+                        : "Permanently remove unused image"}
+                  </Button>
+                )}
+              {item.cleanupEnabled && item.context === "cms" && item.archivedAt &&
+                item.storageState === "active" && !item.referencesKnown && (
+                  <p role="status" className="text-xs text-muted-foreground">
+                    Permanent cleanup is withheld because the reference scan is incomplete.
+                  </p>
+                )}
             </article>
           ))}
         </div>

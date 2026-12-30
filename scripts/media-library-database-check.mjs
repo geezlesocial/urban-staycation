@@ -234,6 +234,184 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
     "A catalog record cannot be hard-deleted through the metadata store.",
   );
 
+  assert.equal(
+    (await db`select count(*)::int as count from media_schema_versions where version=4`)[0].count,
+    1,
+    "Proposal 037 must record one cleanup schema version.",
+  );
+  for (const role of ["anon", "authenticated"]) {
+    assert.equal(
+      (
+        await db`select has_table_privilege(${role},'public.media_cleanup_jobs','select,insert,update,delete') as allowed`
+      )[0].allowed,
+      false,
+      `${role} must not read or mutate private media cleanup jobs.`,
+    );
+    assert.equal(
+      (
+        await db`select has_table_privilege(${role},'public.media_cleanup_objects','select,insert,update,delete') as allowed`
+      )[0].allowed,
+      false,
+      `${role} must not read or mutate private cleanup object rows.`,
+    );
+  }
+  assert.equal(
+    (await db`select has_function_privilege('authenticated',
+      'public.media_cleanup_request_cms(uuid,uuid,bigint)','execute') as allowed`)[0].allowed,
+    false,
+    "Authenticated clients must not invoke the service-only cleanup RPC directly.",
+  );
+  const makeCleanupCandidate = async (label) => {
+    const id = randomUUID();
+    const objectPath = `${owner}/${id}.png`;
+    await db`insert into storage.objects(bucket_id,name)
+      values('cms-media',${objectPath})`;
+    await db`insert into site_settings(key,value) values
+      (${`media:v1:${id}`},${{
+        ...legacyRecord,
+        id,
+        objectPath,
+        name: `${label}.png`,
+        title: label,
+        archivedAt: null,
+        createdBy: owner,
+      }})`;
+    await db`update site_settings
+      set value=jsonb_set(value,'{archivedAt}',to_jsonb(clock_timestamp()::text)),
+          updated_at=clock_timestamp()
+      where key=${`media:v1:${id}`}`;
+    const [asset] = await db`select catalog_version,storage_state,publication_status,visibility
+      from media_assets where id=${id}`;
+    assert.equal(asset.storage_state, "active");
+    assert.equal(asset.publication_status, "archived");
+    assert.equal(asset.visibility, "private");
+    return { id, objectPath, version: Number(asset.catalog_version) };
+  };
+
+  const cleanupCandidate = await makeCleanupCandidate("cleanup-source");
+  const derivativePath = `${owner}/${cleanupCandidate.id}-thumb.webp`;
+  await db`insert into storage.objects(bucket_id,name) values('cms-media',${derivativePath})`;
+  await db`insert into media_derivatives(asset_id,variant,bucket,object_path,mime_type,file_size_bytes)
+    values(${cleanupCandidate.id},'thumbnail','cms-media',${derivativePath},'image/webp',24)`;
+  await assert.rejects(
+    db`select media_cleanup_request_cms(${legacyId},${owner},
+      (select catalog_version from media_assets where id=${legacyId}))`,
+    /CENTRAL_MEDIA_CLEANUP_ASSET_REFERENCED/,
+    "Referenced CMS assets must not enter deletion.",
+  );
+  const cleanupJob = (
+    await db`select media_cleanup_request_cms(${cleanupCandidate.id},${owner},${cleanupCandidate.version}) as id`
+  )[0].id;
+  assert.equal(
+    (await db`select media_cleanup_request_cms(${cleanupCandidate.id},${owner},-1) as id`)[0].id,
+    cleanupJob,
+    "Repeating a cleanup request must return the existing job without creating a duplicate.",
+  );
+  assert.equal(
+    (await db`select storage_state from media_assets where id=${cleanupCandidate.id}`)[0].storage_state,
+    "deletion_pending",
+  );
+  await assert.rejects(
+    db`insert into media_usage_references(asset_id,target_kind,cms_key,slot_key,created_by)
+      values(${cleanupCandidate.id},'cms','cms:v1:page:cleanup-race','featured-image',${owner})`,
+    /CENTRAL_MEDIA_ASSET_NOT_ATTACHABLE/,
+    "A pending cleanup must reject a concurrent new durable reference.",
+  );
+
+  const firstClaim = (await db`select media_cleanup_claim(${cleanupJob}) as result`)[0].result;
+  assert.equal(firstClaim.status, "claimed");
+  assert.equal(firstClaim.objects.length, 2);
+  const firstObject = firstClaim.objects[0];
+  await db`delete from storage.objects where bucket_id=${firstObject.bucket}
+    and name=${firstObject.object_path}`;
+  await db`select media_cleanup_mark_object(${cleanupJob},${firstObject.id})`;
+  await db`select media_cleanup_retry(${cleanupJob},'synthetic_partial_failure')`;
+  assert.equal(
+    (await db`select storage_state from media_assets where id=${cleanupCandidate.id}`)[0].storage_state,
+    "deletion_pending",
+    "Partial storage failure must retain the deletion lock and tombstone.",
+  );
+  const retryClaim = (await db`select media_cleanup_claim(${cleanupJob}) as result`)[0].result;
+  assert.equal(retryClaim.status, "claimed");
+  assert.equal(retryClaim.objects.length, 1, "Retries must not repeat already-confirmed object deletes.");
+  const remainingObject = retryClaim.objects[0];
+  await db`delete from storage.objects where bucket_id=${remainingObject.bucket}
+    and name=${remainingObject.object_path}`;
+  await db`select media_cleanup_mark_object(${cleanupJob},${remainingObject.id})`;
+  assert.equal((await db`select media_cleanup_complete(${cleanupJob}) as complete`)[0].complete, true);
+  assert.equal(
+    (await db`select storage_state from media_assets where id=${cleanupCandidate.id}`)[0].storage_state,
+    "deleted",
+  );
+  assert.equal(
+    (await db`select count(*)::int as count from media_assets where id=${cleanupCandidate.id}`)[0].count,
+    1,
+    "Cleanup must retain the catalog tombstone and asset identity.",
+  );
+  assert.equal(
+    (await db`select count(*)::int as count from media_audit_events
+      where asset_id=${cleanupCandidate.id} and action in ('purge_requested','purged')`)[0].count,
+    2,
+    "Cleanup request and completion must both be audited.",
+  );
+  await assert.rejects(
+    db`update site_settings set value=jsonb_set(value,'{archivedAt}','null'::jsonb),
+      updated_at=clock_timestamp() where key=${`media:v1:${cleanupCandidate.id}`}`,
+    /CENTRAL_MEDIA_DELETION_STATE_IS_FINALIZING/,
+    "Deleted tombstones must not be restored to usable media.",
+  );
+
+  const attachFirst = await makeCleanupCandidate("cleanup-attach-first");
+  let attachedLockReady;
+  let releaseAttachedLock;
+  const attachedReady = new Promise((resolve) => { attachedLockReady = resolve; });
+  const attachedHold = new Promise((resolve) => { releaseAttachedLock = resolve; });
+  const attachmentTransaction = db.begin(async (sql) => {
+    await sql`select id from media_assets where id=${attachFirst.id} for update`;
+    attachedLockReady();
+    await sql`insert into media_usage_references(asset_id,target_kind,cms_key,slot_key,created_by)
+      values(${attachFirst.id},'cms','cms:v1:page:cleanup-attach-first','featured-image',${owner})`;
+    await attachedHold;
+  });
+  await attachedReady;
+  const blockedCleanup = db.begin((sql) =>
+    sql`select media_cleanup_request_cms(${attachFirst.id},${owner},${attachFirst.version})`,
+  );
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  releaseAttachedLock();
+  await attachmentTransaction;
+  await assert.rejects(blockedCleanup, /CENTRAL_MEDIA_CLEANUP_ASSET_REFERENCED/);
+  assert.equal(
+    (await db`select storage_state from media_assets where id=${attachFirst.id}`)[0].storage_state,
+    "active",
+    "A reference committed before cleanup must keep the asset active.",
+  );
+
+  const cleanupFirst = await makeCleanupCandidate("cleanup-request-first");
+  let cleanupLockReady;
+  let releaseCleanupLock;
+  const cleanupReady = new Promise((resolve) => { cleanupLockReady = resolve; });
+  const cleanupHold = new Promise((resolve) => { releaseCleanupLock = resolve; });
+  const cleanupTransaction = db.begin(async (sql) => {
+    await sql`select media_cleanup_request_cms(${cleanupFirst.id},${owner},${cleanupFirst.version})`;
+    cleanupLockReady();
+    await cleanupHold;
+  });
+  await cleanupReady;
+  const blockedAttachment = db.begin((sql) =>
+    sql`insert into media_usage_references(asset_id,target_kind,cms_key,slot_key,created_by)
+      values(${cleanupFirst.id},'cms','cms:v1:page:cleanup-request-first','featured-image',${owner})`,
+  );
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  releaseCleanupLock();
+  await cleanupTransaction;
+  await assert.rejects(blockedAttachment, /CENTRAL_MEDIA_ASSET_NOT_ATTACHABLE/);
+  assert.equal(
+    (await db`select storage_state from media_assets where id=${cleanupFirst.id}`)[0].storage_state,
+    "deletion_pending",
+    "Cleanup committed first must prevent a racing attachment.",
+  );
+
   const raceSlug = `media-race-${legacyId.slice(0, 8)}`;
   const raceKey = `cms:v1:post:${raceSlug}`;
   const makeRaceRecord = (title) => ({
@@ -328,6 +506,6 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
   );
 
   console.log(
-    "PASS Proposal 036 disposable PostgreSQL: legacy metadata backfill, stable IDs and paths, durable CMS/property references, shared CMS assets, metadata versions, archive denial, private draft state, reference-safe detach, duplicate concurrency, and direct-access denial",
+    "PASS Proposals 036/037 disposable PostgreSQL: CMS/property reference persistence and reuse, metadata versions, archive denial, reference-safe cleanup, attachment/cleanup serialization, derivative-object retries, retained tombstones, and private catalog access",
   );
 }
