@@ -4,9 +4,9 @@
 
 `/admin/media` now reads CMS and property image records and their durable references from the Proposal 011/036 canonical catalog. It provides bounded search/filter/pagination, signed private previews and per-asset reference counts; the established CMS picker remains reusable across page/post/category editing and property attachment remains property-scoped. The baseline browser fixture verifies the fail-closed schema-pending state. Hardened browser checks apply Proposal 036 only to disposable PostgreSQL and verify synthetic CMS/property references. Proposal 036 remains unapplied to persistent preview and hosted environments. Cross-scope attachment, central purge, complete global byte accounting, unit media, remote import, video/document processing and operational attachments remain incomplete. Local synthetic image work is GO; persistent preview, hosted activation and production remain NO-GO. No hosted database or setting changed.
 
-## Milestone C.2 centralized media library — implementation in review
+## Milestone C.2 centralized media library — image acceptance passed
 
-This increment adds bulk CMS metadata editing, bounded unique-image storage accounting, and the Proposal 037 cleanup lifecycle. The summary reports catalog-known active source bytes by CMS/property scope, failure/archived/deletion states and complete references only when the bounded scan finishes. Provider storage totals are not available. CMS cleanup is available only for archived assets with a completed zero-reference scan and only behind the server-side `CMS_MEDIA_CLEANUP_ENABLED` gate; owner/admin fresh AAL2, database attachment locks, per-object retries and retained tombstones are required. Property deletion remains in Proposal 035. Disposable PostgreSQL and actual synthetic private-storage browser tests are added; exact-head CI remains the acceptance gate. No persistent schema or gate changed. Local synthetic implementation is in review; persistent preview, hosted activation and production remain NO-GO.
+This increment adds bulk CMS metadata editing, bounded unique-image storage accounting, and the Proposal 037 cleanup lifecycle. The summary reports catalog-known active source bytes by CMS/property scope, failure/archived/deletion states and complete references only when the bounded scan finishes. Provider storage totals are not available. CMS cleanup is available only for archived assets with a completed zero-reference scan and only behind the server-side `CMS_MEDIA_CLEANUP_ENABLED` gate; owner/admin fresh AAL2, database attachment locks, per-object retries and retained tombstones are required. Property deletion remains in Proposal 035. Exact-head CI [run 52708923507](https://github.com/geezlesocial/urban-staycation/actions/runs/52708923507) passed baseline and hardened browser acceptance using synthetic private Storage, disposable PostgreSQL lifecycle/concurrency checks, static checks, native checks, production build, and Windows validation. The browser flow covered CMS image upload/reference reuse, bulk metadata, archive/restore, cleanup of an archived unreferenced image, retained tombstones and private-object denial after removal. No persistent schema or gate changed. Local synthetic image-based C.2 is GO; persistent preview, hosted activation and production remain NO-GO.
 
 ## Milestone B property gallery — isolated synthetic acceptance passed
 
@@ -26,14 +26,14 @@ preview, hosted activation and production remain NO-GO.
 
 ## Current checkpoint — 2026-12-30
 
-**Code:** commit `68a4ae11c1ced234ad0cab020a2a70d10507cac9`; exact-head
-GitHub Actions run [52682668036](https://github.com/geezlesocial/urban-staycation/actions/runs/52682668036)
+**C.2 implementation code:** commit `dfecc1cf1f61ea053f94024c6e36757a27f2837e`; exact-head
+GitHub Actions run [52708923507](https://github.com/geezlesocial/urban-staycation/actions/runs/52708923507)
 passed both jobs, including secret scanning, dependency advisories, TypeScript,
 ESLint, unit/routing/authorization tests, disposable PostgreSQL, production
-build, native exports/type checks, isolated browser acceptance, and Windows
-lifecycle/credential validation. The final code change links the property
-editor to the shared media inventory and clarifies the gated property gallery
-workflow. It does not add central cross-context writes or change media gates.
+build, native exports/type checks, baseline and hardened isolated browser
+acceptance, and Windows lifecycle/credential validation. The image-based C.2
+flow passed with synthetic private Storage. It does not add cross-context
+property writes or change persistent media gates.
 **Operator preview:** the operator reports successful fresh synthetic-owner
 password and TOTP authentication, administrator dashboard rendering after hard
 refresh, anonymous and ordinary-renter admin-route denial, and an empty state
