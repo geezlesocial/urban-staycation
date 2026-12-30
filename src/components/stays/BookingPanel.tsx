@@ -196,6 +196,25 @@ export function BookingPanel({
                 />
                 <span className="min-w-0 flex-1">
                   <span className="block font-semibold">{u.name}</span>
+                  {(u.gallery[0]?.url || stay.coverImage) && (
+                    <span className="mt-2 flex items-center gap-2">
+                      <img
+                        src={u.coverImage ?? u.gallery[0]?.url ?? stay.coverImage ?? ""}
+                        alt={
+                          u.coverImage || u.gallery.length
+                            ? `Photo of ${u.name}`
+                            : `Property-level photo for ${u.name}`
+                        }
+                        loading="lazy"
+                        className="h-12 w-16 rounded-md object-cover"
+                      />
+                      <span className="text-[11px] text-muted-foreground">
+                        {u.gallery.length
+                          ? "Photos of this unit"
+                          : "Property-level photo · not unit-specific"}
+                      </span>
+                    </span>
+                  )}
                   <span className="block text-xs text-muted-foreground">
                     {u.bedSummary ?? `${u.beds} beds`} · sleeps {u.maxGuests}
                   </span>

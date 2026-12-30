@@ -10,7 +10,7 @@ export const mediaUploadSessionSchema = z
   .object({
     version: z.literal(1),
     id: z.uuid(),
-    purpose: z.enum(["cms-image", "property-image"]),
+    purpose: z.enum(["cms-image", "property-image", "unit-image"]),
     actorId: z.uuid(),
     bucket: z.enum(["cms-media", "property-images"]),
     objectPath: z.string().min(1).max(200),
@@ -20,13 +20,17 @@ export const mediaUploadSessionSchema = z
     issuedAt: z.number().int().positive(),
     expiresAt: z.number().int().positive(),
     resourceId: z.uuid().optional(),
+    propertyId: z.uuid().optional(),
   })
   .refine(
     (session) =>
       (session.purpose === "cms-image" && session.bucket === "cms-media" && !session.resourceId) ||
       (session.purpose === "property-image" &&
         session.bucket === "property-images" &&
-        Boolean(session.resourceId)),
+        Boolean(session.resourceId) && !session.propertyId) ||
+      (session.purpose === "unit-image" &&
+        session.bucket === "property-images" &&
+        Boolean(session.resourceId && session.propertyId)),
     "Upload purpose does not match its storage scope.",
   )
   .refine((session) => {
@@ -36,6 +40,8 @@ export const mediaUploadSessionSchema = z
         : session.contentType === "image/png"
           ? "png"
           : "webp";
+    if (session.purpose === "unit-image")
+      return session.objectPath === `${session.propertyId}/units/${session.resourceId}/${session.id}.${extension}`;
     const prefix = session.purpose === "cms-image" ? session.actorId : session.resourceId;
     return session.objectPath === `${prefix}/${session.id}.${extension}`;
   }, "Upload object path does not match the signed identity and file type.")

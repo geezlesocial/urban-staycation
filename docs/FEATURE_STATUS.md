@@ -1,5 +1,23 @@
 # Feature status and administrative acceptance
 
+## Milestone D — unit-specific image media (2026-12-30)
+
+**Implemented; disposable PostgreSQL passed; browser/build exact-head CI pending.** Proposal 038
+adds unit gallery/cover versions and constraints to the existing `units` and
+`media_usage_references` model, with no second storage catalog. Its RPCs
+enforce property membership, fresh AAL2, same-property asset scope, duplicate
+reference prevention, optimistic concurrency, cover integrity and public
+publication checks. The saved unit editor supports images and camera capture,
+same-property asset reuse, previews, ordering, descriptive metadata,
+replacement and safe reference removal. Public unit details, booking selection
+and renter booking cards use unit media; property fallback is labeled. The
+existing unit type remains inherited from the property's accommodation type.
+The hardened browser scenario uploads actual synthetic PNG bytes to disposable
+private Storage and checks persistence, route delivery and replacement.
+Proposal 038 and the server upload path remain gated and unapplied to persistent
+preview/hosted databases. Video/transcoding, remote imports and external embeds
+are not implemented. No persistent setting or readiness flag changed.
+
 ## Milestone B property-gallery delta — 2026-12-30
 
 Starting from `cb71d65a6cfef5b529f6a96949c975ee72b06669`, the draft-to-saved
@@ -20,7 +38,7 @@ The protected `/admin/media` route reads CMS and property image metadata through
 
 The image-based C.2 increment adds optimistic bulk CMS category/tag updates with per-item outcomes; a bounded unique-asset inventory for active/archived, processing failures, scope bytes, references, deletion-pending and deleted tombstones; and Proposal 037 for CMS-only cleanup. Cleanup requires archived/private state, complete zero-reference evidence, owner/admin authorization and fresh AAL2, locks attachment against deletion, records each source/derivative object, retries partial storage failures, and retains catalog/audit tombstones. Property purge remains Proposal 035; CMS reuse remains within CMS references, while property assets stay property-owned. Provider-reported bucket totals and orphan objects without catalog/session evidence are not claimed. Exact-head CI run [52718175697](https://github.com/geezlesocial/urban-staycation/actions/runs/52718175697) passed on commit `6e5c4ea3094a4678c2fa59876ae01c5af3ede8ac`, including disposable PostgreSQL race/idempotency/partial-retry checks and baseline plus hardened browser flows against actual synthetic private Storage. The browser flow verified CMS image upload and reference reuse, selection and bulk metadata updates for two distinct CMS images, archive/restore, cleanup of an archived unreferenced object, private-object denial after deletion, and retained tombstones. Proposal 037 remains proposal-only outside disposable CI; `CMS_MEDIA_CLEANUP_ENABLED` defaults off and no persistent setting changed.
 
-## Current accepted checkpoint — 2026-12-30
+## Last accepted checkpoint before Milestone D (2026-12-30)
 
 The C.2 implementation checkpoint is
 `6e5c4ea3094a4678c2fa59876ae01c5af3ede8ac`; exact-head Actions run

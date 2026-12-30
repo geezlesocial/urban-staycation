@@ -85,6 +85,33 @@ function Bookings() {
       const { data, error } = await query.range(page * size, (page + 1) * size);
       if (error) throw error;
       const rows = data ?? [];
+      const publicUnitMedia = new Map<string, { url: string; alt: string }[]>();
+      const galleryRpc = supabase as unknown as {
+        rpc: (
+          name: string,
+          args: Record<string, unknown>,
+        ) => Promise<{ data: unknown; error: { message?: string } | null }>;
+      };
+      await Promise.all(
+        [
+          ...new Set(rows.flatMap((booking) => booking.booking_units.map((unit) => unit.unit_id))),
+        ].map(async (unitId) => {
+          try {
+            const result = await galleryRpc.rpc("unit_gallery_items", { p_unit: unitId });
+            if (result.error || !Array.isArray(result.data)) return;
+            const images = result.data.flatMap((entry): { url: string; alt: string }[] => {
+              if (!entry || typeof entry !== "object") return [];
+              const item = entry as Record<string, unknown>;
+              return typeof item["public_url"] === "string" && typeof item["alt_text"] === "string"
+                ? [{ url: item["public_url"], alt: item["alt_text"] }]
+                : [];
+            });
+            publicUnitMedia.set(unitId, images);
+          } catch {
+            // Unit media is an optional managed contract; booking history remains usable if absent.
+          }
+        }),
+      );
       const operations = await readGuestUnitOperations(rows);
       const requestsByBooking = new Map<string, GuestUnitServiceRequest[]>();
       for (const request of operations.requests) {
@@ -94,6 +121,12 @@ function Bookings() {
       }
       return rows.map((booking) => ({
         ...booking,
+        unitMedia: Object.fromEntries(
+          booking.booking_units.map((unit) => [
+            unit.unit_id,
+            publicUnitMedia.get(unit.unit_id) ?? [],
+          ]),
+        ),
         unitReadiness: operations.readinessByBooking[booking.id] ?? null,
         serviceRequests: requestsByBooking.get(booking.id) ?? [],
       }));
@@ -207,6 +240,23 @@ function Bookings() {
                         </time>
                       </p>
                     )}
+                    {b.booking_units.map((unit) => {
+                      const photos = b.unitMedia[unit.unit_id] ?? [];
+                      const photo = photos[0];
+                      return photo ? (
+                        <figure key={unit.unit_id} className="mt-3 flex items-center gap-2">
+                          <img
+                            src={photo.url}
+                            alt={photo.alt}
+                            loading="lazy"
+                            className="h-14 w-20 rounded-lg object-cover"
+                          />
+                          <figcaption className="text-xs text-muted-foreground">
+                            Published photo of {unit.unit_name}
+                          </figcaption>
+                        </figure>
+                      ) : null;
+                    })}
                     {guestUnitOperationsReady() && b.unitReadiness && (
                       <p className="mt-2 text-sm" aria-label="Stay readiness">
                         {b.unitReadiness.readiness === "ready"

@@ -211,6 +211,454 @@ const photoUploadRequestSchema = z.object({
   type: z.string().trim().min(1).max(100),
 });
 
+const unitPhotoUploadRequestSchema = z.object({
+  unitId: z.uuid(),
+  propertyId: z.uuid(),
+  name: z.string().trim().min(1).max(255),
+  size: z.number().int().positive(),
+  type: z.string().trim().min(1).max(100),
+});
+
+const unitPhotoName = z
+  .string()
+  .regex(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.(jpg|png|webp)$/i);
+const unitObjectPath = z
+  .string()
+  .regex(/^[a-f0-9-]{36}\/units\/[a-f0-9-]{36}\/[a-f0-9-]{36}\.(jpg|png|webp)$/i);
+const unitGalleryRowSchema = z.object({
+  unit_id: z.uuid(),
+  asset_id: z.uuid(),
+  object_path: unitObjectPath.or(
+    z.string().regex(/^[a-f0-9-]{36}\/[a-f0-9-]{36}\.(jpg|png|webp)$/i),
+  ),
+  title: z.string().max(180),
+  category: z.string().max(40),
+  alt_text: z.string().max(120),
+  caption: z.string().max(2000),
+  position: z.number().int().nonnegative(),
+  is_cover: z.boolean(),
+  public_url: z.string().nullable(),
+});
+const unitGalleryResultSchema = z.object({
+  media_gallery_version: z.number().int().positive(),
+  already_attached: z.boolean().optional(),
+  asset_id: z.uuid().optional(),
+});
+
+function unitScopedObjectPath(propertyId: string, unitId: string, name: string) {
+  return unitPhotoName.safeParse(name).success &&
+    /^[a-f0-9-]{36}$/i.test(propertyId) &&
+    /^[a-f0-9-]{36}$/i.test(unitId)
+    ? `${propertyId}/units/${unitId}/${name}`
+    : null;
+}
+
+function unitUploadStoragePath(unitId: string, objectPath: string) {
+  if (!unitObjectPath.safeParse(objectPath).success) return false;
+  const parts = objectPath.split("/");
+  return parts[2]?.toLowerCase() === unitId.toLowerCase();
+}
+
+async function unitGalleryRpc(caller: Caller, name: string, args: Record<string, unknown>) {
+  const result = await (caller.supabase as unknown as GalleryRpcClient).rpc(name, args);
+  if (result.error) {
+    if (result.error.message?.includes("UNIT_GALLERY_STALE_VERSION"))
+      throw new Error("This unit gallery changed in another session. Refresh and try again.");
+    if (result.error.message?.includes("FORBIDDEN"))
+      throw new Error("You no longer have permission to manage this unit gallery.");
+    throw new Error("The unit gallery was not changed. Refresh and check its current state.");
+  }
+  return result.data;
+}
+
+export async function createUnitPhotoUpload(caller: Caller, input: unknown) {
+  await requireStaff(caller, "properties");
+  if (!uploadsEnabled())
+    throw new Error("Unit uploads are disabled until private storage is approved.");
+  limitActions("mutation", caller.userId, 30, "unit-media");
+  const request = unitPhotoUploadRequestSchema.parse(input);
+  const metadataError = propertyImageMetadataError({
+    name: request.name,
+    size: request.size,
+    type: request.type,
+  });
+  if (metadataError) throw new Error(metadataError);
+  const storage = propertyMediaStorageClient();
+  const bucket = await storage.storage.getBucket("property-images");
+  if (
+    bucket.error ||
+    !bucket.data ||
+    bucket.data.public !== false ||
+    bucket.data.file_size_limit !== mediaUploadMaxBytes ||
+    bucket.data.allowed_mime_types?.slice().sort().join(",") !==
+      ["image/jpeg", "image/png", "image/webp"].join(",")
+  )
+    throw new Error("Unit uploads need the verified private property-images bucket.");
+  const ext = request.name.toLowerCase().split(".").pop();
+  if (ext !== "jpg" && ext !== "jpeg" && ext !== "png" && ext !== "webp")
+    throw new Error("Choose a JPEG, PNG or WebP image.");
+  const extension = ext === "jpeg" ? "jpg" : ext;
+  const id = crypto.randomUUID();
+  const name = `${id}.${extension}`;
+  const objectPath = unitScopedObjectPath(request.propertyId, request.unitId, name);
+  if (!objectPath) throw new Error("The unit upload path is invalid.");
+  const now = Date.now();
+  const originalName = (request.name.split(/[\\/]/).pop() ?? "image").slice(0, 180);
+  const ticket = issueMediaUploadTicket({
+    version: 1,
+    id,
+    purpose: "unit-image",
+    actorId: caller.userId,
+    bucket: "property-images",
+    objectPath,
+    originalName,
+    contentType: request.type as "image/jpeg" | "image/png" | "image/webp",
+    size: request.size,
+    issuedAt: now,
+    expiresAt: now + 30 * 60 * 1000,
+    resourceId: request.unitId,
+    propertyId: request.propertyId,
+  });
+  await unitGalleryRpc(caller, "unit_gallery_begin_upload", {
+    p_session: id,
+    p_unit: request.unitId,
+    p_object_path: objectPath,
+    p_name: originalName,
+    p_mime: request.type,
+    p_size: request.size,
+    p_ticket_hash: createHash("sha256").update(ticket).digest("hex"),
+    p_expires_at: new Date(now + 30 * 60 * 1000).toISOString(),
+  });
+  const { data, error } = await storage.storage
+    .from("property-images")
+    .createSignedUploadUrl(objectPath, { upsert: false });
+  if (error || !data) throw new Error("Private image storage is unavailable. Try again later.");
+  return { name, token: data.token, ticket };
+}
+
+const unitPhotoConfirmationSchema = z.object({
+  ticket: z.string().min(1).max(4096),
+  alt: z.string().trim().min(1).max(120),
+  title: z.string().trim().max(180).default(""),
+  caption: z.string().trim().max(2000).default(""),
+  category: z.enum(["general", "exterior", "interior", "bedroom", "bathroom", "amenity", "view"]),
+  expectedVersion: z.number().int().positive(),
+  replaceAssetId: z.uuid().optional(),
+});
+
+export async function confirmUnitPhotoUpload(caller: Caller, input: unknown) {
+  await requireStaff(caller, "properties");
+  if (!uploadsEnabled())
+    throw new Error("Unit uploads are disabled until private storage is approved.");
+  limitActions("mutation", caller.userId, 30, "unit-media");
+  const request = unitPhotoConfirmationSchema.parse(input);
+  const session = verifyMediaUploadTicket(request.ticket, {
+    actorId: caller.userId,
+    purpose: "unit-image",
+  });
+  if (
+    session.bucket !== "property-images" ||
+    !session.resourceId ||
+    !session.propertyId ||
+    unitScopedObjectPath(
+      session.propertyId,
+      session.resourceId,
+      session.objectPath.split("/").at(-1) ?? "",
+    ) !== session.objectPath
+  )
+    throw new Error("This upload is not authorized for the selected accommodation unit.");
+  const ticketHash = createHash("sha256").update(request.ticket).digest("hex");
+  const existing = await unitGalleryRpc(caller, "unit_gallery_get_finalized_upload", {
+    p_session: session.id,
+    p_ticket_hash: ticketHash,
+  });
+  if (existing !== null) {
+    const done = unitGalleryResultSchema.parse(existing);
+    return { assetId: done.asset_id, version: done.media_gallery_version };
+  }
+  const storage = propertyMediaStorageClient();
+  const { data: object, error } = await storage.storage
+    .from("property-images")
+    .download(session.objectPath);
+  if (error || !object)
+    throw new Error("The uploaded image could not be verified. Retry the upload.");
+  let actualType: string;
+  try {
+    const actualExtension = imageType(new Uint8Array(await object.slice(0, 12).arrayBuffer()));
+    actualType = `image/${actualExtension === "jpg" ? "jpeg" : actualExtension}`;
+  } catch {
+    await storage.storage.from("property-images").remove([session.objectPath]);
+    throw new Error("The uploaded file is not a supported image.");
+  }
+  if (
+    object.size !== session.size ||
+    object.size > mediaUploadMaxBytes ||
+    actualType !== session.contentType
+  ) {
+    await storage.storage.from("property-images").remove([session.objectPath]);
+    throw new Error("The uploaded image failed size or file-signature verification.");
+  }
+  const imageBuffer = Buffer.from(await object.arrayBuffer());
+  const sanitized = await decodeAndSanitizeImage(imageBuffer, session.contentType);
+  const claimed = await trustedGalleryRpc("unit_gallery_claim_upload_finalization", {
+    p_actor: caller.userId,
+    p_session: session.id,
+    p_ticket_hash: ticketHash,
+  });
+  if (claimed !== true)
+    throw new Error("This image upload is already being verified. Refresh the unit gallery.");
+  const replaced = await storage.storage
+    .from("property-images")
+    .upload(session.objectPath, sanitized.output, {
+      contentType: session.contentType,
+      upsert: true,
+      cacheControl: "3600",
+    });
+  if (replaced.error) throw new Error("The sanitized image could not be saved to private storage.");
+  const stored = await storage.storage.from("property-images").download(session.objectPath);
+  const outputHash = createHash("sha256").update(sanitized.output).digest("hex");
+  if (
+    stored.error ||
+    !stored.data ||
+    stored.data.size !== sanitized.output.length ||
+    createHash("sha256")
+      .update(Buffer.from(await stored.data.arrayBuffer()))
+      .digest("hex") !== outputHash
+  )
+    throw new Error("Private storage did not preserve the verified image bytes.");
+  const result = unitGalleryResultSchema.parse(
+    await trustedGalleryRpc("unit_gallery_finalize_upload", {
+      p_actor: caller.userId,
+      p_session: session.id,
+      p_ticket_hash: ticketHash,
+      p_input_size: session.size,
+      p_output_size: sanitized.output.length,
+      p_sha: outputHash,
+      p_width: sanitized.width,
+      p_height: sanitized.height,
+      p_expected_version: request.expectedVersion,
+      p_alt: request.alt,
+      p_title: request.title,
+      p_caption: request.caption,
+      p_category: request.category,
+      p_replace_asset: request.replaceAssetId ?? null,
+    }),
+  );
+  securityEvent("staff_write", request.replaceAssetId ? "unit_image_replace" : "unit_image_upload");
+  return { assetId: result.asset_id, version: result.media_gallery_version };
+}
+
+export const unitGalleryMutationSchema = z.object({
+  unitId: z.uuid(),
+  expectedVersion: z.number().int().positive(),
+  action: z.enum(["attach", "update_metadata", "reorder", "select_cover", "remove"]),
+  assetId: z.uuid().optional(),
+  assetIds: z.array(z.uuid()).min(1).max(50).optional(),
+  orderedAssetIds: z.array(z.uuid()).max(100).optional(),
+  position: z.number().int().min(0).max(99).optional(),
+  title: z.string().trim().max(180).optional(),
+  alt: z.string().trim().min(1).max(120).optional(),
+  caption: z.string().trim().max(2000).optional(),
+  category: z
+    .enum(["general", "exterior", "interior", "bedroom", "bathroom", "amenity", "view"])
+    .optional(),
+});
+
+export async function manageUnitGallery(caller: Caller, input: unknown) {
+  await requireStaff(caller, "properties");
+  if (!uploadsEnabled()) throw new Error("Unit gallery management is not enabled on this server.");
+  limitActions("mutation", caller.userId, 60, "unit-gallery");
+  const request = unitGalleryMutationSchema.parse(input);
+  const result = unitGalleryResultSchema.parse(
+    await unitGalleryRpc(caller, "unit_gallery_manage", {
+      p_unit: request.unitId,
+      p_expected_version: request.expectedVersion,
+      p_action: request.action,
+      p_asset: request.assetId ?? null,
+      p_asset_ids: request.assetIds ?? null,
+      p_ordered_assets: request.orderedAssetIds ?? null,
+      p_position: request.position ?? null,
+      p_title: request.title ?? null,
+      p_category: request.category ?? null,
+      p_alt: request.alt ?? null,
+      p_caption: request.caption ?? null,
+    }),
+  );
+  securityEvent("staff_write", `unit_gallery_${request.action}`);
+  return result;
+}
+
+export type UnitGalleryItem = {
+  assetId: string;
+  url: string | null;
+  title: string;
+  category: string;
+  alt: string;
+  caption: string;
+  position: number;
+  isCover: boolean;
+};
+export type UnitAttachableAsset = {
+  assetId: string;
+  url: string | null;
+  title: string;
+  category: string;
+  alt: string;
+  caption: string;
+};
+
+async function cleanupExpiredUnitUploads(caller: Caller, unitId: string) {
+  if (!uploadsEnabled()) return;
+  try {
+    const sessions = expiredUploadSchema.parse(
+      await unitGalleryRpc(caller, "unit_gallery_expired_uploads", { p_unit: unitId }),
+    );
+    const storage = propertyMediaStorageClient().storage.from("property-images");
+    for (const session of sessions) {
+      if (!unitUploadStoragePath(unitId, session.object_path)) continue;
+      const removed = await storage.remove([session.object_path]);
+      if (removed.error) continue;
+      await unitGalleryRpc(caller, "unit_gallery_complete_expired_upload", {
+        p_session: session.session_id,
+      }).catch(() => false);
+    }
+  } catch {
+    // An unavailable cleanup contract must not hide otherwise-readable gallery state.
+  }
+}
+
+export async function getUnitGallery(caller: Caller, unitId: unknown) {
+  await requireStaff(caller, "properties");
+  const id = z.uuid().parse(unitId);
+  await cleanupExpiredUnitUploads(caller, id);
+  const rows = z
+    .array(unitGalleryRowSchema)
+    .parse(await unitGalleryRpc(caller, "unit_gallery_items", { p_unit: id }));
+  const version = z
+    .number()
+    .int()
+    .positive()
+    .parse(await unitGalleryRpc(caller, "unit_gallery_version", { p_unit: id }));
+  const privatePaths = rows.filter((row) => !row.public_url).map((row) => row.object_path);
+  const signed = new Map<string, string>();
+  if (privatePaths.length && uploadsEnabled()) {
+    const client = propertyMediaStorageClient();
+    const result = await client.storage.from("property-images").createSignedUrls(privatePaths, 600);
+    for (const item of result.data ?? [])
+      if (item.path && item.signedUrl) signed.set(item.path, item.signedUrl);
+  }
+  return {
+    available:
+      rows.length === 0 ||
+      rows.every((row) => Boolean(row.public_url) || signed.has(row.object_path)),
+    enabled: uploadsEnabled(),
+    version,
+    items: rows.map(
+      (row) =>
+        ({
+          assetId: row.asset_id,
+          url: row.public_url ?? signed.get(row.object_path) ?? null,
+          title: row.title,
+          category: row.category,
+          alt: row.alt_text,
+          caption: row.caption,
+          position: row.position,
+          isCover: row.is_cover,
+        }) satisfies UnitGalleryItem,
+    ),
+  };
+}
+
+export async function listUnitAttachableAssets(caller: Caller, input: unknown) {
+  await requireStaff(caller, "properties");
+  const request = z
+    .object({ unitId: z.uuid(), search: z.string().trim().max(100).default("") })
+    .parse(input);
+  if (!uploadsEnabled()) return { enabled: false, items: [] as Array<UnitAttachableAsset> };
+  const rows = z
+    .array(
+      z.object({
+        asset_id: z.uuid(),
+        title: z.string().max(180),
+        category: z.string().max(40),
+        alt_text: z.string().max(120),
+        caption: z.string().max(2000),
+        object_path: z.string().min(1).max(512),
+      }),
+    )
+    .parse(
+      await unitGalleryRpc(caller, "unit_gallery_available_assets", {
+        p_unit: request.unitId,
+        p_search: request.search,
+      }),
+    );
+  const storage = propertyMediaStorageClient().storage.from("property-images");
+  const previews = await storage.createSignedUrls(
+    rows.map((row) => row.object_path),
+    600,
+  );
+  const signed = new Map(
+    (previews.data ?? []).flatMap((item) =>
+      item.path && item.signedUrl ? [[item.path, item.signedUrl] as const] : [],
+    ),
+  );
+  return {
+    enabled: true,
+    items: rows.map((row): UnitAttachableAsset => ({
+      assetId: row.asset_id,
+      title: row.title,
+      category: row.category,
+      alt: row.alt_text,
+      caption: row.caption,
+      url: signed.get(row.object_path) ?? null,
+    })),
+  };
+}
+
+export async function publicUnitPhoto(params: unknown) {
+  const invalid = () => new Response(null, { status: 404 });
+  const value = z.object({ unitId: z.uuid(), name: unitPhotoName }).safeParse(params);
+  if (!value.success || !propertyMediaServerReady()) return invalid();
+  const result = await (publicClient() as unknown as GalleryRpcClient).rpc(
+    "unit_gallery_public_asset",
+    {
+      p_unit: value.data.unitId,
+      p_name: value.data.name,
+    },
+  );
+  const rows = z
+    .array(z.object({ object_path: z.string(), is_demo: z.boolean() }))
+    .max(1)
+    .safeParse(result.data);
+  if (result.error || !rows.success || rows.data.length !== 1) return invalid();
+  const row = rows.data[0]!;
+  if (row.is_demo && !includeDemoData()) return invalid();
+  const path = row.object_path.split("/");
+  if (!(
+    (path.length === 2 && path[1] === value.data.name && /^[a-f0-9-]{36}$/i.test(path[0] ?? "")) ||
+    (path.length === 4 &&
+      path[1] === "units" &&
+      path[2] === value.data.unitId &&
+      path[3] === value.data.name &&
+      /^[a-f0-9-]{36}$/i.test(path[0] ?? ""))
+  ))
+    return invalid();
+  const { data: file } = await propertyMediaStorageClient()
+    .storage.from("property-images")
+    .download(row.object_path);
+  if (!file) return invalid();
+  return new Response(file, {
+    headers: {
+      "Content-Type": value.data.name.endsWith(".jpg")
+        ? "image/jpeg"
+        : `image/${value.data.name.split(".").pop()}`,
+      "Cache-Control": "private, no-cache",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "default-src 'none'",
+    },
+  });
+}
+
 export async function createPhotoUpload(caller: Caller, input: unknown) {
   await requireStaff(caller, "properties");
   if (!uploadsEnabled()) throw new Error("Property uploads disabled");

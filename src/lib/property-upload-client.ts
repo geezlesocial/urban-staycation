@@ -18,6 +18,27 @@ export function signedPhotoUploadUrl(
   );
 }
 
+export function signedUnitPhotoUploadUrl(
+  baseUrl: string,
+  propertyId: string,
+  unitId: string,
+  target: SignedPhotoUpload,
+) {
+  if (
+    !propertyIdPattern.test(propertyId) ||
+    !propertyIdPattern.test(unitId) ||
+    !photoNamePattern.test(target.name) ||
+    !target.token
+  )
+    throw new Error("The unit image upload authorization is invalid. Request a new upload.");
+  return signedStorageUploadUrl(
+    baseUrl,
+    "property-images",
+    `${propertyId}/units/${unitId}/${target.name}`,
+    target.token,
+  );
+}
+
 const contentMediaPathPattern =
   /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.(jpg|png|webp)$/i;
 

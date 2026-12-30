@@ -10,6 +10,12 @@ import {
   createPhotoUpload,
   managePropertyGallery,
   propertyGalleryMutationSchema,
+  createUnitPhotoUpload,
+  confirmUnitPhotoUpload,
+  getUnitGallery,
+  manageUnitGallery,
+  unitGalleryMutationSchema,
+  listUnitAttachableAssets,
 } from "./media.server";
 import { reportFilter } from "./reports";
 import { report } from "./reports.server";
@@ -63,6 +69,52 @@ export const cleanupPropertyGalleryMedia = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(z.object({ propertyId: z.uuid() }))
   .handler(({ context, data }) => cleanupPropertyGallery(context, data.propertyId));
+export const requestUnitPhotoUpload = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    z.object({
+      unitId: z.uuid(),
+      propertyId: z.uuid(),
+      name: z.string().trim().min(1).max(255),
+      size: z.number().int().positive(),
+      type: z.string().trim().min(1).max(100),
+    }),
+  )
+  .handler(({ context, data }) => createUnitPhotoUpload(context, data));
+export const confirmUnitPhoto = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    z.object({
+      ticket: z.string().min(1).max(4096),
+      alt: z.string().trim().min(1).max(120),
+      title: z.string().trim().max(180).default(""),
+      caption: z.string().trim().max(2000).default(""),
+      category: z.enum([
+        "general",
+        "exterior",
+        "interior",
+        "bedroom",
+        "bathroom",
+        "amenity",
+        "view",
+      ]),
+      expectedVersion: z.number().int().positive(),
+      replaceAssetId: z.uuid().optional(),
+    }),
+  )
+  .handler(({ context, data }) => confirmUnitPhotoUpload(context, data));
+export const mutateUnitGallery = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(unitGalleryMutationSchema)
+  .handler(({ context, data }) => manageUnitGallery(context, data));
+export const getUnitGalleryFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(z.object({ unitId: z.uuid() }))
+  .handler(({ context, data }) => getUnitGallery(context, data.unitId));
+export const getUnitAttachableAssetsFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(z.object({ unitId: z.uuid(), search: z.string().trim().max(100).default("") }))
+  .handler(({ context, data }) => listUnitAttachableAssets(context, data));
 
 export const getStaff = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

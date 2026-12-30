@@ -6,10 +6,26 @@
 
 **Branch:** `feature/platform-foundation-admin`
 
-**Implementation checkpoint:** `6e5c4ea3094a4678c2fa59876ae01c5af3ede8ac`
+**Last accepted pre-D checkpoint:** `6e5c4ea3094a4678c2fa59876ae01c5af3ede8ac`
 
-**Exact-head CI:** [run `52718175697`](https://github.com/geezlesocial/urban-staycation/actions/runs/52718175697), passed for `6e5c4ea3094a4678c2fa59876ae01c5af3ede8ac`
+**Pre-D exact-head CI:** [run `52718175697`](https://github.com/geezlesocial/urban-staycation/actions/runs/52718175697), passed for `6e5c4ea3094a4678c2fa59876ae01c5af3ede8ac`
 **Local preview:** existing Codespace `potential-orbit-jj6rvwqjpvj4f4rg`; synthetic data only.
+
+### Milestone D — unit-specific image galleries (2026-12-30)
+
+Proposal 038 extends the existing canonical media catalog and private
+`property-images` bucket with durable unit-gallery references, a unit cover,
+metadata, optimistic gallery versions, same-property asset reuse and
+property-scoped/AAL2 management RPCs. The saved-unit editor adds image and
+camera selection, review/progress/cancel/retry, preview, reorder, metadata,
+replacement, cover selection and reference-safe detachment. Published active
+units use an allowlisted public photo route; draft and inactive units remain
+hidden, and unit cards identify a property-level fallback instead of showing
+another unit's photos. Property detail, booking selection and renter booking
+cards consume the unit gallery contract. Video, URL import and external embeds
+remain unavailable. Proposal 038 is proposal-only outside disposable CI; no
+persistent schema, storage gate, bucket or binding changed. Exact-head CI for
+the implementation commit remains the acceptance gate.
 
 ### Milestone B property-gallery update (2026-12-30)
 
@@ -25,7 +41,7 @@ storage and readiness gates remain unchanged.
 
 ### Milestone C centralized media library — image inventory increment (2026-12-30)
 
-The protected `/admin/media` hub queries CMS and property image metadata and usage references from the Proposal 011/036 canonical catalog, with bounded search/filter/pagination, signed private previews, per-asset reference counts, and explicit unavailable/partial states. Property creation/edit links to the shared inventory and its property-scoped gallery editor. CMS pages, posts and categories reuse compatible CMS-owned images; property gallery attachment retains its property-scoped contract. Proposal 036 tests cover stable IDs/paths, backfill, reference synchronization, concurrent duplicate writes, draft privacy, archive safety and direct catalog-read denial. Cross-scope CMS-to-property attachment is not accepted because Proposal 035 requires property-owned media. Proposal 036 remains unapplied to persistent preview and hosted databases. The C image-library baseline and the C.2 image-based operations acceptance are recorded below; unit and other non-image media remain future scope. No hosted database, bucket, setting, readiness gate, or binding changed.
+The protected `/admin/media` hub queries CMS and property image metadata and usage references from the Proposal 011/036 canonical catalog, with bounded search/filter/pagination, signed private previews, per-asset reference counts, and explicit unavailable/partial states. Property creation/edit links to the shared inventory and its property-scoped gallery editor. CMS pages, posts and categories reuse compatible CMS-owned images; property gallery attachment retains its property-scoped contract. Proposal 036 tests cover stable IDs/paths, backfill, reference synchronization, concurrent duplicate writes, draft privacy, archive safety and direct catalog-read denial. Cross-scope CMS-to-property attachment is not accepted because Proposal 035 requires property-owned media. Proposal 036 remains unapplied to persistent preview and hosted databases. Milestone D extends this catalog to unit image galleries; video and other non-image media remain future scope. No hosted database, bucket, setting, readiness gate, or binding changed.
 
 ### Milestone C.2 image-based acceptance passed — centralized operations and accounting
 
@@ -134,7 +150,7 @@ readiness flag is to be enabled under this documentation milestone.
 
 ## Next actionable implementation milestone
 
-Image-based C.2 acceptance passed in disposable CI. The next media milestone is Milestone D — Unit-Specific Multimedia Management, starting with unit-owned image references and unit/property authorization tests. CMS reuse remains context-compatible and property assets stay property-owned. Provider-reported usage, unknown orphan objects, unit/video/audio/document processing, URL import and private operational attachments remain outside C.2. Any hosted schema proposal remains unapplied until the managed workflow is explicitly available and separately approved.
+Milestone D implements unit-owned image references and unit/property authorization tests on the existing canonical catalog. Its disposable PostgreSQL acceptance has passed; browser/build acceptance remains pending exact-head CI. CMS reuse remains context-compatible and property assets stay property-owned. Provider-reported usage, unknown orphan objects, video/audio/document processing, URL import and private operational attachments remain outside this image milestone. After unit-image acceptance, recommend Milestone E for video processing, playback, captions/posters and branded watermark derivatives. Proposal 038 remains unapplied until the managed workflow is available and separately approved.
 
 ## Change and acceptance protocol
 

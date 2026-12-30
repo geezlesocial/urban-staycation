@@ -19,6 +19,7 @@ import { runUnitOperationalFoundationCheck } from "./unit-operational-foundation
 import { runRefundReconciliationCheck } from "./refund-reconciliation-check.mjs";
 import { runPropertyGalleryDatabaseCheck } from "./property-gallery-database-check.mjs";
 import { runMediaLibraryDatabaseCheck } from "./media-library-database-check.mjs";
+import { runUnitMediaDatabaseCheck } from "./unit-media-database-check.mjs";
 
 const root = realpathSync(tmpdir());
 const work = mkdtempSync(join(root, "urban-isolated-"));
@@ -330,11 +331,11 @@ try {
   await db`insert into auth.users(id) values(${owner}),(${guest}),(${other})`;
   assert.equal((await db`select count(*) from user_roles`)[0].count, "0");
   await db`insert into user_roles(user_id,role) values(${owner},'owner')`;
-  const asUser = (user, action) =>
+  const asUser = (user, action, aal = "aal2") =>
     db.begin(async (sql) => {
       await sql`set local role authenticated`;
       await sql`select set_config('request.jwt.claim.sub',${user},true)`;
-      await sql`select set_config('request.jwt.claim.aal','aal2',true)`;
+      await sql`select set_config('request.jwt.claim.aal',${aal},true)`;
       return action(sql);
     });
   await asUser(profileProvisioningGuest, async (sql) => {
@@ -848,6 +849,39 @@ try {
     destination,
     applyMigration: applyMediaLibraryProposal,
   });
+  const unitMediaProposal = readFileSync(
+    new URL("../docs/managed-proposals/038_unit_gallery_lifecycle.sql", import.meta.url),
+    "utf8",
+  );
+  const unitMediaProposalPath = join(work, "unit-gallery-proposal.sql");
+  writeFileSync(unitMediaProposalPath, unitMediaProposal);
+  const applyUnitMediaProposal = () =>
+    execFileSync(
+      join(process.env.PG_BIN ?? "", process.platform === "win32" ? "psql.exe" : "psql"),
+      [
+        "-X",
+        "--set=ON_ERROR_STOP=1",
+        "--host=127.0.0.1",
+        `--port=${port}`,
+        "--username=urban_qa",
+        "--dbname=postgres",
+        "--file",
+        unitMediaProposalPath,
+      ],
+      {
+        encoding: "utf8",
+        env: { ...process.env, PGPASSWORD: password, PGSSLMODE: "disable" },
+        windowsHide: true,
+      },
+    );
+  applyUnitMediaProposal();
+  applyUnitMediaProposal();
+  assert.equal(
+    (await db`select count(*)::int as count from media_schema_versions where version=4`)[0].count,
+    1,
+    "The unit media proposal must be idempotent.",
+  );
+  await runUnitMediaDatabaseCheck(db, { asUser, destination, property, unit });
   const inactiveSupport = randomUUID();
   await db`insert into auth.users(id) values(${inactiveSupport})`;
   await db`insert into user_roles(user_id,role) values(${inactiveSupport},'support')`;

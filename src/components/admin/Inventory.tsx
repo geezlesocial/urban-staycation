@@ -7,6 +7,7 @@ import { card, Field, Form, type DeskData, type Save } from "./forms";
 import { minor, number, text } from "./values";
 import { RateEditor } from "./RateEditor";
 import { PropertyGalleryEditor } from "./PropertyGalleryEditor";
+import { UnitGalleryEditor } from "./UnitGalleryEditor";
 
 type Catalog = Extract<DeskData, { section: "properties" | "units" | "pricing" }>;
 type Property = Catalog["rows"][number];
@@ -308,30 +309,56 @@ function Unit({
           })
         }
       >
-        <Field name="name" label="Unit name" value={unit?.name} />
-        <Field
-          name="price"
-          type="number"
-          step="0.01"
-          label={`Nightly price (${property.currency})`}
-          value={unit ? unit.base_price_minor / 100 : null}
-        />
-        <Field name="guests" label="Maximum guests" value={unit?.max_guests ?? 2} type="number" />
-        <Field name="rooms" label="Bedrooms" value={unit?.bedrooms ?? 1} type="number" />
-        <Field name="beds" label="Beds" value={unit?.beds ?? 1} type="number" />
-        <Field
-          name="baths"
-          label="Bathrooms"
-          value={unit?.bathrooms ?? 1}
-          type="number"
-          step="0.5"
-        />
-        <Field name="summary" label="Bed configuration" value={unit?.bed_summary} optional />
-        <label>
-          <input name="active" type="checkbox" defaultChecked={unit?.is_active ?? true} /> Available
-          to guests
-        </label>
+        <fieldset className="grid gap-3 rounded-lg border p-3 sm:grid-cols-2">
+          <legend className="px-1 text-sm font-semibold">Overview</legend>
+          <Field name="name" label="Unit name" value={unit?.name} />
+          <p className="self-center text-xs text-muted-foreground">
+            Accommodation type is inherited from this property: {property.property_type}. The
+            current unit contract does not store a separate unit category.
+          </p>
+          <Field name="summary" label="Bed configuration" value={unit?.bed_summary} optional />
+        </fieldset>
+        <fieldset className="grid gap-3 rounded-lg border p-3 sm:grid-cols-2">
+          <legend className="px-1 text-sm font-semibold">Layout and guest capacity</legend>
+          <Field name="guests" label="Maximum guests" value={unit?.max_guests ?? 2} type="number" />
+          <Field name="rooms" label="Bedrooms" value={unit?.bedrooms ?? 1} type="number" />
+          <Field name="beds" label="Beds" value={unit?.beds ?? 1} type="number" />
+          <Field
+            name="baths"
+            label="Bathrooms"
+            value={unit?.bathrooms ?? 1}
+            type="number"
+            step="0.5"
+          />
+        </fieldset>
+        <fieldset className="grid gap-3 rounded-lg border p-3 sm:grid-cols-2">
+          <legend className="px-1 text-sm font-semibold">Pricing and availability</legend>
+          <Field
+            name="price"
+            type="number"
+            step="0.01"
+            label={`Nightly price (${property.currency})`}
+            value={unit ? unit.base_price_minor / 100 : null}
+          />
+          <label className="flex items-center gap-2 self-center text-sm">
+            <input name="active" type="checkbox" defaultChecked={unit?.is_active ?? true} />
+            Active for guest booking
+          </label>
+          <p className="text-xs text-muted-foreground sm:col-span-2">
+            Reservation availability and operational readiness are validated by their existing
+            booking and unit-operations contracts. This control does not override a reservation or
+            maintenance block.
+          </p>
+        </fieldset>
       </Form>
+      {unit ? (
+        <UnitGalleryEditor unitId={unit.id} propertyId={property.id} />
+      ) : (
+        <p className="mt-3 text-xs text-muted-foreground">
+          Save this unit first. Its unit-specific image gallery will then appear in the saved unit
+          editor.
+        </p>
+      )}
     </details>
   );
 }

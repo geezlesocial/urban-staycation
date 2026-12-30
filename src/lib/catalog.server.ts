@@ -249,6 +249,52 @@ async function loadPropertyFull(slug: string) {
   return data;
 }
 
+type PublicUnitGalleryItem = {
+  asset_id: string;
+  title: string;
+  alt_text: string;
+  position: number;
+  is_cover: boolean;
+  public_url: string | null;
+};
+async function loadPublicUnitGallery(unitId: string): Promise<PublicUnitGalleryItem[]> {
+  const client = publicClient() as unknown as {
+    rpc: (
+      name: string,
+      args: Record<string, unknown>,
+    ) => Promise<{ data: unknown; error: { message?: string } | null }>;
+  };
+  try {
+    const result = await client.rpc("unit_gallery_items", { p_unit: unitId });
+    if (result.error || !Array.isArray(result.data)) return [];
+    return result.data.flatMap((entry): PublicUnitGalleryItem[] => {
+      if (!entry || typeof entry !== "object") return [];
+      const row = entry as Record<string, unknown>;
+      if (
+        typeof row["asset_id"] !== "string" ||
+        typeof row["title"] !== "string" ||
+        typeof row["alt_text"] !== "string" ||
+        typeof row["position"] !== "number" ||
+        typeof row["is_cover"] !== "boolean" ||
+        typeof row["public_url"] !== "string"
+      )
+        return [];
+      return [
+        {
+          asset_id: row["asset_id"],
+          title: row["title"],
+          alt_text: row["alt_text"],
+          position: row["position"],
+          is_cover: row["is_cover"],
+          public_url: row["public_url"],
+        },
+      ];
+    });
+  } catch {
+    return [];
+  }
+}
+
 async function calendarNights(unitIds: string[], today: string) {
   if (!unitIds.length || !isServiceRoleSupabaseKey(process.env["SUPABASE_SERVICE_ROLE_KEY"]))
     return null;
@@ -296,6 +342,12 @@ export async function loadStay(slug: string) {
       today,
     ),
   ]);
+  const unitGalleries = await Promise.all(
+    p.units
+      .filter((unit) => unit.is_active)
+      .map(async (unit) => [unit.id, await loadPublicUnitGallery(unit.id)] as const),
+  );
+  const galleryByUnit = new Map(unitGalleries);
   return {
     id: p.id,
     slug: p.slug,
@@ -341,6 +393,13 @@ export async function loadStay(slug: string) {
         bathrooms: Number(u.bathrooms),
         maxGuests: u.max_guests,
         basePriceMinor: u.base_price_minor,
+        gallery: (galleryByUnit.get(u.id) ?? []).map((image) => ({
+          url: image.public_url!,
+          alt: image.alt_text,
+          title: image.title,
+        })),
+        coverImage:
+          (galleryByUnit.get(u.id) ?? []).find((image) => image.is_cover)?.public_url ?? null,
       })),
     addons: p.addons
       .filter((a) => a.is_active)

@@ -143,6 +143,91 @@ function Gallery({ stay }: { stay: Stay }) {
   );
 }
 
+function UnitGallery({
+  unit,
+  propertyCover,
+}: {
+  unit: Stay["units"][number];
+  propertyCover: string | null;
+}) {
+  const [open, setOpen] = useState(false);
+  const hasUnitPhotos = unit.gallery.length > 0;
+  const images = hasUnitPhotos
+    ? unit.gallery
+    : propertyCover
+      ? [
+          {
+            url: propertyCover,
+            alt: `${unit.name} — property-level photo`,
+            title: "Property photo",
+          },
+        ]
+      : [];
+  const cover = unit.coverImage ? images.find((image) => image.url === unit.coverImage) : images[0];
+  if (!cover)
+    return (
+      <p className="mt-3 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
+        No unit photos are published.
+      </p>
+    );
+  return (
+    <>
+      <button
+        type="button"
+        className="mt-3 grid w-full gap-1 text-left"
+        onClick={() => setOpen(true)}
+        aria-label={`Open ${hasUnitPhotos ? "unit" : "property-level fallback"} photos for ${unit.name}`}
+      >
+        <PropertyMedia
+          src={cover.url}
+          alt={cover.alt}
+          loading="lazy"
+          className="aspect-[16/9] w-full rounded-xl object-cover"
+        />
+        <span className="text-xs text-muted-foreground">
+          {hasUnitPhotos
+            ? `${unit.gallery.length} unit photo${unit.gallery.length === 1 ? "" : "s"}`
+            : "Property-level photo · not a unit-specific image"}
+        </span>
+      </button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-w-5xl border-0 bg-navy p-2 text-navy-foreground sm:p-4">
+          <DialogTitle>
+            {hasUnitPhotos ? `${unit.name} photos` : `${unit.name} · property-level fallback`}
+          </DialogTitle>
+          <DialogDescription>
+            {hasUnitPhotos
+              ? "Published images attached to this unit."
+              : "This image belongs to the property, not specifically to this unit."}
+          </DialogDescription>
+          <Carousel opts={{ loop: images.length > 1 }} className="mx-auto w-full">
+            <CarouselContent>
+              {images.map((image) => (
+                <CarouselItem key={image.url}>
+                  <figure>
+                    <PropertyMedia
+                      src={image.url}
+                      alt={image.alt}
+                      className="max-h-[75vh] w-full rounded-lg object-contain"
+                    />
+                    <figcaption className="mt-2 text-center text-sm">{image.alt}</figcaption>
+                  </figure>
+                </CarouselItem>
+              ))}
+            </CarouselContent>
+            {images.length > 1 && (
+              <>
+                <CarouselPrevious className="left-2 text-foreground" />
+                <CarouselNext className="right-2 text-foreground" />
+              </>
+            )}
+          </Carousel>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
 function SaveButton({ propertyId }: { propertyId: string }) {
   const { user } = useAuth();
   const qc = useQueryClient();
@@ -277,6 +362,7 @@ function StayPage() {
                 <li key={u.id} className="rounded-2xl border border-border bg-card p-5">
                   <BedDouble className="h-5 w-5 text-primary" aria-hidden="true" />
                   <h3 className="mt-3 font-sans text-base font-bold">{u.name}</h3>
+                  <UnitGallery unit={u} propertyCover={stay.coverImage} />
                   <p className="mt-1 text-sm text-muted-foreground">
                     {u.bedrooms === 0
                       ? "Studio"

@@ -173,6 +173,7 @@ try {
       "035_property_gallery_lifecycle.sql",
       "036_central_media_library_bridge.sql",
       "037_central_cms_media_cleanup.sql",
+      "038_unit_gallery_lifecycle.sql",
     ]) {
       await database.unsafe(
         readFileSync(new URL("../docs/managed-proposals/" + proposal, import.meta.url), "utf8"),
@@ -183,9 +184,11 @@ try {
   log(hardenedContract ? "hardened proposed database contract loaded" : "baseline database loaded");
   const destination = randomUUID();
   const property = randomUUID();
+  const primaryUnit = randomUUID();
   await database`insert into destinations(id,name,slug,country,timezone) values(${destination},'QA','qa','Test','UTC')`;
   await database`insert into properties(id,name,slug,property_type,destination_id,timezone,currency) values(${property},'QA stay','qa-stay','loft',${destination},'UTC','PHP')`;
-  await database`insert into units(property_id,name,base_price_minor) values(${property},'QA unit',10000)`;
+  await database`insert into units(id,property_id,name,base_price_minor)
+    values(${primaryUnit},${property},'QA unit',10000)`;
   await database`update properties set status='published',is_featured=true where id=${property}`;
   rateServer = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
@@ -1228,6 +1231,216 @@ try {
             "secure upload, durable metadata, cover selection, reorder, fullscreen preview, replacement, reference-safe removal, unsafe-file rejection and public listing render passed",
           );
         }
+      }
+      if (path === "/admin/units" && width === 390 && hardenedContract) {
+        step = "unit-specific synthetic image upload and private storage persistence";
+        const propertyPanel = panel.locator("details").filter({ hasText: "QA stay" }).first();
+        await propertyPanel.locator("summary").first().click();
+        const unitEditor = propertyPanel.locator("details").filter({ hasText: "QA unit" }).last();
+        await unitEditor.locator("summary").first().click();
+        const unitGallery = unitEditor.getByRole("region", { name: "Unit image gallery" });
+        await unitGallery.waitFor();
+        assert.equal(
+          await unitGallery.getByLabel("Capture unit image with camera").getAttribute("capture"),
+          "environment",
+          "The unit media form must expose the mobile rear-camera picker hint.",
+        );
+        const coverBytes = onePixelPng(34, 126, 121);
+        const roomBytes = onePixelPng(190, 152, 96);
+        await unitGallery.getByLabel("Choose images").setInputFiles([
+          { name: "browser-unit-cover.png", mimeType: "image/png", buffer: coverBytes },
+          { name: "browser-unit-room.png", mimeType: "image/png", buffer: roomBytes },
+        ]);
+        await unitGallery
+          .getByLabel("Alternative text for browser-unit-cover.png")
+          .fill("Synthetic unit cover");
+        await unitGallery
+          .getByLabel("Alternative text for browser-unit-room.png")
+          .fill("Synthetic unit bedroom");
+        await unitGallery.getByLabel("Category for browser-unit-room.png").selectOption("bedroom");
+        await unitGallery.getByRole("button", { name: "Upload reviewed images" }).click();
+        await unitGallery
+          .getByText("Saved 2 unit images.", { exact: true })
+          .waitFor({ timeout: 45000 });
+        let uploadedUnitRows = await database`
+          select r.id as reference_id,r.asset_id,r.alt_text,r.target_category,r.position,
+            a.object_path,a.category as catalog_category
+          from public.media_usage_references r join public.media_assets a on a.id=r.asset_id
+          where r.target_kind='unit' and r.slot_key='unit-gallery' and r.unit_id=${primaryUnit}
+            and r.alt_text in ('Synthetic unit cover','Synthetic unit bedroom')
+          order by r.position
+        `;
+        assert.equal(
+          uploadedUnitRows.length,
+          2,
+          "Both selected unit images must save as canonical assets.",
+        );
+        assert.deepEqual(
+          uploadedUnitRows.map((row) => row.position),
+          [0, 1],
+        );
+        assert.equal(
+          uploadedUnitRows.find((row) => row.alt_text === "Synthetic unit bedroom").target_category,
+          "bedroom",
+        );
+        assert.equal(
+          uploadedUnitRows.find((row) => row.alt_text === "Synthetic unit bedroom")
+            .catalog_category,
+          "interior",
+          "The detailed unit category must map to an allowed shared-catalog category.",
+        );
+        for (const row of uploadedUnitRows) {
+          const stored = await auth.storage.from("property-images").download(row.object_path);
+          assert.equal(
+            stored.error,
+            null,
+            "The unit image was not saved to private property storage.",
+          );
+          assert(stored.data.size > 0, "The saved unit image has no storage bytes.");
+          const served = await fetch(
+            baseURL + `/api/public/unit-photos/${primaryUnit}/${row.object_path.split("/").at(-1)}`,
+          );
+          assert.equal(
+            served.status,
+            200,
+            "Published active unit media did not resolve through its scoped route.",
+          );
+          assert((await served.arrayBuffer()).byteLength > 0);
+        }
+
+        step = "unit gallery cover, ordering, metadata and preview";
+        const unitImageCard = (alt) =>
+          unitGallery.getByRole("img", { name: alt }).locator("xpath=ancestor::li").first();
+        const coverCard = unitImageCard("Synthetic unit cover");
+        await coverCard.getByRole("button", { name: "Set cover" }).click();
+        await unitGallery.getByText("Unit gallery changes saved.", { exact: true }).waitFor();
+        assert.equal(
+          (await database`select media_cover_asset_id from units where id=${primaryUnit}`)[0]
+            .media_cover_asset_id,
+          uploadedUnitRows.find((row) => row.alt_text === "Synthetic unit cover").asset_id,
+        );
+        const roomCard = unitImageCard("Synthetic unit bedroom");
+        await roomCard.getByRole("button", { name: "Move Synthetic unit bedroom earlier" }).click();
+        await unitGallery.getByText("Unit gallery changes saved.", { exact: true }).waitFor();
+        let unitPositions = await database`
+          select alt_text,position from media_usage_references
+          where target_kind='unit' and slot_key='unit-gallery' and unit_id=${primaryUnit}
+          order by position
+        `;
+        assert.equal(unitPositions[0].alt_text, "Synthetic unit bedroom");
+        const metadataCard = unitImageCard("Synthetic unit bedroom");
+        await metadataCard.getByLabel("Unit image title 1").fill("Updated unit bedroom");
+        await metadataCard.getByLabel("Unit image caption 1").fill("Synthetic room detail");
+        await metadataCard.getByRole("button", { name: "Save details" }).click();
+        await unitGallery.getByText("Unit gallery changes saved.", { exact: true }).waitFor();
+        const updatedReference = await database`
+          select target_title,caption,target_category from media_usage_references
+          where target_kind='unit' and slot_key='unit-gallery' and unit_id=${primaryUnit}
+            and alt_text='Synthetic unit bedroom'
+        `;
+        assert.deepEqual(updatedReference[0], {
+          target_title: "Updated unit bedroom",
+          caption: "Synthetic room detail",
+          target_category: "bedroom",
+        });
+        await metadataCard.getByRole("button", { name: "Preview Updated unit bedroom" }).click();
+        await panel
+          .getByRole("dialog")
+          .getByRole("heading", { name: "Unit image preview" })
+          .waitFor();
+        await panel.keyboard.press("Escape");
+
+        step = "unit gallery replacement and same-property canonical asset reuse";
+        const beforeReplace = await database`
+          select id as reference_id,asset_id from media_usage_references
+          where target_kind='unit' and slot_key='unit-gallery' and unit_id=${primaryUnit}
+            and alt_text='Synthetic unit bedroom'
+        `;
+        await unitImageCard("Synthetic unit bedroom")
+          .locator('input[type="file"]')
+          .setInputFiles({
+            name: "browser-unit-room-replacement.png",
+            mimeType: "image/png",
+            buffer: onePixelPng(32, 74, 187),
+          });
+        await unitGallery
+          .getByLabel("Alternative text for browser-unit-room-replacement.png")
+          .fill("Synthetic unit replacement");
+        await unitGallery.getByRole("button", { name: "Upload reviewed images" }).click();
+        await unitGallery
+          .getByText("Saved 1 unit image.", { exact: true })
+          .waitFor({ timeout: 45000 });
+        const afterReplace = await database`
+          select id as reference_id,asset_id from media_usage_references
+          where target_kind='unit' and slot_key='unit-gallery' and unit_id=${primaryUnit}
+            and alt_text='Synthetic unit replacement'
+        `;
+        assert.equal(afterReplace[0].reference_id, beforeReplace[0].reference_id);
+        assert.notEqual(afterReplace[0].asset_id, beforeReplace[0].asset_id);
+        assert.equal(
+          (
+            await database`select count(*)::int as count from media_assets where id=${beforeReplace[0].asset_id}`
+          )[0].count,
+          1,
+          "Replacement must retain the former canonical asset rather than deleting shared bytes.",
+        );
+
+        const reusableAsset = await database`
+          select id,object_path from media_assets
+          where property_id=${property} and original_filename='browser-property-referenced.png'
+            and bucket='property-images' and storage_state='active'
+          limit 1
+        `;
+        assert.equal(
+          reusableAsset.length,
+          1,
+          "Expected a same-property canonical asset from the property gallery.",
+        );
+        const assetCountBeforeAttach = (
+          await database`
+          select count(*)::int as count from media_assets where object_path=${reusableAsset[0].object_path}
+        `
+        )[0].count;
+        const attachSection = unitGallery
+          .locator("details")
+          .filter({ hasText: "Attach an existing asset from this property" })
+          .first();
+        await attachSection.locator(":scope > summary").click();
+        await attachSection
+          .getByLabel("Search compatible property media")
+          .fill("browser-property-referenced.png");
+        const compatibleRow = attachSection
+          .locator("li")
+          .filter({ hasText: "browser-property-referenced.png" })
+          .first();
+        await compatibleRow.getByRole("button", { name: "Attach", exact: true }).waitFor();
+        await compatibleRow.getByRole("button", { name: "Attach", exact: true }).click();
+        await unitGallery.getByText("Unit gallery changes saved.", { exact: true }).waitFor();
+        assert.equal(
+          (
+            await database`select count(*)::int as count from media_assets where object_path=${reusableAsset[0].object_path}`
+          )[0].count,
+          assetCountBeforeAttach,
+          "Reusing a same-property image must not duplicate storage metadata or bytes.",
+        );
+        assert.equal(
+          (
+            await database`select count(*)::int as count from media_usage_references
+            where target_kind='unit' and slot_key='unit-gallery' and unit_id=${primaryUnit}
+              and asset_id=${reusableAsset[0].id}`
+          )[0].count,
+          1,
+        );
+
+        const publicStay = await panel.goto(baseURL + "/stays/qa-stay", {
+          waitUntil: "domcontentloaded",
+        });
+        assert.equal(publicStay.status(), 200);
+        await panel.getByRole("button", { name: "Open unit photos for QA unit" }).waitFor();
+        await panel.getByText(/3 unit photos/).waitFor();
+        log(
+          "unit image upload, metadata, cover, order, replacement, parent asset reuse and public unit rendering passed",
+        );
       }
       if (path === "/admin/content" && width === 390) {
         step = "CMS category create with gallery";
@@ -2629,6 +2842,33 @@ try {
     );
     await guest.goto("/account/messages");
     await guest.waitForURL(/\/auth\?redirect/);
+    if (width === 390) {
+      for (const responsiveWidth of [768, 1440]) {
+        step = "unit media layout at " + responsiveWidth + "px";
+        await manager.page.setViewportSize({ width: responsiveWidth, height: 960 });
+        await manager.page.goto("/admin/units");
+        const propertyPanel = manager.page
+          .locator("details")
+          .filter({ hasText: "QA stay" })
+          .first();
+        await propertyPanel.locator(":scope > summary").click();
+        const unitEditor = propertyPanel.locator("details").filter({ hasText: "QA unit" }).last();
+        await unitEditor.locator(":scope > summary").click();
+        await unitEditor.getByRole("region", { name: "Unit image gallery" }).waitFor();
+        const layout = await manager.page.evaluate(() => ({
+          viewport: window.innerWidth,
+          document: document.documentElement.scrollWidth,
+        }));
+        assert(
+          layout.document <= layout.viewport + 1,
+          "Unit media layout overflows horizontally at " +
+            responsiveWidth +
+            "px: " +
+            JSON.stringify(layout),
+        );
+      }
+      log("unit editor layout passed mobile, tablet and desktop viewport checks");
+    }
     for (const context of contexts) await context.close();
     log(width + " reconnect, refresh, resolution, UI and RLS isolation, logout passed");
   }

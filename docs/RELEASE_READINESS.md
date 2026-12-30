@@ -1,8 +1,24 @@
 # Release readiness
 
+## Milestone D — unit image media
+
+Proposal 038 and the unit gallery UI add a property-scoped, AAL2-guarded unit
+image lifecycle on top of the existing canonical catalog and private bucket.
+The disposable PostgreSQL suite exercises policy, concurrency, cover,
+publication, cleanup and asset-reference invariants. Hardened browser
+acceptance uses real synthetic PNG bytes and the disposable private Storage
+stack to verify upload, reload, metadata, ordering, replacement, compatible
+parent-property reuse and public rendering. Exact-head CI remains the release
+acceptance gate. Proposal 038 is not applied to the persistent Codespace or
+hosted projects; persistent uploads/readiness gates remain unchanged. Local
+synthetic development is the only intended GO. Hosted authorization, persistent
+preview media activation and production remain NO-GO. Videos, remote imports and
+embeds are not implemented and should be considered only after Milestone E
+processing, safety and playback acceptance.
+
 ## Milestone C centralized media library — image inventory increment
 
-`/admin/media` now reads CMS and property image records and their durable references from the Proposal 011/036 canonical catalog. It provides bounded search/filter/pagination, signed private previews and per-asset reference counts; the established CMS picker remains reusable across page/post/category editing and property attachment remains property-scoped. The baseline browser fixture verifies the fail-closed schema-pending state. Hardened browser checks apply Proposal 036 only to disposable PostgreSQL and verify synthetic CMS/property references. Proposal 036 remains unapplied to persistent preview and hosted environments. Cross-scope attachment, central purge, complete global byte accounting, unit media, remote import, video/document processing and operational attachments remain incomplete. Local synthetic image work is GO; persistent preview, hosted activation and production remain NO-GO. No hosted database or setting changed.
+`/admin/media` now reads CMS and property image records and their durable references from the Proposal 011/036 canonical catalog. It provides bounded search/filter/pagination, signed private previews and per-asset reference counts; the established CMS picker remains reusable across page/post/category editing and property attachment remains property-scoped. The baseline browser fixture verifies the fail-closed schema-pending state. Hardened browser checks apply Proposal 036 only to disposable PostgreSQL and verify synthetic CMS/property references. Proposal 036 remains unapplied to persistent preview and hosted environments. Cross-scope attachment, central purge, complete global byte accounting, remote import, video/document processing and operational attachments remain incomplete; unit image scope is tracked under Milestone D above. Local synthetic image work is GO; persistent preview, hosted activation and production remain NO-GO. No hosted database or setting changed.
 
 ## Milestone C.2 centralized media library — image acceptance passed
 
@@ -24,7 +40,7 @@ preview and hosted projects; private storage credentials, bucket policies and
 readiness gates are unchanged. Local synthetic development is GO; persistent
 preview, hosted activation and production remain NO-GO.
 
-## Current checkpoint — 2026-12-30
+## Previous checkpoint before Milestone D (2026-12-30)
 
 **C.2 implementation code:** commit `6e5c4ea3094a4678c2fa59876ae01c5af3ede8ac`; exact-head
 GitHub Actions run [52718175697](https://github.com/geezlesocial/urban-staycation/actions/runs/52718175697)
