@@ -1328,8 +1328,10 @@ try {
         }
         let uploadedUnitRows = await database`
           select r.id as reference_id,r.asset_id,r.alt_text,r.target_category,r.position,
+            u.media_cover_asset_id,(u.media_cover_asset_id=r.asset_id) as is_cover,
             a.object_path,a.category as catalog_category
           from public.media_usage_references r join public.media_assets a on a.id=r.asset_id
+          join public.units u on u.id=r.unit_id
           where r.target_kind='unit' and r.slot_key='unit-gallery' and r.unit_id=${primaryUnit}
             and r.alt_text in ('Synthetic unit cover','Synthetic unit bedroom')
           order by r.position
@@ -1342,6 +1344,16 @@ try {
         assert.deepEqual(
           uploadedUnitRows.map((row) => row.position),
           [0, 1],
+        );
+        assert.equal(
+          uploadedUnitRows[0].media_cover_asset_id,
+          null,
+          "Uploading unit images must not silently select a cover.",
+        );
+        assert.equal(
+          uploadedUnitRows.some((row) => row.is_cover),
+          false,
+          "New unit images must remain unselected until staff chooses a cover.",
         );
         assert.equal(
           uploadedUnitRows.find((row) => row.alt_text === "Synthetic unit bedroom").target_category,
@@ -1376,7 +1388,38 @@ try {
         const unitImageCard = (alt) =>
           unitGallery.getByRole("img", { name: alt }).locator("xpath=ancestor::li").first();
         const coverCard = unitImageCard("Synthetic unit cover");
-        await coverCard.getByRole("button", { name: "Set cover" }).click();
+        const setCoverButton = coverCard.getByRole("button", { name: "Set cover" });
+        try {
+          await setCoverButton.click({ timeout: 10000 });
+        } catch (error) {
+          const renderedState = await unitGallery
+            .evaluate((region) => ({
+              connected: region.isConnected,
+              status: Array.from(region.querySelectorAll('[role="status"]')).map((element) =>
+                element.textContent?.trim(),
+              ),
+              alerts: Array.from(region.querySelectorAll('[role="alert"]')).map((element) =>
+                element.textContent?.trim(),
+              ),
+              cards: Array.from(region.querySelectorAll("li")).map((card) => ({
+                imageAlt: card.querySelector("img")?.getAttribute("alt") ?? null,
+                buttons: Array.from(card.querySelectorAll("button")).map((button) => ({
+                  label: button.getAttribute("aria-label"),
+                  text: button.textContent?.trim(),
+                  disabled: button.hasAttribute("disabled"),
+                  visible: button.getClientRects().length > 0,
+                })),
+              })),
+            }))
+            .catch(() => ({ connected: false, status: [], alerts: [], cards: [] }));
+          const persistedCover = await database`
+            select media_cover_asset_id from public.units where id=${primaryUnit}
+          `;
+          throw new Error(
+            "Unit cover control was unavailable: " +
+              JSON.stringify({ renderedState, persistedCover, cause: String(error) }),
+          );
+        }
         await unitGallery.getByText("Unit gallery changes saved.", { exact: true }).waitFor();
         assert.equal(
           (await database`select media_cover_asset_id from units where id=${primaryUnit}`)[0]
