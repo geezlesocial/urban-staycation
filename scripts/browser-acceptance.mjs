@@ -1471,7 +1471,8 @@ try {
           const cleanupUploadError = cleanupUploader.getByRole("alert");
           await cleanupUploadSuccess.or(cleanupUploadError).waitFor({ state: "visible" });
           if (await cleanupUploadError.isVisible()) {
-            const message = (await cleanupUploadError.textContent())?.trim() || "unknown upload error";
+            const message =
+              (await cleanupUploadError.textContent())?.trim() || "unknown upload error";
             throw new Error(`Synthetic CMS cleanup upload failed: ${message}`);
           }
           const cleanupMediaRecord = await database`
