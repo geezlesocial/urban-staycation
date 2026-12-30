@@ -40,6 +40,7 @@ import { Route as ApiPublicWebhooksPaymongoRouteImport } from './routes/api/publ
 import { Route as ApiPublicWebhooksPostmarkEmailRouteImport } from './routes/api/public/webhooks/postmark-email'
 import { Route as ApiPublicWebhooksResendEmailRouteImport } from './routes/api/public/webhooks/resend-email'
 import { Route as ApiPublicPhotosPropertyIdNameRouteImport } from './routes/api/public/photos/$propertyId/$name'
+import { Route as ApiPublicUnitPhotosUnitIdNameRouteImport } from './routes/api/public/unit-photos/$unitId/$name'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -209,6 +210,12 @@ const ApiPublicPhotosPropertyIdNameRoute =
     path: '/api/public/photos/$propertyId/$name',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicUnitPhotosUnitIdNameRoute =
+  ApiPublicUnitPhotosUnitIdNameRouteImport.update({
+    id: '/api/public/unit-photos/$unitId/$name',
+    path: '/api/public/unit-photos/$unitId/$name',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -241,6 +248,7 @@ export interface FileRoutesByFullPath {
   '/api/public/webhooks/postmark-email': typeof ApiPublicWebhooksPostmarkEmailRoute
   '/api/public/webhooks/resend-email': typeof ApiPublicWebhooksResendEmailRoute
   '/api/public/photos/$propertyId/$name': typeof ApiPublicPhotosPropertyIdNameRoute
+  '/api/public/unit-photos/$unitId/$name': typeof ApiPublicUnitPhotosUnitIdNameRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -272,6 +280,7 @@ export interface FileRoutesByTo {
   '/api/public/webhooks/postmark-email': typeof ApiPublicWebhooksPostmarkEmailRoute
   '/api/public/webhooks/resend-email': typeof ApiPublicWebhooksResendEmailRoute
   '/api/public/photos/$propertyId/$name': typeof ApiPublicPhotosPropertyIdNameRoute
+  '/api/public/unit-photos/$unitId/$name': typeof ApiPublicUnitPhotosUnitIdNameRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -306,6 +315,7 @@ export interface FileRoutesById {
   '/api/public/webhooks/postmark-email': typeof ApiPublicWebhooksPostmarkEmailRoute
   '/api/public/webhooks/resend-email': typeof ApiPublicWebhooksResendEmailRoute
   '/api/public/photos/$propertyId/$name': typeof ApiPublicPhotosPropertyIdNameRoute
+  '/api/public/unit-photos/$unitId/$name': typeof ApiPublicUnitPhotosUnitIdNameRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -340,6 +350,7 @@ export interface FileRouteTypes {
     | '/api/public/webhooks/postmark-email'
     | '/api/public/webhooks/resend-email'
     | '/api/public/photos/$propertyId/$name'
+    | '/api/public/unit-photos/$unitId/$name'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -371,6 +382,7 @@ export interface FileRouteTypes {
     | '/api/public/webhooks/postmark-email'
     | '/api/public/webhooks/resend-email'
     | '/api/public/photos/$propertyId/$name'
+    | '/api/public/unit-photos/$unitId/$name'
   id:
     | '__root__'
     | '/'
@@ -404,6 +416,7 @@ export interface FileRouteTypes {
     | '/api/public/webhooks/postmark-email'
     | '/api/public/webhooks/resend-email'
     | '/api/public/photos/$propertyId/$name'
+    | '/api/public/unit-photos/$unitId/$name'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -425,6 +438,7 @@ export interface RootRouteChildren {
   ApiPublicWebhooksPostmarkEmailRoute: typeof ApiPublicWebhooksPostmarkEmailRoute
   ApiPublicWebhooksResendEmailRoute: typeof ApiPublicWebhooksResendEmailRoute
   ApiPublicPhotosPropertyIdNameRoute: typeof ApiPublicPhotosPropertyIdNameRoute
+  ApiPublicUnitPhotosUnitIdNameRoute: typeof ApiPublicUnitPhotosUnitIdNameRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -646,6 +660,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicPhotosPropertyIdNameRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/unit-photos/$unitId/$name': {
+      id: '/api/public/unit-photos/$unitId/$name'
+      path: '/api/public/unit-photos/$unitId/$name'
+      fullPath: '/api/public/unit-photos/$unitId/$name'
+      preLoaderRoute: typeof ApiPublicUnitPhotosUnitIdNameRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -725,6 +746,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicWebhooksPostmarkEmailRoute: ApiPublicWebhooksPostmarkEmailRoute,
   ApiPublicWebhooksResendEmailRoute: ApiPublicWebhooksResendEmailRoute,
   ApiPublicPhotosPropertyIdNameRoute: ApiPublicPhotosPropertyIdNameRoute,
+  ApiPublicUnitPhotosUnitIdNameRoute: ApiPublicUnitPhotosUnitIdNameRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -41,7 +41,7 @@ type QueueItem = {
   replaceAssetId?: string;
   status: "ready" | "uploading" | "failed" | "saved";
   progress: number | null;
-  error?: string;
+  error?: string | undefined;
 };
 
 export function UnitGalleryEditor({ unitId, propertyId }: { unitId: string; propertyId: string }) {
