@@ -1507,6 +1507,11 @@ try {
         const galleryReferencesUploadedImage = persistedCategory[0]?.gallery?.some(
           (item) => item?.url === cmsImageUrl,
         );
+        assert.equal(
+          galleryReferencesUploadedImage,
+          true,
+          "The published category did not retain its selected gallery media reference.",
+        );
         const visibleMediaStatus = await inUseMedia.locator("p").allTextContents();
         log(
           "CMS media usage diagnostics | category reference=" +
@@ -1514,7 +1519,7 @@ try {
             " | library status=" +
             JSON.stringify(visibleMediaStatus),
         );
-        await inUseMedia.getByText(/Active · In use/).waitFor();
+        await inUseMedia.getByText(/Active.*[1-9]\d* CMS references?/).waitFor();
         panel.once("dialog", (dialog) => void dialog.accept());
         await inUseMedia.getByRole("button", { name: "Archive asset" }).click();
         await mediaPicker
