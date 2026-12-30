@@ -1412,10 +1412,18 @@ try {
           const categoryFilter = centralMediaManager.getByLabel("Filter media by category");
           await categoryFilter.selectOption("all");
           assert.equal(await categoryFilter.inputValue(), "all");
+          await centralMediaManager
+            .getByLabel("Search managed media library")
+            .fill("browser-cms-");
           const reusedCmsAsset = centralMediaManager
             .locator("article")
             .filter({ hasText: "browser-cms-guide-cover.png" });
-          await reusedCmsAsset.waitFor();
+          await reusedCmsAsset.waitFor({ timeout: 10_000 });
+          assert.equal(
+            await centralManagedAsset.count(),
+            1,
+            "The current upload should remain visible alongside the reused CMS asset.",
+          );
           await reusedCmsAsset
             .getByRole("checkbox", { name: "Select browser-cms-guide-cover.png" })
             .check();
