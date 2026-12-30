@@ -78,7 +78,7 @@ describe("Staff authorisation", () => {
       "messages",
     ]);
     expect(
-      visibleNavigation("owner", "website content").flatMap((group) => group.sections),
+      visibleNavigation("owner", "website and content").flatMap((group) => group.sections),
     ).toEqual(["content", "media"]);
     expect(visibleNavigation("owner", "vendor")).toEqual([]);
   });
