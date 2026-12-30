@@ -1456,6 +1456,18 @@ try {
           null,
           "Restore status was not persisted.",
         );
+        await categoryEditor.getByRole("button", { name: "Remove selected image" }).click();
+        await categoryEditor.getByLabel("Title", { exact: true }).fill(categoryTitle);
+        await categoryEditor.getByLabel("URL slug").fill(categorySlug);
+        await categoryEditor.getByLabel("Visibility").selectOption("published");
+        await mediaPicker.locator(":scope > summary").click();
+        await mediaPicker.getByLabel("Search media library").fill("browser-cms-guide-cover.png");
+        const restoredCmsPickerAsset = mediaPicker.getByRole("button", {
+          name: /browser-cms-guide-cover\.png/,
+        });
+        await restoredCmsPickerAsset.waitFor();
+        await restoredCmsPickerAsset.click();
+        await categoryEditor.getByLabel("Gallery image 1 alt text").fill("City guide cover");
         await categoryEditor.getByRole("button", { name: "Create category" }).click();
         await panel.getByRole("heading", { name: categoryTitle, exact: true }).waitFor();
         const servedCmsImage = await fetch(baseURL + cmsImageUrl);
