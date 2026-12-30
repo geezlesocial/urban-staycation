@@ -1296,8 +1296,9 @@ try {
         const centralMediaManager = panel.getByRole("region", {
           name: "Media library management",
         });
+        const centralLibraryFilename = "browser-cms-central-library-" + randomUUID() + ".png";
         await centralMediaManager.getByLabel("Image file").setInputFiles({
-          name: "browser-cms-central-library.png",
+          name: centralLibraryFilename,
           mimeType: "image/png",
           buffer: cmsImage,
         });
@@ -1310,7 +1311,7 @@ try {
           .waitFor();
         const centralImageRow = await database`
           select value from public.site_settings
-          where key like 'media:v1:%' and value->>'name'='browser-cms-central-library.png'
+          where key like 'media:v1:%' and value->>'name'=${centralLibraryFilename}
           limit 1
         `;
         assert.equal(
@@ -1335,10 +1336,10 @@ try {
         await centralMediaManager.getByLabel("Filter media by category").selectOption("general");
         const centralManagedAsset = centralMediaManager
           .locator("article")
-          .filter({ hasText: "browser-cms-central-library.png" });
+          .filter({ hasText: centralLibraryFilename });
         await centralManagedAsset.waitFor();
         await centralManagedAsset
-          .getByRole("checkbox", { name: "Select browser-cms-central-library.png" })
+          .getByRole("checkbox", { name: "Select " + centralLibraryFilename })
           .check();
         await centralMediaManager.getByLabel("Bulk media category").selectOption("editorial");
         await centralMediaManager.getByLabel("Bulk media tags").fill("central, synthetic");
@@ -1347,7 +1348,7 @@ try {
         await panel.getByText("Updated metadata for 1 asset(s).", { exact: true }).waitFor();
         const updatedCentralRecord = await database`
           select value from public.site_settings
-          where key like 'media:v1:%' and value->>'name'='browser-cms-central-library.png'
+          where key like 'media:v1:%' and value->>'name'=${centralLibraryFilename}
           limit 1
         `;
         assert.equal(updatedCentralRecord.length, 1);
@@ -1363,7 +1364,7 @@ try {
           });
         }
         await centralManagedAsset
-          .getByRole("checkbox", { name: "Select browser-cms-central-library.png" })
+          .getByRole("checkbox", { name: "Select " + centralLibraryFilename })
           .check();
         panel.once("dialog", (dialog) => void dialog.accept());
         await centralMediaManager.getByRole("button", { name: "Archive selected" }).click();
@@ -1371,10 +1372,10 @@ try {
         await centralMediaManager.getByLabel("Show archived media").check();
         const archivedCentralAsset = centralMediaManager
           .locator("article")
-          .filter({ hasText: "browser-cms-central-library.png" });
+          .filter({ hasText: centralLibraryFilename });
         await archivedCentralAsset.getByRole("button", { name: "Restore asset" }).waitFor();
         await archivedCentralAsset
-          .getByRole("checkbox", { name: "Select browser-cms-central-library.png" })
+          .getByRole("checkbox", { name: "Select " + centralLibraryFilename })
           .check();
         await centralMediaManager.getByRole("button", { name: "Restore selected" }).click();
         await panel.getByText("Updated 1 asset(s).", { exact: true }).waitFor();
