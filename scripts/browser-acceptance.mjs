@@ -1353,7 +1353,10 @@ try {
           "The legacy general-category filter did not return its uploaded CMS asset.",
         );
         await centralMediaManager.getByLabel("Filter media by category").selectOption("general");
-        await wait(250);
+        await panel.waitForFunction(() => {
+          const region = document.querySelector('[aria-labelledby="media-library-heading"]');
+          return region?.getAttribute("aria-busy") === "true";
+        });
         await panel.waitForFunction(() => {
           const region = document.querySelector('[aria-labelledby="media-library-heading"]');
           return region?.getAttribute("aria-busy") === "false";
@@ -1372,9 +1375,34 @@ try {
             JSON.stringify(centralLibraryMessages),
         );
         await centralManagedAsset.waitFor();
-        await centralManagedAsset
-          .getByRole("checkbox", { name: "Select " + centralLibraryFilename })
-          .check();
+        const centralAssetCheckbox = centralManagedAsset.getByRole("checkbox", {
+          name: "Select " + centralLibraryFilename,
+        });
+        const centralAssetCheckboxCount = await centralAssetCheckbox.count();
+        const centralAssetControlState = await centralManagedAsset.evaluate((article) => ({
+          checkboxes: Array.from(article.querySelectorAll('input[type="checkbox"]')).map(
+            (input) => ({
+              label: input.getAttribute("aria-label"),
+              disabled: input.disabled,
+            }),
+          ),
+          storageState: article.textContent?.match(
+            /storage (active|deletion_pending|deleted|legacy|unknown)/,
+          )?.[1],
+        }));
+        assert.equal(
+          centralAssetCheckboxCount,
+          1,
+          "The uploaded CMS asset must render one accessible selection control; state=" +
+            JSON.stringify(centralAssetControlState),
+        );
+        assert.equal(
+          await centralAssetCheckbox.isEnabled(),
+          true,
+          "The uploaded CMS asset must be selectable; state=" +
+            JSON.stringify(centralAssetControlState),
+        );
+        await centralAssetCheckbox.check({ timeout: 5000 });
         await centralMediaManager.getByLabel("Bulk media category").selectOption("editorial");
         await centralMediaManager.getByLabel("Bulk media tags").fill("central, synthetic");
         panel.once("dialog", (dialog) => void dialog.accept());
