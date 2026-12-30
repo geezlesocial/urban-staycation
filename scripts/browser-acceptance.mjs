@@ -1467,6 +1467,19 @@ try {
         });
         await restoredCmsPickerAsset.waitFor();
         await restoredCmsPickerAsset.click();
+        const categoryGalleryPicker = categoryEditor
+          .locator("details")
+          .filter({ hasText: "Select from media library" })
+          .nth(1);
+        await categoryGalleryPicker.locator(":scope > summary").click();
+        await categoryGalleryPicker
+          .getByLabel("Search media library")
+          .fill("browser-cms-guide-cover.png");
+        const restoredCmsGalleryAsset = categoryGalleryPicker.getByRole("button", {
+          name: /browser-cms-guide-cover\.png/,
+        });
+        await restoredCmsGalleryAsset.waitFor();
+        await restoredCmsGalleryAsset.click();
         await categoryEditor.getByLabel("Gallery image 1 alt text").fill("City guide cover");
         await categoryEditor.getByRole("button", { name: "Create category" }).click();
         await panel.getByRole("heading", { name: categoryTitle, exact: true }).waitFor();
