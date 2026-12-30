@@ -1286,7 +1286,7 @@ try {
         const centralMediaManager = panel.getByRole("region", {
           name: "Media library management",
         });
-        await centralMediaManager.getByLabel("Choose an image from your device").setInputFiles({
+        await centralMediaManager.getByLabel("Image file").setInputFiles({
           name: "browser-cms-central-library.png",
           mimeType: "image/png",
           buffer: cmsImage,
