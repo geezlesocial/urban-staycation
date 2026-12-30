@@ -730,7 +730,7 @@ function MediaLibraryAsset({
             aria-label={"Library category for " + item.name}
             className="h-10 rounded-md border bg-background px-3"
             value={category}
-            onChange={(event) => setCategory(event.target.value as ContentMediaLibrary["category"])}
+            onChange={(event) => setCategory(event.target.value as ContentMediaItem["category"])}
           >
             <option value="general">General</option>
             <option value="property">Property</option>
@@ -771,11 +771,10 @@ function MediaLibraryAsset({
 }
 
 export function MediaLibraryManager() {
-  const library = useContext(MediaLibraryContext);
+  const library = useContentMediaLibrary();
   const [layout, setLayout] = useState<"grid" | "list">("grid");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkSaving, setBulkSaving] = useState(false);
-  if (!library) throw new Error("Media library management requires its provider.");
   useEffect(() => {
     const visibleIds = new Set(library.items.map((item) => item.id));
     setSelectedIds((current) => current.filter((id) => visibleIds.has(id)));

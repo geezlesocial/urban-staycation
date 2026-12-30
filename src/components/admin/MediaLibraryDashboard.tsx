@@ -5,11 +5,17 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ContentMediaProvider, MediaLibraryManager } from "@/components/admin/ContentMediaPicker";
 import { getAdmin } from "@/lib/admin.functions";
-import type { DeskData } from "@/components/admin/forms";
+import type { Tables } from "@/integrations/supabase/types";
 import { isImageMedia } from "@/lib/property-media";
 
-type PropertyCatalog = Extract<DeskData, { section: "properties" }>;
-type PropertyImage = PropertyCatalog["rows"][number]["property_images"][number];
+type PropertyCatalogRow = Tables<"properties"> & {
+  property_images: Tables<"property_images">[];
+};
+type PropertyCatalog = {
+  section: "properties";
+  rows: PropertyCatalogRow[];
+  previews: Record<string, string>;
+};
 
 function PropertyGalleryLibrary({ userId }: { userId: string }) {
   const [offset, setOffset] = useState(0);
@@ -21,7 +27,10 @@ function PropertyGalleryLibrary({ userId }: { userId: string }) {
     retry: false,
     gcTime: 0,
   });
-  const catalog = query.data?.section === "properties" ? query.data : null;
+  const catalog: PropertyCatalog | null =
+    query.data?.section === "properties"
+      ? (query.data as unknown as PropertyCatalog)
+      : null;
   const images = useMemo(
     () =>
       (catalog?.rows ?? []).flatMap((property) =>
@@ -131,7 +140,11 @@ function PropertyGalleryLibrary({ userId }: { userId: string }) {
                   <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{image.alt}</p>
                 </div>
                 <Button asChild variant="outline" className="w-full">
-                  <Link to="/admin/properties" search={{ q: property.slug }}>
+                  <Link
+                    to="/admin/$section"
+                    params={{ section: "properties" }}
+                    search={{ q: property.slug }}
+                  >
                     Manage property gallery
                   </Link>
                 </Button>
