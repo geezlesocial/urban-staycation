@@ -1039,9 +1039,16 @@ try {
           select title,caption,category from public.property_images
           where property_id=${property} and alt='Synthetic room gallery image'
         `;
-          assert.deepEqual(savedMetadata, [
-            { title: "Room gallery title", caption: "Synthetic room caption", category: "bedroom" },
-          ]);
+          assert.deepEqual(
+            [...savedMetadata],
+            [
+              {
+                title: "Room gallery title",
+                caption: "Synthetic room caption",
+                category: "bedroom",
+              },
+            ],
+          );
           await galleryCard("Synthetic property cover")
             .getByRole("button", { name: /^Preview/ })
             .click();
