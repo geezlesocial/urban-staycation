@@ -97,6 +97,19 @@ function observeBrowserPage(page, viewport) {
   page.on("console", (message) => {
     if (message.type() === "error") record("console", message.text());
   });
+  page.on("requestfailed", (request) => {
+    let endpoint = "[invalid-url]";
+    try {
+      const url = new URL(request.url());
+      endpoint = url.origin + url.pathname;
+    } catch {
+      // Keep a safe placeholder rather than logging a malformed request URL.
+    }
+    record(
+      "requestfailed",
+      `${request.method()} ${endpoint}: ${request.failure()?.errorText ?? "unknown failure"}`,
+    );
+  });
 }
 async function waitForConfirmationLink(email) {
   for (let attempt = 0; attempt < 80; attempt++) {
@@ -1259,9 +1272,60 @@ try {
           .fill("Synthetic unit bedroom");
         await unitGallery.getByLabel("Category for browser-unit-room.png").selectOption("bedroom");
         await unitGallery.getByRole("button", { name: "Upload reviewed images" }).click();
-        await unitGallery
-          .getByText("Saved 2 unit images.", { exact: true })
-          .waitFor({ timeout: 45000 });
+        const uploadOutcome = await unitGallery.evaluate(
+          (region) =>
+            new Promise((resolve) => {
+              const readOutcome = () => {
+                const status = Array.from(region.querySelectorAll('[role="status"]'))
+                  .map((element) => element.textContent?.trim() ?? "")
+                  .filter(Boolean)
+                  .join(" | ");
+                const alerts = Array.from(region.querySelectorAll('[role="alert"]'))
+                  .map((element) => element.textContent?.trim() ?? "")
+                  .filter(Boolean);
+                if (status.includes("Saved 2 unit images."))
+                  return { kind: "saved", status, alerts };
+                if (alerts.length) return { kind: "error", status, alerts };
+                return null;
+              };
+              let finished = false;
+              const observer = new MutationObserver(() => {
+                const result = readOutcome();
+                if (result && !finished) {
+                  finished = true;
+                  observer.disconnect();
+                  window.clearTimeout(timeout);
+                  resolve(result);
+                }
+              });
+              const timeout = window.setTimeout(() => {
+                if (finished) return;
+                finished = true;
+                observer.disconnect();
+                resolve({ kind: "timeout", ...readOutcome() });
+              }, 45000);
+              observer.observe(region, { childList: true, subtree: true, characterData: true });
+              const initial = readOutcome();
+              if (initial) {
+                finished = true;
+                observer.disconnect();
+                window.clearTimeout(timeout);
+                resolve(initial);
+              }
+            }),
+        );
+        if (uploadOutcome.kind !== "saved") {
+          const uploadState = await database`
+            select status,count(*)::int as count
+            from public.media_upload_sessions
+            where unit_id=${primaryUnit} and purpose='unit-image'
+            group by status order by status
+          `;
+          throw new Error(
+            "Unit image upload did not save both files: " +
+              JSON.stringify({ outcome: uploadOutcome, uploadState }),
+          );
+        }
         let uploadedUnitRows = await database`
           select r.id as reference_id,r.asset_id,r.alt_text,r.target_category,r.position,
             a.object_path,a.category as catalog_category
