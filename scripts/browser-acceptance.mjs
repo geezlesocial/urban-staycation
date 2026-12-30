@@ -2854,7 +2854,16 @@ try {
         await propertyPanel.locator(":scope > summary").click();
         const unitEditor = propertyPanel.locator("details").filter({ hasText: "QA unit" }).last();
         await unitEditor.locator(":scope > summary").click();
-        await unitEditor.getByRole("region", { name: "Unit image gallery" }).waitFor();
+        if (hardenedContract) {
+          await unitEditor.getByRole("region", { name: "Unit image gallery" }).waitFor();
+        } else {
+          await unitEditor.getByRole("alert").waitFor();
+          assert.equal(
+            await unitEditor.getByLabel("Choose unit images").count(),
+            0,
+            "The baseline schema-pending unit editor must not expose upload controls.",
+          );
+        }
         const layout = await manager.page.evaluate(() => ({
           viewport: window.innerWidth,
           document: document.documentElement.scrollWidth,
