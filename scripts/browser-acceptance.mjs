@@ -1283,7 +1283,10 @@ try {
           404,
           "Unpublished CMS media must not be publicly served.",
         );
-        step = "central media library upload and legacy category filter";
+        step =
+          "central media library upload and legacy category filter (" +
+          (hardenedContract ? "hardened" : "baseline") +
+          ")";
         await panel.goto("/admin/media");
         if (!hardenedContract) {
           await panel
@@ -1332,6 +1335,22 @@ try {
           Buffer.from(await centralImageObject.data.arrayBuffer()),
           cmsImage,
           "Central uploader stored bytes different from the synthetic input.",
+        );
+        const legacyCategoryProbe = await auth
+          .from("site_settings")
+          .select("key")
+          .eq("key", `media:v1:${centralImage.id}`)
+          .filter("value->>archivedAt", "is", "null")
+          .or("value->>category.eq.general,value->>category.is.null");
+        assert.equal(
+          legacyCategoryProbe.error,
+          null,
+          "The API rejected the legacy general-category filter.",
+        );
+        assert.deepEqual(
+          legacyCategoryProbe.data?.map((row) => row.key),
+          [`media:v1:${centralImage.id}`],
+          "The legacy general-category filter did not return its uploaded CMS asset.",
         );
         await centralMediaManager.getByLabel("Filter media by category").selectOption("general");
         const centralManagedAsset = centralMediaManager
