@@ -101,17 +101,18 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
   });
   const legacyRefs = await db`select slot_key,alt_text from media_usage_references
     where target_kind='cms' and asset_id=${legacyId} order by slot_key`;
-  assert.deepEqual(legacyRefs.map((row) => row.slot_key), [
-    "block:0",
-    "featured-image",
-    "gallery:0",
-  ]);
+  assert.deepEqual(
+    legacyRefs.map((row) => row.slot_key),
+    ["block:0", "featured-image", "gallery:0"],
+  );
   assert.equal(legacyRefs.length, 3, "Every compatible CMS slot should have a durable reference.");
 
   await applyMigration();
   assert.equal(
-    (await db`select count(*)::int as count from media_usage_references
-      where target_kind='cms' and asset_id=${legacyId}`)[0].count,
+    (
+      await db`select count(*)::int as count from media_usage_references
+        where target_kind='cms' and asset_id=${legacyId}`
+    )[0].count,
     3,
     "Reapplying the proposal must not duplicate CMS references.",
   );
@@ -156,15 +157,15 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
   await db`update site_settings set value=${secondRecord},
       updated_at=clock_timestamp() where key=${`cms:v1:post:${secondSlug}`}`;
   assert.equal(
-    (await db`select count(*)::int as count from media_usage_references
-      where target_kind='cms' and cms_key=${`cms:v1:post:${secondSlug}`}`)[0].count,
+    (
+      await db`select count(*)::int as count from media_usage_references
+        where target_kind='cms' and cms_key=${`cms:v1:post:${secondSlug}`}`
+    )[0].count,
     0,
     "Removing CMS content must detach its references in the same transaction.",
   );
   assert.equal(
-    (
-      await db`select publication_status from media_assets where id=${legacyId}`
-    )[0].publication_status,
+    (await db`select publication_status from media_assets where id=${legacyId}`)[0].publication_status,
     "published",
     "The remaining published CMS references must keep the asset publishable.",
   );
@@ -291,14 +292,14 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
   );
   await db`delete from property_images where id=${imageId}`;
   assert.equal(
-    (await db`select count(*)::int as count from media_usage_references
-      where target_kind='property' and property_id=${propertyId}`)[0].count,
+    (
+      await db`select count(*)::int as count from media_usage_references
+        where target_kind='property' and property_id=${propertyId}`
+    )[0].count,
     0,
   );
   assert.equal(
-    (
-      await db`select count(*)::int as count from media_assets where id=${propertyAssetId}`
-    )[0].count,
+    (await db`select count(*)::int as count from media_assets where id=${propertyAssetId}`)[0].count,
     1,
     "Detaching a gallery reference must preserve the media asset.",
   );
