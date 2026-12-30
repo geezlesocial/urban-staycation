@@ -19,9 +19,11 @@ The protected `/admin/media` route reads CMS and property image metadata through
 ## Current accepted checkpoint — 2026-12-30
 
 The current implementation checkpoint is
-`d673ca2eed119c00f73c189bf69af581e7eed485`; exact-head Actions run
-`52680909750` passed both jobs, including the schema-pending baseline and
-hardened disposable canonical media browser acceptance. The operator reports successful
+`68a4ae11c1ced234ad0cab020a2a70d10507cac9`; exact-head Actions run
+[`52682668036`](https://github.com/geezlesocial/urban-staycation/actions/runs/52682668036)
+passed both jobs, including the schema-pending baseline and hardened disposable
+canonical media browser acceptance. The property editor links into the shared
+inventory and preserves the property-scoped gallery workflow. The operator reports successful
 Windows Codespace Start/Status checks: both private forwards, `/`, `/auth`,
 local Auth health, Vite, and all eight original Supabase services were healthy;
 original database/Storage volumes and aggregate Auth, identity, MFA, profile,

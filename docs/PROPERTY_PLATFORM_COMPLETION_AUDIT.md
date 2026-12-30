@@ -16,8 +16,8 @@ The protected `/admin/media` page now reads CMS/property image metadata and dura
 
 **Checkpoint:** 2026-12-30, branch `feature/platform-foundation-admin`.
 
-**Implementation checkpoint reviewed:** `d673ca2eed119c00f73c189bf69af581e7eed485`; exact-head CI run
-`52680909750` passed. The operator also reports that Windows Start/Status
+**Implementation checkpoint reviewed:** `68a4ae11c1ced234ad0cab020a2a70d10507cac9`; exact-head CI run
+[`52682668036`](https://github.com/geezlesocial/urban-staycation/actions/runs/52682668036) passed. The property editor links to the shared inventory; asset edits still route through the existing CMS or property-scoped manager. The operator also reports that Windows Start/Status
 verification passed with both private loopback forwards, the public home,
 authentication route, and Auth health returning HTTP 200; the existing Vite
 server and eight Supabase services were healthy, and the original two volumes

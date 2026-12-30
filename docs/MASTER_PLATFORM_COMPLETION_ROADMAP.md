@@ -6,9 +6,9 @@
 
 **Branch:** `feature/platform-foundation-admin`
 
-**Implementation checkpoint:** `d673ca2eed119c00f73c189bf69af581e7eed485`
+**Implementation checkpoint:** `68a4ae11c1ced234ad0cab020a2a70d10507cac9`
 
-**Exact-head CI:** run `52680909750`, passed for `d673ca2eed119c00f73c189bf69af581e7eed485`
+**Exact-head CI:** [run `52682668036`](https://github.com/geezlesocial/urban-staycation/actions/runs/52682668036), passed for `68a4ae11c1ced234ad0cab020a2a70d10507cac9`
 **Local preview:** existing Codespace `potential-orbit-jj6rvwqjpvj4f4rg`; synthetic data only.
 
 ### Milestone B property-gallery update (2026-12-30)
@@ -25,7 +25,7 @@ storage and readiness gates remain unchanged.
 
 ### Milestone C centralized media library — image inventory increment (2026-12-30)
 
-The protected `/admin/media` hub now queries CMS and property image metadata and usage references from the Proposal 011/036 canonical catalog, with bounded search/filter/pagination, signed private previews, per-asset reference counts, and explicit unavailable/partial states. Existing CMS pages, posts and categories use the reusable CMS media picker; the property gallery retains its separate property-scoped picker and upload contract. Proposal 036 has passed disposable PostgreSQL tests for stable IDs/paths, repeatable backfill, CMS/property reference synchronization, concurrent duplicate writes, draft privacy, archive safety and direct catalog-read denial. The baseline browser fixture verifies a fail-closed schema-pending state; the hardened fixture applies Proposal 036 only in its disposable database and verifies CMS/property references. Cross-scope CMS-to-property attachment is intentionally not accepted because Proposal 035 requires property-owned media; a safe central purge and complete global byte accounting are also not implemented. Proposal 036 remains unapplied to persistent preview and hosted databases. No hosted database, bucket, setting, readiness gate, or binding changed. Synthetic image development remains GO; persistent preview, hosted activation, and production remain NO-GO. Milestone C stays open until the authorized context picker/reference-management scope is complete and accepted; do not start Milestone D yet.
+The protected `/admin/media` hub queries CMS and property image metadata and usage references from the Proposal 011/036 canonical catalog, with bounded search/filter/pagination, signed private previews, per-asset reference counts, and explicit unavailable/partial states. Property creation/edit now links directly to the shared inventory and its property-scoped gallery editor. Existing CMS pages, posts and categories use the reusable CMS media picker; property gallery attachment retains its separate property-scoped contract. Proposal 036 has passed disposable PostgreSQL tests for stable IDs/paths, repeatable backfill, CMS/property reference synchronization, concurrent duplicate writes, draft privacy, archive safety and direct catalog-read denial. Exact-head CI run 52682668036 passed the schema-pending baseline and hardened disposable fixture. Cross-scope CMS-to-property attachment is intentionally not accepted because Proposal 035 requires property-owned media; safe central purge, complete global byte accounting, bulk operations over the canonical catalog, and a cross-context attach/detach workflow remain open. Proposal 036 remains unapplied to persistent preview and hosted databases. No hosted database, bucket, setting, readiness gate, or binding changed. Synthetic image development remains GO; persistent preview, hosted activation, and production remain NO-GO. Milestone C stays open; do not start Milestone D yet.
 
 This document reconciles the master scope against checked-in implementation and the operator-supplied acceptance evidence. It is a working roadmap, not a claim that the full platform, hosted staging, or production is accepted. Detailed section-level evidence remains in [Feature Status](FEATURE_STATUS.md), [Property Platform Completion Audit](PROPERTY_PLATFORM_COMPLETION_AUDIT.md), [Modular Platform Architecture](MODULAR_PLATFORM_ARCHITECTURE.md), [Codespace Recovery](ops/CODESPACE_RECOVERY.md), [Codespace Security Recovery](ops/CODESPACE_SECURITY_RECOVERY.md), and [P0 Recovery and Authorization Plan](P0_DATA_RECOVERY_AND_AUTHORIZATION_PLAN.md).
 
@@ -128,7 +128,7 @@ readiness flag is to be enabled under this documentation milestone.
 
 ## Next actionable implementation milestone
 
-The current accepted worktree is documentation-stale rather than environment-stale: the live preview acceptance is reported, but the current route inventory and prior feature matrix use older evidence and lack one master index. First synchronize the two readiness documents with this checkpoint. The next code milestone should be chosen from a fresh section-by-section route/API audit, starting with the highest-priority operational renter flow that has an existing proposal and a disposable test path; do not add a second task, notification, booking, or ledger system. Any hosted schema proposal remains unapplied until the managed workflow is explicitly available and approved.
+The current code checkpoint has a synchronized media readiness inventory. The next property-platform milestone remains within Milestone C: finish the authorized shared-asset selection and reference-management path while preserving Proposal 035 property ownership, and add disposable tests for compatible reuse and reference-safe concurrent detach/removal. Resolve the API/data contract before exposing cross-scope mutation. Keep central purge and byte totals unavailable until complete contracts exist. Do not start Milestone D. Any hosted schema proposal remains unapplied until the managed workflow is explicitly available and approved.
 
 ## Change and acceptance protocol
 

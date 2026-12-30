@@ -22,18 +22,14 @@ preview, hosted activation and production remain NO-GO.
 
 ## Current checkpoint — 2026-12-30
 
-**Code:** commit `d673ca2eed119c00f73c189bf69af581e7eed485`; exact-head
-GitHub Actions run [52680909750](https://github.com/geezlesocial/urban-staycation/actions/runs/52680909750)
+**Code:** commit `68a4ae11c1ced234ad0cab020a2a70d10507cac9`; exact-head
+GitHub Actions run [52682668036](https://github.com/geezlesocial/urban-staycation/actions/runs/52682668036)
 passed both jobs, including secret scanning, dependency advisories, TypeScript,
 ESLint, unit/routing/authorization tests, disposable PostgreSQL, production
 build, native exports/type checks, isolated browser acceptance, and Windows
-lifecycle/credential validation. Local Vitest passed 317 tests across 54 files,
-TypeScript and full-repository ESLint passed, and the production build passed
-after omitting the malformed inherited `STRIPE_SECRET_KEY` only in the build
-process environment. The default Vitest worker mode timed out before tests;
-the complete suite passed with one thread worker. This increment structures
-the existing property draft/editor form and provides a slug-filtered
-continuation to the saved-property Gallery.
+lifecycle/credential validation. The final code change links the property
+editor to the shared media inventory and clarifies the gated property gallery
+workflow. It does not add central cross-context writes or change media gates.
 **Operator preview:** the operator reports successful fresh synthetic-owner
 password and TOTP authentication, administrator dashboard rendering after hard
 refresh, anonymous and ordinary-renter admin-route denial, and an empty state
