@@ -54,8 +54,13 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
   await db`insert into storage.objects(bucket_id,name) values('cms-media',${legacyPath})`;
   await db`insert into site_settings(key,value) values
     (${`media:v1:${legacyId}`},${legacyRecord}),
-    (${`cms:v1:category:media-bridge-${legacyId.slice(0,8)}`},
-      ${cmsRecord({ owner, kind: "category", slug: `media-bridge-${legacyId.slice(0,8)}`, url: legacyUrl })})`;
+    (${`cms:v1:category:media-bridge-${legacyId.slice(0, 8)}`},
+      ${cmsRecord({
+        owner,
+        kind: "category",
+        slug: `media-bridge-${legacyId.slice(0, 8)}`,
+        url: legacyUrl,
+      })})`;
   const preflight = await db`select
       key,substring(key from 10) as key_id,value->>'id' as record_id,
       jsonb_typeof(value) as value_type,value->>'type' as mime_type,
@@ -96,7 +101,11 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
   });
   const legacyRefs = await db`select slot_key,alt_text from media_usage_references
     where target_kind='cms' and asset_id=${legacyId} order by slot_key`;
-  assert.deepEqual(legacyRefs.map((row) => row.slot_key), ["block:0", "featured-image", "gallery:0"]);
+  assert.deepEqual(legacyRefs.map((row) => row.slot_key), [
+    "block:0",
+    "featured-image",
+    "gallery:0",
+  ]);
   assert.equal(legacyRefs.length, 3, "Every compatible CMS slot should have a durable reference.");
 
   await applyMigration();
@@ -107,12 +116,20 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
     "Reapplying the proposal must not duplicate CMS references.",
   );
 
-  const secondSlug = `media-reuse-${legacyId.slice(0,8)}`;
+  const secondSlug = `media-reuse-${legacyId.slice(0, 8)}`;
   await db`insert into site_settings(key,value) values
     (${`cms:v1:post:${secondSlug}`},
-      ${cmsRecord({ owner, kind: "post", slug: secondSlug, url: legacyUrl, status: "draft" })})`;
+      ${cmsRecord({
+        owner,
+        kind: "post",
+        slug: secondSlug,
+        url: legacyUrl,
+        status: "draft",
+      })})`;
   assert.equal(
-    (await db`select count(*)::int as count from media_usage_references where asset_id=${legacyId}`)[0].count,
+    (
+      await db`select count(*)::int as count from media_usage_references where asset_id=${legacyId}`
+    )[0].count,
     6,
     "One CMS asset may be referenced from multiple compatible slots and records.",
   );
@@ -120,9 +137,19 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
       updated_at=clock_timestamp() where key=${`media:v1:${legacyId}`}`;
   const edited = await db`select title,catalog_version from media_assets where id=${legacyId}`;
   assert.equal(edited[0].title, "Edited synthetic title");
-  assert.equal(edited[0].catalog_version, "2", "Metadata changes must advance the catalog version.");
+  assert.equal(
+    edited[0].catalog_version,
+    "2",
+    "Metadata changes must advance the catalog version.",
+  );
 
-  const secondRecord = cmsRecord({ owner, kind: "post", slug: secondSlug, url: legacyUrl, status: "draft" });
+  const secondRecord = cmsRecord({
+    owner,
+    kind: "post",
+    slug: secondSlug,
+    url: legacyUrl,
+    status: "draft",
+  });
   secondRecord.imageUrl = "";
   secondRecord.gallery = [];
   secondRecord.blocks = [];
@@ -135,7 +162,9 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
     "Removing CMS content must detach its references in the same transaction.",
   );
   assert.equal(
-    (await db`select publication_status from media_assets where id=${legacyId}`)[0].publication_status,
+    (
+      await db`select publication_status from media_assets where id=${legacyId}`
+    )[0].publication_status,
     "published",
     "The remaining published CMS references must keep the asset publishable.",
   );
@@ -159,8 +188,14 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
   await db`insert into storage.objects(bucket_id,name) values('cms-media',${draftPath})`;
   await db`insert into site_settings(key,value) values
     (${`media:v1:${draftId}`},${draftMeta}),
-    (${`cms:v1:page:media-draft-${draftId.slice(0,8)}`},
-      ${cmsRecord({ owner, kind: "page", slug: `media-draft-${draftId.slice(0,8)}`, url: draftUrl, status: "draft" })})`;
+    (${`cms:v1:page:media-draft-${draftId.slice(0, 8)}`},
+      ${cmsRecord({
+        owner,
+        kind: "page",
+        slug: `media-draft-${draftId.slice(0, 8)}`,
+        url: draftUrl,
+        status: "draft",
+      })})`;
   assert.equal(
     (await db`select visibility from media_assets where id=${draftId}`)[0].visibility,
     "private",
@@ -168,17 +203,23 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
   );
   await db`update site_settings set value=jsonb_set(value,'{archivedAt}',to_jsonb(clock_timestamp()::text)),
       updated_at=clock_timestamp() where key=${`media:v1:${draftId}`}`;
-  const blockedSlug = `media-archived-${draftId.slice(0,8)}`;
+  const blockedSlug = `media-archived-${draftId.slice(0, 8)}`;
   await assert.rejects(
     db`insert into site_settings(key,value) values
       (${`cms:v1:page:${blockedSlug}`},
-       ${cmsRecord({ owner, kind: "page", slug: blockedSlug, url: draftUrl, status: "draft" })})`,
+       ${cmsRecord({
+         owner,
+         kind: "page",
+         slug: blockedSlug,
+         url: draftUrl,
+         status: "draft",
+       })})`,
     /CENTRAL_MEDIA_ARCHIVED_ASSET_CANNOT_BE_ATTACHED/,
     "An archived asset must not acquire a new CMS reference.",
   );
   await db`update site_settings set value=jsonb_set(value,'{archivedAt}','null'::jsonb),
       updated_at=clock_timestamp() where key=${`media:v1:${draftId}`}`;
-  await db`delete from site_settings where key=${`cms:v1:page:media-draft-${draftId.slice(0,8)}`}`;
+  await db`delete from site_settings where key=${`cms:v1:page:media-draft-${draftId.slice(0, 8)}`}`;
   assert.equal(
     (await db`select count(*)::int as count from media_assets where id=${draftId}`)[0].count,
     1,
@@ -190,10 +231,16 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
     "A catalog record cannot be hard-deleted through the metadata store.",
   );
 
-  const raceSlug = `media-race-${legacyId.slice(0,8)}`;
+  const raceSlug = `media-race-${legacyId.slice(0, 8)}`;
   const raceKey = `cms:v1:post:${raceSlug}`;
   const makeRaceRecord = (title) => ({
-    ...cmsRecord({ owner, kind: "post", slug: raceSlug, url: legacyUrl, status: "draft" }),
+    ...cmsRecord({
+      owner,
+      kind: "post",
+      slug: raceSlug,
+      url: legacyUrl,
+      status: "draft",
+    }),
     title,
   });
   const race = await Promise.allSettled([
@@ -206,7 +253,9 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
   ]);
   assert.equal(race.filter((item) => item.status === "fulfilled").length, 1);
   assert.equal(
-    (await db`select count(*)::int as count from media_usage_references where cms_key=${raceKey}`)[0].count,
+    (
+      await db`select count(*)::int as count from media_usage_references where cms_key=${raceKey}`
+    )[0].count,
     3,
     "Concurrent duplicate content creation must leave one row and exactly its three references.",
   );
@@ -215,16 +264,18 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
   const propertyId = randomUUID();
   const propertyAssetId = randomUUID();
   const propertyPath = `${propertyId}/${propertyAssetId}.webp`;
-  const propertySlug = `media-reference-${propertyId.slice(0,8)}`;
+  const propertySlug = `media-reference-${propertyId.slice(0, 8)}`;
   await db`insert into properties(id,name,slug,property_type,destination_id,timezone,currency)
     values(${propertyId}::uuid,'Media reference fixture',${propertySlug},'loft',${destination}::uuid,'UTC','PHP')`;
   await db`insert into media_assets(id,owner_user_id,property_id,bucket,object_path,original_filename,
       mime_type,file_size_bytes,processing_status)
     values(${propertyAssetId},${owner},${propertyId},'property-images',${propertyPath},'unit.webp',
       'image/webp',72,'ready')`;
-  const imageId = (await db`insert into property_images(property_id,url,alt,sort_order,title,caption,category,media_kind,media_asset_id)
-    values(${propertyId},${`/api/public/photos/${propertyId}/${propertyAssetId}.webp`},'Synthetic property photo',0,
-      'Synthetic property photo','Fixture','interior','image',${propertyAssetId}) returning id`)[0].id;
+  const imageId = (
+    await db`insert into property_images(property_id,url,alt,sort_order,title,caption,category,media_kind,media_asset_id)
+      values(${propertyId},${`/api/public/photos/${propertyId}/${propertyAssetId}.webp`},'Synthetic property photo',0,
+        'Synthetic property photo','Fixture','interior','image',${propertyAssetId}) returning id`
+  )[0].id;
   assert.equal(
     (await db`select count(*)::int as count from media_usage_references
       where target_kind='property' and property_id=${propertyId} and slot_key=${`property-image:${imageId}`}`)[0].count,
@@ -233,7 +284,9 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
   );
   await db`update property_images set sort_order=4 where id=${imageId}`;
   assert.equal(
-    (await db`select position from media_usage_references where target_kind='property' and property_id=${propertyId}`)[0].position,
+    (
+      await db`select position from media_usage_references where target_kind='property' and property_id=${propertyId}`
+    )[0].position,
     4,
   );
   await db`delete from property_images where id=${imageId}`;
@@ -243,7 +296,9 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
     0,
   );
   assert.equal(
-    (await db`select count(*)::int as count from media_assets where id=${propertyAssetId}`)[0].count,
+    (
+      await db`select count(*)::int as count from media_assets where id=${propertyAssetId}`
+    )[0].count,
     1,
     "Detaching a gallery reference must preserve the media asset.",
   );
@@ -259,7 +314,9 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
     );
   }
   assert.equal(
-    (await db`select has_table_privilege('service_role','public.media_assets','select') as allowed`)[0].allowed,
+    (
+      await db`select has_table_privilege('service_role','public.media_assets','select') as allowed`
+    )[0].allowed,
     true,
     "The pre-existing server role retains catalog access for server-mediated operations.",
   );

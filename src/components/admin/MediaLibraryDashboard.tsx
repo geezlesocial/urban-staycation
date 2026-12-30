@@ -28,9 +28,7 @@ function PropertyGalleryLibrary({ userId }: { userId: string }) {
     gcTime: 0,
   });
   const catalog: PropertyCatalog | null =
-    query.data?.section === "properties"
-      ? (query.data as unknown as PropertyCatalog)
-      : null;
+    query.data?.section === "properties" ? (query.data as unknown as PropertyCatalog) : null;
   const images = useMemo(
     () =>
       (catalog?.rows ?? []).flatMap((property) =>

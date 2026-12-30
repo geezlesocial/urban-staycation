@@ -837,7 +837,11 @@ try {
         windowsHide: true,
       },
     );
-  await runMediaLibraryDatabaseCheck(db, { owner, destination, applyMigration: applyMediaLibraryProposal });
+  await runMediaLibraryDatabaseCheck(db, {
+    owner,
+    destination,
+    applyMigration: applyMediaLibraryProposal,
+  });
   const inactiveSupport = randomUUID();
   await db`insert into auth.users(id) values(${inactiveSupport})`;
   await db`insert into user_roles(user_id,role) values(${inactiveSupport},'support')`;
