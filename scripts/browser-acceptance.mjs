@@ -1193,7 +1193,16 @@ try {
             .first();
           await reloadedGallery.locator("summary").click();
           await reloadedGallery.getByRole("img", { name: "Synthetic property cover" }).waitFor();
-          await reloadedGallery.getByRole("img", { name: "Synthetic referenced image" }).waitFor();
+          const removedReferenceRows = await database`
+          select count(*)::int as count from public.property_images
+          where property_id=${property} and alt='Synthetic referenced image'
+        `;
+          assert.equal(removedReferenceRows[0].count, 0);
+          assert.equal(
+            await reloadedGallery.getByRole("img", { name: "Synthetic referenced image" }).count(),
+            0,
+            "A removed gallery entry must not render after reload.",
+          );
           await panel.goto(baseURL + "/stays/qa-stay", { waitUntil: "domcontentloaded" });
           await panel.getByRole("img", { name: "Synthetic property cover" }).first().waitFor();
           log(
