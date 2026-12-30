@@ -1268,7 +1268,13 @@ try {
           .getByLabel("Alternative text for browser-unit-cover.png")
           .fill("Synthetic unit cover");
         await unitGallery
+          .getByLabel("Title for browser-unit-cover.png")
+          .fill("Synthetic unit cover");
+        await unitGallery
           .getByLabel("Alternative text for browser-unit-room.png")
+          .fill("Synthetic unit bedroom");
+        await unitGallery
+          .getByLabel("Title for browser-unit-room.png")
           .fill("Synthetic unit bedroom");
         await unitGallery.getByLabel("Category for browser-unit-room.png").selectOption("bedroom");
         await unitGallery.getByRole("button", { name: "Upload reviewed images" }).click();
