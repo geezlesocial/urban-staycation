@@ -1492,26 +1492,50 @@ try {
           } catch (error) {
             const rendered = await unitGallery
               .evaluate((region) =>
-                Array.from(region.querySelectorAll("li")).map((card) => ({
-                  alt: card.querySelector("img")?.getAttribute("alt") ?? "",
-                  buttons: Array.from(card.querySelectorAll("button")).map((button) => ({
-                    label: button.getAttribute("aria-label"),
-                    disabled: button.disabled,
-                    visible: button.getClientRects().length > 0,
-                  })),
-                })),
+                (() => {
+                  const cards = Array.from(region.querySelectorAll("li"));
+                  const matched = cards.filter(
+                    (card) =>
+                      card.querySelector("img")?.getAttribute("alt") === "Synthetic unit bedroom",
+                  );
+                  return {
+                    status: Array.from(region.querySelectorAll('[role="status"]')).map((item) =>
+                      item.textContent?.trim(),
+                    ),
+                    alerts: Array.from(region.querySelectorAll('[role="alert"]')).map((item) =>
+                      item.textContent?.trim(),
+                    ),
+                    cards: cards.map(
+                      (card) => card.querySelector("img")?.getAttribute("alt") ?? "",
+                    ),
+                    target: matched.map((card) =>
+                      Array.from(card.querySelectorAll("button")).map((button) => ({
+                        label: button.getAttribute("aria-label"),
+                        disabled: button.disabled,
+                        visible: button.getClientRects().length > 0,
+                      })),
+                    ),
+                  };
+                })(),
               )
-              .catch(() => []);
-            throw new Error(
-              `Unit gallery reorder failed: ${JSON.stringify({
-                alt,
-                direction,
-                expectedOrder,
-                persistedOrder: await readUnitGalleryOrder(),
-                rendered,
-                cause: String(error),
-              })}`,
+              .catch(() => ({ status: [], alerts: [], cards: [], target: [] }));
+            const persistedOrder = await readUnitGalleryOrder();
+            const [{ media_gallery_version: version, media_cover_asset_id: cover }] =
+              await database`select media_gallery_version,media_cover_asset_id
+                from public.units where id=${primaryUnit}`;
+            log(
+              "Unit gallery reorder diagnostic: " +
+                JSON.stringify({
+                  alt,
+                  direction,
+                  expectedOrder,
+                  persistedOrder,
+                  version,
+                  cover,
+                  rendered,
+                }),
             );
+            throw new Error(`Unit gallery reorder failed: ${String(error)}`);
           }
         };
         let unitPositions = await readUnitGalleryOrder();
