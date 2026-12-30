@@ -1451,7 +1451,7 @@ try {
         if (hardenedContract) {
           step = "central media reference-safe permanent cleanup";
           const cleanupLibraryFilename = "browser-cms-cleanup-" + randomUUID() + ".png";
-          const cleanupUploadSuccess = centralMediaManager.getByText(
+          const cleanupUploadSuccess = panel.getByText(
             "Image uploaded to the private CMS library.",
             { exact: true },
           );
