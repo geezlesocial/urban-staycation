@@ -172,6 +172,7 @@ try {
       "011_media_library_schema.sql",
       "035_property_gallery_lifecycle.sql",
       "036_central_media_library_bridge.sql",
+      "037_central_cms_media_cleanup.sql",
     ]) {
       await database.unsafe(
         readFileSync(new URL("../docs/managed-proposals/" + proposal, import.meta.url), "utf8"),
@@ -1449,8 +1450,14 @@ try {
 
         if (hardenedContract) {
           step = "central media reference-safe permanent cleanup";
+          const cleanupLibraryFilename = "browser-cms-cleanup-" + randomUUID() + ".png";
+          const cleanupUploadSuccess = centralMediaManager.getByText(
+            "Image uploaded to the private CMS library.",
+            { exact: true },
+          );
+          await cleanupUploadSuccess.waitFor({ state: "hidden" });
           await centralMediaManager.getByLabel("Image file").setInputFiles({
-            name: "browser-cms-cleanup.png",
+            name: cleanupLibraryFilename,
             mimeType: "image/png",
             buffer: cmsImage,
           });
@@ -1458,15 +1465,17 @@ try {
             .getByLabel("New library image alt text")
             .fill("Synthetic cleanup image");
           await centralMediaManager.getByRole("button", { name: "Upload image" }).click();
-          await panel
-            .getByText("Image uploaded to the private CMS library.", { exact: true })
-            .waitFor();
+          await cleanupUploadSuccess.waitFor({ state: "visible" });
           const cleanupMediaRecord = await database`
             select value from public.site_settings
-            where key like 'media:v1:%' and value->>'name'='browser-cms-cleanup.png'
+            where key like 'media:v1:%' and value->>'name'=${cleanupLibraryFilename}
             limit 1
           `;
-          assert.equal(cleanupMediaRecord.length, 1, "Cleanup fixture metadata was not persisted.");
+          assert.equal(
+            cleanupMediaRecord.length,
+            1,
+            "Cleanup fixture metadata was not persisted for the fresh upload.",
+          );
           const cleanupMedia = cleanupMediaRecord[0].value;
           const cleanupMediaObject = await auth.storage
             .from("cms-media")
@@ -1479,10 +1488,10 @@ try {
           await centralMediaManager.getByLabel("Filter media by category").selectOption("general");
           const cleanupManagerRow = centralMediaManager
             .locator("article")
-            .filter({ hasText: "browser-cms-cleanup.png" });
+            .filter({ hasText: cleanupLibraryFilename });
           await cleanupManagerRow.waitFor();
           await cleanupManagerRow
-            .getByRole("checkbox", { name: "Select browser-cms-cleanup.png" })
+            .getByRole("checkbox", { name: "Select " + cleanupLibraryFilename })
             .check();
           panel.once("dialog", (dialog) => void dialog.accept());
           await centralMediaManager.getByRole("button", { name: "Archive selected" }).click();
@@ -1494,7 +1503,7 @@ try {
           await canonicalInventory.getByLabel("Include archived canonical media").check();
           const cleanupInventoryRow = canonicalInventory
             .locator("article")
-            .filter({ hasText: "browser-cms-cleanup.png" });
+            .filter({ hasText: cleanupLibraryFilename });
           await cleanupInventoryRow.waitFor();
           await cleanupInventoryRow
             .getByRole("button", { name: "Permanently remove unused image" })
