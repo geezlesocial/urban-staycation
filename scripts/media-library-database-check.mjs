@@ -386,8 +386,14 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
   await assert.rejects(
     db`update site_settings set value=jsonb_set(value,'{archivedAt}','null'::jsonb),
       updated_at=clock_timestamp() where key=${`media:v1:${cleanupCandidate.id}`}`,
-    /CENTRAL_MEDIA_DELETION_STATE_IS_FINALIZING/,
+    /CENTRAL_MEDIA_OBJECT_NOT_VERIFIED/,
     "Deleted tombstones must not be restored to usable media.",
+  );
+  assert.equal(
+    (await db`select storage_state from media_assets where id=${cleanupCandidate.id}`)[0]
+      .storage_state,
+    "deleted",
+    "A rejected tombstone restore must leave the asset deleted.",
   );
 
   const attachFirst = await makeCleanupCandidate("cleanup-attach-first");
