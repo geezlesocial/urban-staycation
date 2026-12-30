@@ -303,7 +303,9 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
     0,
   );
   assert.equal(
-    (await db`select count(*)::int as count from media_assets where id=${propertyAssetId}`)[0].count,
+    (
+      await db`select count(*)::int as count from media_assets where id=${propertyAssetId}`
+    )[0].count,
     1,
     "Detaching a gallery reference must preserve the media asset.",
   );
