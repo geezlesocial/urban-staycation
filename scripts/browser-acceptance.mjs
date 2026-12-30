@@ -1353,9 +1353,24 @@ try {
           "The legacy general-category filter did not return its uploaded CMS asset.",
         );
         await centralMediaManager.getByLabel("Filter media by category").selectOption("general");
+        await wait(250);
+        await panel.waitForFunction(() => {
+          const region = document.querySelector('[aria-labelledby="media-library-heading"]');
+          return region?.getAttribute("aria-busy") === "false";
+        });
         const centralManagedAsset = centralMediaManager
           .locator("article")
           .filter({ hasText: centralLibraryFilename });
+        const centralVisibleAssetCount = await centralManagedAsset.count();
+        const centralLibraryMessages = await centralMediaManager
+          .locator('[role="alert"], [role="status"]')
+          .allTextContents();
+        assert.equal(
+          centralVisibleAssetCount,
+          1,
+          "The general-category refresh did not render the uploaded CMS asset; messages=" +
+            JSON.stringify(centralLibraryMessages),
+        );
         await centralManagedAsset.waitFor();
         await centralManagedAsset
           .getByRole("checkbox", { name: "Select " + centralLibraryFilename })

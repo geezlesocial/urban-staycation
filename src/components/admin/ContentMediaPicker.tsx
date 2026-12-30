@@ -894,7 +894,11 @@ export function MediaLibraryManager() {
     else toast.success(`Updated metadata for ${succeeded} asset(s).`);
   }
   return (
-    <section aria-labelledby="media-library-heading" className="grid gap-3 rounded-xl border p-4">
+    <section
+      aria-labelledby="media-library-heading"
+      aria-busy={library.loading}
+      className="grid gap-3 rounded-xl border p-4"
+    >
       <div>
         <h2 id="media-library-heading" className="text-lg font-semibold">
           Media library management
