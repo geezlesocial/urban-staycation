@@ -2332,13 +2332,28 @@ try {
           `;
           assert.match(
             canonicalPropertyInventoryText,
-            /1 authorized reference \(0 CMS, 1 property, 0 unit\)/,
+            /2 authorized references \(0 CMS, 1 property, 1 unit\)/,
             "Canonical inventory did not reconcile the property gallery reference. " +
               JSON.stringify({
                 inventory: canonicalPropertyInventoryText,
                 references: canonicalPropertyReferences,
               }),
           );
+          assert.deepEqual(
+            canonicalPropertyReferences.map((reference) => reference.target_kind),
+            ["property", "unit"],
+            "Same-property unit reuse must retain one property and one unit reference.",
+          );
+          assert.equal(
+            canonicalPropertyReferences.find((reference) => reference.target_kind === "property")
+              ?.property_id,
+            property,
+          );
+          const canonicalUnitReference = canonicalPropertyReferences.find(
+            (reference) => reference.target_kind === "unit",
+          );
+          assert.equal(canonicalUnitReference?.property_id, property);
+          assert.equal(canonicalUnitReference?.unit_id, primaryUnit);
         }
 
         await panel.goto("/admin/media");
