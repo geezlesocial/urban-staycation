@@ -161,6 +161,7 @@ try {
       "003_guest_arrival.sql",
       "011_media_library_schema.sql",
       "035_property_gallery_lifecycle.sql",
+      "036_central_media_library_bridge.sql",
     ]) {
       await database.unsafe(
         readFileSync(new URL("../docs/managed-proposals/" + proposal, import.meta.url), "utf8"),
@@ -1283,6 +1284,14 @@ try {
         );
         step = "central media library upload and legacy category filter";
         await panel.goto("/admin/media");
+        if (!hardenedContract) {
+          await panel
+            .getByText(
+              "The canonical catalog is unavailable until its managed schema proposal is accepted.",
+              { exact: true },
+            )
+            .waitFor();
+        }
         const centralMediaManager = panel.getByRole("region", {
           name: "Media library management",
         });
@@ -1495,9 +1504,6 @@ try {
           cmsImage,
           "Public CMS media bytes differ from the private stored object.",
         );
-        const inUseMedia = mediaManager
-          .locator("article")
-          .filter({ hasText: "browser-cms-guide-cover.png" });
         const persistedCategory = await database`
           select value->'gallery' as gallery
           from public.site_settings
@@ -1512,6 +1518,39 @@ try {
           true,
           "The published category did not retain its selected gallery media reference.",
         );
+        step = "canonical CMS and property image inventory";
+        await panel.goto("/admin/media");
+        const canonicalInventory = panel.getByRole("region", {
+          name: "Canonical cross-context image inventory",
+        });
+        const canonicalCmsAsset = canonicalInventory
+          .locator("article")
+          .filter({ hasText: "browser-cms-guide-cover.png" });
+        await canonicalCmsAsset.waitFor();
+        assert.match(
+          await canonicalCmsAsset.innerText(),
+          /\d+ CMS, \d+ property, \d+ unit/i,
+          "Canonical CMS reference information is missing or malformed.",
+        );
+        const canonicalSearch = canonicalInventory.getByLabel("Search canonical media inventory");
+        await canonicalSearch.fill("browser-property-referenced.png");
+        const canonicalPropertyAsset = canonicalInventory
+          .locator("article")
+          .filter({ hasText: "browser-property-referenced.png" });
+        await canonicalPropertyAsset.waitFor();
+        assert.match(
+          await canonicalPropertyAsset.innerText(),
+          /1 authorized reference \(0 CMS, 1 property, 0 unit\)/,
+          "Canonical inventory did not reconcile the property gallery reference.",
+        );
+
+        await panel.goto("/admin/media");
+        const activeMediaManager = panel.getByRole("region", {
+          name: "Media library management",
+        });
+        const inUseMedia = activeMediaManager
+          .locator("article")
+          .filter({ hasText: "browser-cms-guide-cover.png" });
         const visibleMediaStatus = await inUseMedia.locator("p").allTextContents();
         log(
           "CMS media usage diagnostics | category reference=" +
@@ -1522,7 +1561,18 @@ try {
         await inUseMedia.getByText(/Active.*[1-9]\d* CMS references?/).waitFor();
         panel.once("dialog", (dialog) => void dialog.accept());
         await inUseMedia.getByRole("button", { name: "Archive asset" }).click();
-        await mediaPicker
+        await panel.goto("/admin/content");
+        const savedCategoryEditor = panel
+          .locator("details")
+          .filter({ hasText: "Create category" })
+          .first();
+        await savedCategoryEditor.locator(":scope > summary").click();
+        const activeMediaPicker = savedCategoryEditor
+          .locator("details")
+          .filter({ hasText: "Select from media library" })
+          .first();
+        await activeMediaPicker.locator(":scope > summary").click();
+        await activeMediaPicker
           .getByRole("button", { name: /browser-cms-guide-cover\.png/ })
           .waitFor({ state: "detached" });
         const archivedPublishedImage = await fetch(baseURL + cmsImageUrl);
@@ -1531,8 +1581,17 @@ try {
           200,
           "Archiving a referenced asset must not break published content.",
         );
-        await mediaManager.getByRole("button", { name: "Restore asset" }).waitFor();
-        await mediaManager.getByRole("button", { name: "Restore asset" }).click();
+        await panel.goto("/admin/media");
+        const restoreMedia = panel.getByRole("region", {
+          name: "Media library management",
+        });
+        await restoreMedia.getByLabel("Show archived media").check();
+        const restoreTarget = restoreMedia
+          .locator("article")
+          .filter({ hasText: "browser-cms-guide-cover.png" });
+        await restoreTarget.getByRole("button", { name: "Restore asset" }).waitFor();
+        await restoreTarget.getByRole("button", { name: "Restore asset" }).click();
+        await panel.goto("/admin/content");
         log("CMS device image upload, private storage, metadata and published-media access passed");
 
         step = "CMS post create, publication and category filtering";

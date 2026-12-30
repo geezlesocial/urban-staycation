@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
   confirmContentMediaUpload,
+  listCanonicalMediaLibrary,
   listContentMedia,
   requestContentMediaUpload,
   setContentMediaArchived,
@@ -58,6 +59,31 @@ export const listContentMediaFn = createServerFn({ method: "POST" })
     }),
   )
   .handler(({ context, data }) => listContentMedia(context, data));
+
+export const listCanonicalMediaLibraryFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    z.object({
+      offset: z.number().int().min(0).max(100_000).default(0),
+      search: z.string().trim().max(100).default(""),
+      includeArchived: z.boolean().default(false),
+      mimeType: z.enum(["all", "image/jpeg", "image/png", "image/webp"]).default("all"),
+      category: z
+        .enum([
+          "all",
+          "general",
+          "property",
+          "interior",
+          "amenity",
+          "brand",
+          "destination",
+          "offer",
+          "editorial",
+        ])
+        .default("all"),
+    }),
+  )
+  .handler(({ context, data }) => listCanonicalMediaLibrary(context, data));
 
 export const updateContentMediaMetadataFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

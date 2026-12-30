@@ -61,6 +61,81 @@ export type ContentMediaItem = Omit<ContentMediaRecord, "objectPath"> & {
   usageKnown: boolean;
 };
 
+type CatalogAssetRow = {
+  id: string;
+  bucket: "cms-media" | "property-images";
+  property_id: string | null;
+  unit_id: string | null;
+  original_filename: string;
+  mime_type: "image/jpeg" | "image/png" | "image/webp";
+  file_size_bytes: number | string;
+  sha256_hex: string | null;
+  width: number | null;
+  height: number | null;
+  alt_text: string;
+  caption: string;
+  title: string;
+  category: ContentMediaItem["category"];
+  tags: string[];
+  processing_status: "pending" | "processing" | "ready" | "failed" | "quarantined";
+  publication_status: "draft" | "published" | "archived";
+  visibility: "private" | "published";
+  catalog_archived_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+type CatalogReferenceRow = {
+  asset_id: string;
+  target_kind: "cms" | "property" | "unit";
+};
+
+type CatalogQueryResult<Row> = {
+  data: Row[] | null;
+  error: { code?: string } | null;
+};
+
+type CatalogQuery<Row> = PromiseLike<CatalogQueryResult<Row>> & {
+  select(columns: string): CatalogQuery<Row>;
+  in(column: string, values: readonly string[]): CatalogQuery<Row>;
+  eq(column: string, value: string): CatalogQuery<Row>;
+  is(column: string, value: null): CatalogQuery<Row>;
+  ilike(column: string, pattern: string): CatalogQuery<Row>;
+  order(column: string, options: { ascending: boolean }): CatalogQuery<Row>;
+  range(from: number, to: number): CatalogQuery<Row>;
+};
+
+type CatalogAdminClient = {
+  from<Row>(table: string): CatalogQuery<Row>;
+};
+
+export type CanonicalMediaLibraryItem = {
+  id: string;
+  context: "cms" | "property";
+  propertyScoped: boolean;
+  title: string;
+  name: string;
+  mimeType: CatalogAssetRow["mime_type"];
+  size: number;
+  checksum: string | null;
+  width: number | null;
+  height: number | null;
+  alt: string;
+  caption: string;
+  category: ContentMediaItem["category"];
+  tags: string[];
+  processingStatus: CatalogAssetRow["processing_status"];
+  publicationStatus: CatalogAssetRow["publication_status"];
+  visibility: CatalogAssetRow["visibility"];
+  archivedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  previewUrl: string | null;
+  referenceCount: number;
+  referenceCounts: { cms: number; property: number; unit: number };
+  referencesKnown: boolean;
+};
+
 function mediaEnabled() {
   return (
     process.env["CMS_MEDIA_UPLOADS_ENABLED"] === "true" &&
@@ -459,6 +534,182 @@ export async function listContentMedia(
   } catch {
     return { enabled: true, available: false, items: [], hasMore: false, nextOffset: 0 };
   }
+}
+
+const canonicalListRequest = z.object({
+  offset: z.number().int().min(0).max(100_000).default(0),
+  search: z.string().trim().max(100).default(""),
+  includeArchived: z.boolean().default(false),
+  mimeType: z.enum(["all", "image/jpeg", "image/png", "image/webp"]).default("all"),
+  category: z
+    .enum([
+      "all",
+      "general",
+      "property",
+      "interior",
+      "amenity",
+      "brand",
+      "destination",
+      "offer",
+      "editorial",
+    ])
+    .default("all"),
+});
+
+export async function listCanonicalMediaLibrary(
+  caller: Caller,
+  input: unknown = {},
+): Promise<{
+  enabled: boolean;
+  available: boolean;
+  reason:
+    | "feature_disabled"
+    | "storage_unavailable"
+    | "managed_schema_pending"
+    | "catalog_unavailable"
+    | null;
+  items: CanonicalMediaLibraryItem[];
+  hasMore: boolean;
+  nextOffset: number;
+}> {
+  await requireStaff(caller, "media");
+  const request = canonicalListRequest.parse(input);
+  if (!mediaEnabled())
+    return {
+      enabled: false,
+      available: true,
+      reason: "feature_disabled",
+      items: [],
+      hasMore: false,
+      nextOffset: 0,
+    };
+
+  const [cmsReady, propertyReady] = await Promise.all([
+    privateBucketReady(),
+    privateImageBucketReady("property-images"),
+  ]);
+  const availableBuckets = [
+    ...(cmsReady ? (["cms-media"] as const) : []),
+    ...(propertyReady ? (["property-images"] as const) : []),
+  ];
+  if (!availableBuckets.length)
+    return {
+      enabled: true,
+      available: false,
+      reason: "storage_unavailable",
+      items: [],
+      hasMore: false,
+      nextOffset: 0,
+    };
+
+  const catalog = supabaseAdmin as unknown as CatalogAdminClient;
+  const selectedColumns = [
+    "id,bucket,property_id,unit_id,object_path,original_filename,mime_type,file_size_bytes",
+    "sha256_hex,width,height,alt_text,caption,title,category,tags,processing_status",
+    "publication_status,visibility,catalog_archived_at,created_at,updated_at",
+  ].join(",");
+  let assetQuery = catalog
+    .from<CatalogAssetRow & { object_path: string }>("media_assets")
+    .select(selectedColumns)
+    .in("bucket", availableBuckets)
+    .in("mime_type", ["image/jpeg", "image/png", "image/webp"])
+    .order("created_at", { ascending: false });
+  if (!request.includeArchived) assetQuery = assetQuery.is("catalog_archived_at", null);
+  const search = request.search.replace(/[%*(),\\]/g, " ").trim();
+  if (search) assetQuery = assetQuery.ilike("original_filename", `%${search}%`);
+  if (request.mimeType !== "all") assetQuery = assetQuery.eq("mime_type", request.mimeType);
+  if (request.category !== "all") assetQuery = assetQuery.eq("category", request.category);
+  const result = await assetQuery.range(request.offset, request.offset + mediaPageSize - 1);
+  if (result.error) {
+    return {
+      enabled: true,
+      available: false,
+      reason: result.error.code === "42P01" || result.error.code === "PGRST205"
+        ? "managed_schema_pending"
+        : "catalog_unavailable",
+      items: [],
+      hasMore: false,
+      nextOffset: 0,
+    };
+  }
+  const assets = result.data ?? [];
+  const assetIds = assets.map((asset) => asset.id);
+  const counts = new Map<string, { cms: number; property: number; unit: number }>();
+  let referencesKnown = true;
+  const referencePageSize = 500;
+  const referenceScanLimit = 10_000;
+  if (assetIds.length) {
+    for (let offset = 0; offset < referenceScanLimit; offset += referencePageSize) {
+      const refs = await catalog
+        .from<CatalogReferenceRow>("media_usage_references")
+        .select("asset_id,target_kind")
+        .in("asset_id", assetIds)
+        .range(offset, offset + referencePageSize - 1);
+      if (refs.error) {
+        return {
+          enabled: true,
+          available: false,
+          reason: refs.error.code === "42P01" || refs.error.code === "PGRST205"
+            ? "managed_schema_pending"
+            : "catalog_unavailable",
+          items: [],
+          hasMore: false,
+          nextOffset: 0,
+        };
+      }
+      const rows = refs.data ?? [];
+      for (const ref of rows) {
+        const count = counts.get(ref.asset_id) ?? { cms: 0, property: 0, unit: 0 };
+        count[ref.target_kind] += 1;
+        counts.set(ref.asset_id, count);
+      }
+      if (rows.length < referencePageSize) break;
+      if (offset + referencePageSize >= referenceScanLimit) referencesKnown = false;
+    }
+  }
+
+  const items = await Promise.all(
+    assets.map(async (asset): Promise<CanonicalMediaLibraryItem> => {
+      const preview = await supabaseAdmin.storage
+        .from(asset.bucket)
+        .createSignedUrl(asset.object_path, 600);
+      const referenceCounts = counts.get(asset.id) ?? { cms: 0, property: 0, unit: 0 };
+      return {
+        id: asset.id,
+        context: asset.bucket === "cms-media" ? "cms" : "property",
+        propertyScoped: asset.property_id !== null,
+        title: asset.title || asset.original_filename,
+        name: asset.original_filename,
+        mimeType: asset.mime_type,
+        size: Number(asset.file_size_bytes),
+        checksum: asset.sha256_hex,
+        width: asset.width,
+        height: asset.height,
+        alt: asset.alt_text,
+        caption: asset.caption,
+        category: asset.category,
+        tags: asset.tags,
+        processingStatus: asset.processing_status,
+        publicationStatus: asset.publication_status,
+        visibility: asset.visibility,
+        archivedAt: asset.catalog_archived_at,
+        createdAt: asset.created_at,
+        updatedAt: asset.updated_at,
+        previewUrl: preview.error ? null : (preview.data?.signedUrl ?? null),
+        referenceCount: referenceCounts.cms + referenceCounts.property + referenceCounts.unit,
+        referenceCounts,
+        referencesKnown,
+      };
+    }),
+  );
+  return {
+    enabled: true,
+    available: true,
+    reason: null,
+    items,
+    hasMore: assets.length === mediaPageSize,
+    nextOffset: request.offset + assets.length,
+  };
 }
 
 function mediaPathId(value: string) {

@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ContentMediaProvider, MediaLibraryManager } from "@/components/admin/ContentMediaPicker";
+import { listCanonicalMediaLibraryFn } from "@/lib/content-media.functions";
 import { getAdmin } from "@/lib/admin.functions";
 import type { Tables } from "@/integrations/supabase/types";
 import { isImageMedia } from "@/lib/property-media";
@@ -16,6 +17,258 @@ type PropertyCatalog = {
   rows: PropertyCatalogRow[];
   previews: Record<string, string>;
 };
+
+const catalogCategories = [
+  "general",
+  "property",
+  "interior",
+  "amenity",
+  "brand",
+  "destination",
+  "offer",
+  "editorial",
+] as const;
+
+function formatBytes(value: number) {
+  if (!Number.isFinite(value) || value < 0) return "Size unavailable";
+  if (value < 1024) return `${value} bytes`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(0)} KB`;
+  return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatReferences(item: {
+  referencesKnown: boolean;
+  referenceCount: number;
+  referenceCounts: { cms: number; property: number; unit: number };
+}) {
+  if (!item.referencesKnown) return `At least ${item.referenceCount} references · scan incomplete`;
+  const kinds = [
+    `${item.referenceCounts.cms} CMS`,
+    `${item.referenceCounts.property} property`,
+    `${item.referenceCounts.unit} unit`,
+  ].join(", ");
+  const referenceLabel = item.referenceCount === 1 ? "reference" : "references";
+  return `${item.referenceCount} authorized ${referenceLabel} (${kinds})`;
+}
+
+function CanonicalMediaInventory({ userId }: { userId: string }) {
+  const [offset, setOffset] = useState(0);
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("all");
+  const [mimeType, setMimeType] = useState("all");
+  const [includeArchived, setIncludeArchived] = useState(false);
+  const query = useQuery({
+    queryKey: [
+      "canonical-media-library",
+      userId,
+      offset,
+      search,
+      category,
+      mimeType,
+      includeArchived,
+    ],
+    queryFn: () =>
+      listCanonicalMediaLibraryFn({
+        data: {
+          offset,
+          search,
+          category: category as "all" | (typeof catalogCategories)[number],
+          mimeType: mimeType as "all" | "image/jpeg" | "image/png" | "image/webp",
+          includeArchived,
+        },
+      }),
+    retry: false,
+    gcTime: 0,
+  });
+  const result = query.data;
+  const catalogUnavailableMessage =
+    "Canonical image inventory is unavailable because its authorized catalog or " +
+    "private storage prerequisites are not ready.";
+
+  return (
+    <section
+      aria-labelledby="canonical-media-inventory-heading"
+      className="grid min-w-0 gap-4 rounded-xl border p-4"
+    >
+      <header className="grid gap-1">
+        <h3 id="canonical-media-inventory-heading" className="text-lg font-semibold">
+          Canonical cross-context image inventory
+        </h3>
+        <p className="text-sm text-muted-foreground">
+          CMS and property image records are listed from the shared asset catalog. Operational
+          attachments are excluded. Edit or attach an image through its authorized context.
+        </p>
+      </header>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <label className="grid gap-1 text-sm font-medium sm:col-span-2">
+          Search image files
+          <Input
+            aria-label="Search canonical media inventory"
+            value={search}
+            onChange={(event) => {
+              setOffset(0);
+              setSearch(event.target.value);
+            }}
+            placeholder="Filename"
+            maxLength={100}
+          />
+        </label>
+        <label className="grid gap-1 text-sm font-medium">
+          Category
+          <select
+            aria-label="Filter canonical media by category"
+            className="h-10 rounded-md border bg-background px-3"
+            value={category}
+            onChange={(event) => {
+              setOffset(0);
+              setCategory(event.target.value);
+            }}
+          >
+            <option value="all">All categories</option>
+            {catalogCategories.map((value) => (
+              <option value={value} key={value}>
+                {value}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="grid gap-1 text-sm font-medium">
+          File type
+          <select
+            aria-label="Filter canonical media by file type"
+            className="h-10 rounded-md border bg-background px-3"
+            value={mimeType}
+            onChange={(event) => {
+              setOffset(0);
+              setMimeType(event.target.value);
+            }}
+          >
+            <option value="all">All supported images</option>
+            <option value="image/jpeg">JPEG</option>
+            <option value="image/png">PNG</option>
+            <option value="image/webp">WebP</option>
+          </select>
+        </label>
+      </div>
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          aria-label="Include archived canonical media"
+          type="checkbox"
+          checked={includeArchived}
+          onChange={(event) => {
+            setOffset(0);
+            setIncludeArchived(event.target.checked);
+          }}
+        />
+        Include archived images
+      </label>
+
+      {query.isPending ? (
+        <p role="status">Loading canonical media inventory…</p>
+      ) : query.isError ? (
+        <p role="alert" className="text-sm">
+          Canonical media inventory could not be loaded. No empty result is assumed.
+        </p>
+      ) : !result?.enabled ? (
+        <p className="rounded-lg border p-3 text-sm text-muted-foreground">
+          Canonical inventory is unavailable while the existing server-side media feature gate is
+          closed.
+        </p>
+      ) : !result.available ? (
+        <p role="status" className="rounded-lg border p-3 text-sm text-muted-foreground">
+          {result.reason === "managed_schema_pending"
+            ? "The canonical catalog is unavailable until its managed schema proposal is accepted."
+            : catalogUnavailableMessage}
+        </p>
+      ) : result.items.length === 0 ? (
+        <p className="rounded-lg border p-4 text-sm text-muted-foreground">
+          No canonical images match these filters.
+        </p>
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {result.items.map((item) => (
+            <article key={item.id} className="grid min-w-0 gap-3 rounded-lg border p-3">
+              <div className="aspect-video overflow-hidden rounded bg-muted">
+                {item.previewUrl ? (
+                  <img
+                    src={item.previewUrl}
+                    alt={item.alt}
+                    className="h-full w-full object-cover"
+                    loading="lazy"
+                  />
+                ) : (
+                  <p
+                    className="grid h-full place-items-center px-4 text-center text-sm text-muted-foreground"
+                  >
+                    Private preview unavailable
+                  </p>
+                )}
+              </div>
+              <div className="min-w-0">
+                <h4 className="break-all font-semibold">{item.title || item.name}</h4>
+                <p className="break-all text-xs text-muted-foreground">{item.name}</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {item.context === "cms" ? "Website content" : "Property scoped"} · {" "}
+                  {item.category} · {formatBytes(item.size)}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {item.width && item.height ? `${item.width} × ${item.height} · ` : ""}
+                  {item.mimeType} · {item.processingStatus} · {item.publicationStatus}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {formatReferences(item)}
+                </p>
+                {item.checksum ? (
+                  <p className="mt-1 break-all text-xs text-muted-foreground">
+                    SHA-256 {item.checksum}
+                  </p>
+                ) : (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Content checksum not recorded
+                  </p>
+                )}
+                {item.archivedAt && <p className="mt-1 text-xs font-medium">Archived</p>}
+              </div>
+              <Button asChild variant="outline" className="w-full">
+                <Link
+                  to="/admin/$section"
+                  params={{ section: item.context === "cms" ? "content" : "properties" }}
+                >
+                  {item.context === "cms"
+                    ? "Manage in website content"
+                    : "Manage property gallery"}
+                </Link>
+              </Button>
+            </article>
+          ))}
+        </div>
+      )}
+      {result?.available && (result.items.length > 0 || offset > 0) && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs text-muted-foreground">
+            Image page {Math.floor(offset / 50) + 1}; no global storage total is inferred.
+          </span>
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              disabled={offset === 0}
+              onClick={() => setOffset((current) => Math.max(0, current - 50))}
+            >
+              Previous images
+            </Button>
+            <Button
+              variant="outline"
+              disabled={!result.hasMore}
+              onClick={() => setOffset((current) => current + 50)}
+            >
+              Next images
+            </Button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
 
 function PropertyGalleryLibrary({ userId }: { userId: string }) {
   const [offset, setOffset] = useState(0);
@@ -186,6 +439,7 @@ export function MediaLibraryDashboard({ userId }: { userId: string }) {
             their existing server and storage readiness gates.
           </p>
         </header>
+        <CanonicalMediaInventory userId={userId} />
         <MediaLibraryManager />
         <PropertyGalleryLibrary userId={userId} />
       </div>
