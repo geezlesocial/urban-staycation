@@ -1,20 +1,25 @@
 # Release readiness
 
-## Milestone B property gallery — local validation complete, CI pending
+## Milestone B property gallery — isolated synthetic acceptance passed
 
 Starting from `cb71d65a6cfef5b529f6a96949c975ee72b06669`, the disposable
-PostgreSQL integration harness passes with the new proposal-only property
-gallery contract and security cases. Focused URL-validation and modified
-JavaScript syntax checks pass. Browser acceptance, TypeScript, lint, full unit
-suite, production build, native checks and exact-head CI are pending. Proposal
-035 is not applied to any persistent preview or hosted project; private storage
-and readiness gates are unchanged. The development changes are not release
-accepted until the exact-head workflow succeeds.
+PostgreSQL integration harness and complete exact-head CI passed on
+`c03b2a84af82cb813bee295c0ef3bca18590e5e7` in [run 52650048285](https://github.com/geezlesocial/urban-staycation/actions/runs/52650048285).
+The run passed secret scanning, dependency advisories, TypeScript, ESLint,
+unit/routing/authorization tests, disposable PostgreSQL integration,
+production build, native exports and checks, Windows lifecycle/credential
+validation, and baseline plus hardened isolated browser acceptance. The
+browser scenario covered actual synthetic image bytes, metadata, cover,
+ordering, preview, replacement, reference-safe removal, invalid-file rejection,
+reload and public listing display. Proposal 035 remains unapplied to persistent
+preview and hosted projects; private storage credentials, bucket policies and
+readiness gates are unchanged. Local synthetic development is GO; persistent
+preview, hosted activation and production remain NO-GO.
 
 ## Current checkpoint — 2026-12-30
 
-**Code:** commit `3a5b7f8a4f3aec1dd5681440fe81c6688a51afef`; exact-head
-GitHub Actions run [52615007893](https://github.com/geezlesocial/urban-staycation/actions/runs/52615007893)
+**Code:** commit `c03b2a84af82cb813bee295c0ef3bca18590e5e7`; exact-head
+GitHub Actions run [52650048285](https://github.com/geezlesocial/urban-staycation/actions/runs/52650048285)
 passed both jobs, including secret scanning, dependency advisories, TypeScript,
 ESLint, unit/routing/authorization tests, disposable PostgreSQL, production
 build, native exports/type checks, isolated browser acceptance, and Windows

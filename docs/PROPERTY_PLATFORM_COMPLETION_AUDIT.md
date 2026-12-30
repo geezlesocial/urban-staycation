@@ -3,17 +3,17 @@
 ## Milestone B gallery acceptance update — 2026-12-30
 
 The saved-property gallery implementation and Proposal 035 pass the complete
-disposable PostgreSQL integration harness, covering property-scoped AAL2
-authorization, RLS, concurrency/versioning, upload finalization, image
-publication and reference-safe cleanup. Browser acceptance verifies real
-synthetic storage bytes only in CI and remains pending for this change.
-Managed schema and persistent storage activation are still NO-GO; no hosted or
-Codespace database was changed.
+disposable PostgreSQL integration harness and exact-head CI run 52650048285.
+Baseline and hardened browser acceptance covered real synthetic storage bytes,
+property-scoped authorization, metadata, cover, ordering, preview, replacement,
+reference-safe removal, invalid-file rejection, reload and public listing
+display. Managed schema and persistent storage activation are still NO-GO; no
+hosted or Codespace database was changed.
 
 **Checkpoint:** 2026-12-30, branch `feature/platform-foundation-admin`.
 
-**Implementation checkpoint reviewed:** `f5047fc`; exact-head CI run
-`52555787921` passed. The operator also reports that Windows Start/Status
+**Implementation checkpoint reviewed:** `c03b2a84af82cb813bee295c0ef3bca18590e5e7`; exact-head CI run
+`52650048285` passed. The operator also reports that Windows Start/Status
 verification passed with both private loopback forwards, the public home,
 authentication route, and Auth health returning HTTP 200; the existing Vite
 server and eight Supabase services were healthy, and the original two volumes

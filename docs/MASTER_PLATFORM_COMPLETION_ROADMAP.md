@@ -6,20 +6,22 @@
 
 **Branch:** `feature/platform-foundation-admin`
 
-**Implementation checkpoint:** `f5047fc` (operator-evidence reconciliation follows this verified head)
+**Implementation checkpoint:** `c03b2a84af82cb813bee295c0ef3bca18590e5e7`
 
-**Exact-head CI:** run `52555787921`, passed for `f5047fc`
+**Exact-head CI:** run `52650048285`, passed for `c03b2a84af82cb813bee295c0ef3bca18590e5e7`
 **Local preview:** existing Codespace `potential-orbit-jj6rvwqjpvj4f4rg`; synthetic data only.
 
 ### Milestone B property-gallery update (2026-12-30)
 
-Work began from `cb71d65a6cfef5b529f6a96949c975ee72b06669`. The complete
-disposable PostgreSQL harness passes after Proposal 035 and property-gallery
-RLS, MFA, concurrency, upload-finalization, reference-safe removal and
-publication tests were added. Focused JavaScript URL checks and syntax checks
-also pass. Exact-head CI/browser acceptance is pending for this change. Proposal
-035 is not applied to hosted or persistent preview databases; storage and
-readiness gates remain unchanged.
+Work began from `cb71d65a6cfef5b529f6a96949c975ee72b06669`. Exact-head run
+52650048285 passed baseline and hardened browser acceptance, disposable
+PostgreSQL, RLS/AAL2, concurrency, upload-finalization, reference-safe removal,
+publication, TypeScript, lint, unit/authorization, production build, native,
+Windows lifecycle and secret/dependency checks. The synthetic browser flow
+verified actual image bytes, metadata, cover, ordering, preview, replacement,
+referenced-object retention, invalid-file rejection, reload and public listing
+display. Proposal 035 is not applied to hosted or persistent preview databases;
+storage and readiness gates remain unchanged.
 
 This document reconciles the master scope against checked-in implementation and the operator-supplied acceptance evidence. It is a working roadmap, not a claim that the full platform, hosted staging, or production is accepted. Detailed section-level evidence remains in [Feature Status](FEATURE_STATUS.md), [Property Platform Completion Audit](PROPERTY_PLATFORM_COMPLETION_AUDIT.md), [Modular Platform Architecture](MODULAR_PLATFORM_ARCHITECTURE.md), [Codespace Recovery](ops/CODESPACE_RECOVERY.md), [Codespace Security Recovery](ops/CODESPACE_SECURITY_RECOVERY.md), and [P0 Recovery and Authorization Plan](P0_DATA_RECOVERY_AND_AUTHORIZATION_PLAN.md).
 

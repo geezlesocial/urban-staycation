@@ -3,17 +3,20 @@
 ## Milestone B property-gallery delta — 2026-12-30
 
 Starting from `cb71d65a6cfef5b529f6a96949c975ee72b06669`, the draft-to-saved
-property gallery now has a synthetic image lifecycle editor. The complete
-disposable PostgreSQL integration harness passes with Proposal 035, including
-RLS/AAL2, property isolation, concurrency, upload finalization, publication
-synchronization and reference-safe cleanup. Exact-head browser/CI acceptance is
-pending. Proposal 035 remains review-only; no hosted or persistent preview
-schema, storage configuration or readiness flag changed.
+property gallery has a synthetic image lifecycle editor. Exact-head CI run
+52650048285 passed baseline and hardened browser acceptance plus disposable
+PostgreSQL, TypeScript, lint, unit/authorization, production build, native and
+Windows checks. Browser coverage includes actual synthetic storage bytes,
+metadata, cover, ordering, preview, replacement, reference-safe removal,
+invalid-file rejection, reload, and public listing display. Proposal 035
+remains review-only; no hosted or persistent preview schema, storage
+configuration or readiness flag changed.
 
 ## Current accepted checkpoint — 2026-12-30
 
-The implementation checkpoint reviewed for this reconciliation is `f5047fc`;
-exact-head Actions run `52555787921` passed. The operator reports successful
+The implementation checkpoint reviewed for this reconciliation is
+`c03b2a84af82cb813bee295c0ef3bca18590e5e7`; exact-head Actions run
+`52650048285` passed. The operator reports successful
 Windows Codespace Start/Status checks: both private forwards, `/`, `/auth`,
 local Auth health, Vite, and all eight original Supabase services were healthy;
 original database/Storage volumes and aggregate Auth, identity, MFA, profile,
@@ -102,7 +105,7 @@ Every section requires a live verified Auth identity, server role and section ch
 | notifications | M/O    | Pending requests and check-in events, polling                                                              | —                                                  | Reservation actions                                                                    | —                                             | Reuses booking rules. Needs durable inbox, complete queue aggregation, retry and preferences                                                                                                                                                                                      |
 | staff         | M      | user_roles and property scope                                                                              | —                                                  | Global owner-only role grants and revocations through the proposed audited managed RPC | —                                             | Disposable PostgreSQL tests cover verified owner authority, target email/MFA, audit records, last-owner protection, replay and competing initial bootstrap; managed deployment and property-scoped roles remain blocked                                                                                                                                                                                  |
 | reports       | M      | Real properties, units, allocations, bookings, booking_units and payments                                  | Authorized CSV and print view                      | Date and property filters                                                              | —                                             | Aggregation tests and CI browser download and print-control assertion. Need reconciled staging data and consistent ledger snapshot                                                                                                                                                |
-| settings      | M      | site_settings and announcements                                                                            | Announcement                                       | Hold duration                                                                          | Withdraw announcement                         | Hold duration uses timestamp compare-and-swap; isolated browser acceptance pending. Provider credentials and unsupported settings remain unavailable until secure server-side contracts exist                                                                                                                                                                                                     |
+| settings      | M      | site_settings and announcements                                                                            | Announcement                                       | Hold duration                                                                          | Withdraw announcement                         | Hold duration uses timestamp compare-and-swap; baseline and hardened isolated browser acceptance passed in exact-head CI run 52650048285. Provider credentials and unsupported settings remain unavailable until secure server-side contracts exist                                                                                                                                               |
 | content       | M      | Namespaced CMS records in site_settings; server service credential required                                | Page, blog category, post                          | Text, summary, SEO, image URL, gallery URLs, draft/publish/scheduled; compare-and-swap version    | Archive; restore by saving an archived item   | Implemented with 30 embedded revisions and public published-only routes. Owner-hosted acceptance, uploaded CMS media, and site-wide homepage editing remain open; isolated synthetic CMS browser acceptance passed in CI. Dedicated managed CMS tables are needed before high-volume production use |
 | security      | M      | Global owner count, assurance, service and sandbox availability                                            | TOTP enrollment on account profile                 | MFA verification and current-session/global session sign-out after bootstrap            | —                                             | Exact-head CI run 51574792977 passed disposable owner lifecycle and synthetic browser bootstrap checks. Owner bootstrap and role-change SQL remain a managed proposal; hosted Auth revocation behavior, operator recovery and audited policy changes still require staging verification                                                                                                                                                                                                                 |
 | audit-logs    | M      | booking_events including actor, transition and booking reference                                           | Booking transitions only                           | —                                                                                      | —                                             | SQL event paths. No platform-wide tamper-resistant audit log                                                                                                                                                                                                                      |
