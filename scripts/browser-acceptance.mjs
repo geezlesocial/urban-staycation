@@ -1389,7 +1389,14 @@ try {
           unitGallery.getByRole("img", { name: alt }).locator("xpath=ancestor::li").first();
         const coverCard = unitImageCard("Synthetic unit cover");
         const setCoverButton = coverCard.getByRole("button", { name: "Set cover" });
+        const retryGallery = unitGallery.getByRole("button", {
+          name: "Retry loading unit images",
+        });
+        if (await retryGallery.count()) await retryGallery.click();
         try {
+          await unitGallery.getByRole("img", { name: "Synthetic unit cover" }).waitFor({
+            timeout: 15000,
+          });
           await setCoverButton.click({ timeout: 10000 });
         } catch (error) {
           const pageState = await panel
@@ -1411,6 +1418,9 @@ try {
                 .map((element) => element.textContent?.trim())
                 .filter(Boolean)
                 .slice(0, 8),
+              unitGalleryErrorKind: document
+                .querySelector("[data-unit-gallery-error-kind]")
+                ?.getAttribute("data-unit-gallery-error-kind"),
               unitGalleryRegions: document.querySelectorAll('[aria-label="Unit image gallery"]')
                 .length,
             }))
@@ -1420,6 +1430,7 @@ try {
               headings: [],
               details: [],
               alerts: [],
+              unitGalleryErrorKind: "unavailable",
               unitGalleryRegions: 0,
             }));
           const renderedState = await unitGallery

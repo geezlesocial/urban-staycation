@@ -281,9 +281,29 @@ export function UnitGalleryEditor({ unitId, propertyId }: { unitId: string; prop
     );
   if (gallery.isError)
     return (
-      <p className="pt-3 text-sm text-destructive" role="alert">
-        Unit media is unavailable because its managed contract or authorized storage is not ready.
-      </p>
+      <section
+        className="mt-4 grid gap-3 border-t pt-4"
+        aria-label="Unit image gallery"
+        data-unit-gallery-error-kind={
+          gallery.error instanceof Error && gallery.error.name === "ZodError"
+            ? "invalid-response"
+            : gallery.error instanceof Error && gallery.error.message === "Forbidden"
+              ? "authorization"
+              : "unavailable"
+        }
+      >
+        <p className="text-sm text-destructive" role="alert">
+          Unit media is unavailable because its managed contract or authorized storage is not ready.
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={gallery.isFetching}
+          onClick={() => void gallery.refetch()}
+        >
+          {gallery.isFetching ? "Retrying gallery…" : "Retry loading unit images"}
+        </Button>
+      </section>
     );
   const enabled = gallery.data.enabled;
   return (
