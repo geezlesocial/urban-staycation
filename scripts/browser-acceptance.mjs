@@ -1523,10 +1523,28 @@ try {
         const canonicalInventory = panel.getByRole("region", {
           name: "Canonical cross-context image inventory",
         });
+        const canonicalFixtureEvidence = await database`
+          select a.bucket,a.original_filename,a.mime_type,a.catalog_archived_at,
+            count(r.id)::int as reference_count,
+            count(r.id) filter (where r.target_kind='cms')::int as cms_references
+          from public.media_assets a
+          left join public.media_usage_references r on r.asset_id=a.id
+          where a.original_filename='browser-cms-guide-cover.png'
+          group by a.id
+        `;
+        log("Synthetic canonical catalog fixture: " + JSON.stringify(canonicalFixtureEvidence));
         const canonicalCmsAsset = canonicalInventory
           .locator("article")
           .filter({ hasText: "browser-cms-guide-cover.png" });
-        await canonicalCmsAsset.waitFor();
+        await canonicalCmsAsset.waitFor({ timeout: 8_000 }).catch(() => {});
+        assert.equal(
+          await canonicalCmsAsset.count(),
+          1,
+          "Canonical CMS asset missing; database fixture=" +
+            JSON.stringify(canonicalFixtureEvidence) +
+            "; inventory state=" +
+            (await canonicalInventory.innerText()).slice(0, 2_000),
+        );
         assert.match(
           await canonicalCmsAsset.innerText(),
           /\d+ CMS, \d+ property, \d+ unit/i,
