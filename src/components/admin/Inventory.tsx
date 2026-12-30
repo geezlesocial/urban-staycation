@@ -1,5 +1,6 @@
 import type { Tables } from "@/integrations/supabase/types";
 import { useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { formatMoney } from "@/lib/format";
 import { card, Field, Form, type DeskData, type Save } from "./forms";
@@ -112,10 +113,20 @@ function Listing({
         <summary className="cursor-pointer font-semibold">Media and gallery</summary>
         <div className="grid gap-3 pt-2 text-sm text-muted-foreground">
           {property ? (
-            <p>
-              Use this property’s Gallery section above to manage media references. Private uploads
-              appear only when the server upload gate and private bucket checks pass.
-            </p>
+            <>
+              <p>
+                Use this property’s Gallery section above to attach or edit its property-scoped
+                images. Private uploads appear only when the server upload gate and private bucket
+                checks pass.
+              </p>
+              <Link
+                to="/admin/$section"
+                params={{ section: "media" }}
+                className="text-sm font-semibold text-primary underline"
+              >
+                Browse the shared media inventory
+              </Link>
+            </>
           ) : (
             <p>
               Save this property as a draft first. The saved property’s Gallery section will then
@@ -123,7 +134,11 @@ function Listing({
               verified and enabled.
             </p>
           )}
-          <p>Video processing, unit media, and a shared media library are not available yet.</p>
+          <p>
+            The shared inventory lists authorized CMS and property images. Cross-property and
+            CMS-to-property attachment remain scoped; unit media and video processing are not
+            available yet.
+          </p>
         </div>
       </details>
 
