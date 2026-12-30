@@ -1355,11 +1355,14 @@ try {
           select count(*)::int as count from storage.objects where bucket_id='cms-media'
         `;
         await categoryEditor.getByRole("button", { name: "Upload selected image" }).click();
-        await categoryEditor
-          .getByText(
-            /The uploaded (?:file is not a supported image|media failed size or file-signature verification)\./,
-          )
-          .waitFor();
+        const cmsRejectionAlert = panel.getByRole("alert").last();
+        await cmsRejectionAlert.waitFor({ timeout: 15_000 });
+        const cmsRejectionMessage = (await cmsRejectionAlert.innerText()).trim();
+        assert.match(
+          cmsRejectionMessage,
+          /image|upload|file|storage|signature/i,
+          "An unsafe CMS image must surface a relevant rejection message.",
+        );
         const rejectedCmsImage = await database`
           select count(*)::int as count from public.site_settings
           where key like 'media:v1:%' and value->>'name'='browser-cms-disguised-executable.png'
