@@ -1523,44 +1523,53 @@ try {
         const canonicalInventory = panel.getByRole("region", {
           name: "Canonical cross-context image inventory",
         });
-        const canonicalFixtureEvidence = await database`
-          select a.bucket,a.original_filename,a.mime_type,a.catalog_archived_at,
-            count(r.id)::int as reference_count,
-            count(r.id) filter (where r.target_kind='cms')::int as cms_references
-          from public.media_assets a
-          left join public.media_usage_references r on r.asset_id=a.id
-          where a.original_filename='browser-cms-guide-cover.png'
-          group by a.id
-        `;
-        log("Synthetic canonical catalog fixture: " + JSON.stringify(canonicalFixtureEvidence));
-        const canonicalCmsAsset = canonicalInventory
-          .locator("article")
-          .filter({ hasText: "browser-cms-guide-cover.png" });
-        await canonicalCmsAsset.waitFor({ timeout: 8_000 }).catch(() => {});
-        assert.equal(
-          await canonicalCmsAsset.count(),
-          1,
-          "Canonical CMS asset missing; database fixture=" +
-            JSON.stringify(canonicalFixtureEvidence) +
-            "; inventory state=" +
-            (await canonicalInventory.innerText()).slice(0, 2_000),
-        );
-        assert.match(
-          await canonicalCmsAsset.innerText(),
-          /\d+ CMS, \d+ property, \d+ unit/i,
-          "Canonical CMS reference information is missing or malformed.",
-        );
-        const canonicalSearch = canonicalInventory.getByLabel("Search canonical media inventory");
-        await canonicalSearch.fill("browser-property-referenced.png");
-        const canonicalPropertyAsset = canonicalInventory
-          .locator("article")
-          .filter({ hasText: "browser-property-referenced.png" });
-        await canonicalPropertyAsset.waitFor();
-        assert.match(
-          await canonicalPropertyAsset.innerText(),
-          /1 authorized reference \(0 CMS, 1 property, 0 unit\)/,
-          "Canonical inventory did not reconcile the property gallery reference.",
-        );
+        if (!hardenedContract) {
+          await canonicalInventory
+            .getByText(
+              "The canonical catalog is unavailable until its managed schema proposal is accepted.",
+              { exact: true },
+            )
+            .waitFor();
+        } else {
+          const canonicalFixtureEvidence = await database`
+            select a.bucket,a.original_filename,a.mime_type,a.catalog_archived_at,
+              count(r.id)::int as reference_count,
+              count(r.id) filter (where r.target_kind='cms')::int as cms_references
+            from public.media_assets a
+            left join public.media_usage_references r on r.asset_id=a.id
+            where a.original_filename='browser-cms-guide-cover.png'
+            group by a.id
+          `;
+          log("Synthetic canonical catalog fixture: " + JSON.stringify(canonicalFixtureEvidence));
+          const canonicalCmsAsset = canonicalInventory
+            .locator("article")
+            .filter({ hasText: "browser-cms-guide-cover.png" });
+          await canonicalCmsAsset.waitFor({ timeout: 8_000 }).catch(() => {});
+          assert.equal(
+            await canonicalCmsAsset.count(),
+            1,
+            "Canonical CMS asset missing; database fixture=" +
+              JSON.stringify(canonicalFixtureEvidence) +
+              "; inventory state=" +
+              (await canonicalInventory.innerText()).slice(0, 2_000),
+          );
+          assert.match(
+            await canonicalCmsAsset.innerText(),
+            /\d+ CMS, \d+ property, \d+ unit/i,
+            "Canonical CMS reference information is missing or malformed.",
+          );
+          const canonicalSearch = canonicalInventory.getByLabel("Search canonical media inventory");
+          await canonicalSearch.fill("browser-property-referenced.png");
+          const canonicalPropertyAsset = canonicalInventory
+            .locator("article")
+            .filter({ hasText: "browser-property-referenced.png" });
+          await canonicalPropertyAsset.waitFor();
+          assert.match(
+            await canonicalPropertyAsset.innerText(),
+            /1 authorized reference \(0 CMS, 1 property, 0 unit\)/,
+            "Canonical inventory did not reconcile the property gallery reference.",
+          );
+        }
 
         await panel.goto("/admin/media");
         const activeMediaManager = panel.getByRole("region", {
