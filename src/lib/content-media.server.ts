@@ -624,9 +624,10 @@ export async function listCanonicalMediaLibrary(
     return {
       enabled: true,
       available: false,
-      reason: result.error.code === "42P01" || result.error.code === "PGRST205"
-        ? "managed_schema_pending"
-        : "catalog_unavailable",
+      reason:
+        result.error.code === "42P01" || result.error.code === "PGRST205"
+          ? "managed_schema_pending"
+          : "catalog_unavailable",
       items: [],
       hasMore: false,
       nextOffset: 0,
@@ -649,9 +650,10 @@ export async function listCanonicalMediaLibrary(
         return {
           enabled: true,
           available: false,
-          reason: refs.error.code === "42P01" || refs.error.code === "PGRST205"
-            ? "managed_schema_pending"
-            : "catalog_unavailable",
+          reason:
+            refs.error.code === "42P01" || refs.error.code === "PGRST205"
+              ? "managed_schema_pending"
+              : "catalog_unavailable",
           items: [],
           hasMore: false,
           nextOffset: 0,

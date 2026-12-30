@@ -197,9 +197,7 @@ function CanonicalMediaInventory({ userId }: { userId: string }) {
                     loading="lazy"
                   />
                 ) : (
-                  <p
-                    className="grid h-full place-items-center px-4 text-center text-sm text-muted-foreground"
-                  >
+                  <p className="grid h-full place-items-center px-4 text-center text-sm text-muted-foreground">
                     Private preview unavailable
                   </p>
                 )}
@@ -208,16 +206,14 @@ function CanonicalMediaInventory({ userId }: { userId: string }) {
                 <h4 className="break-all font-semibold">{item.title || item.name}</h4>
                 <p className="break-all text-xs text-muted-foreground">{item.name}</p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {item.context === "cms" ? "Website content" : "Property scoped"} · {" "}
-                  {item.category} · {formatBytes(item.size)}
+                  {item.context === "cms" ? "Website content" : "Property scoped"} · {item.category} ·{" "}
+                  {formatBytes(item.size)}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
                   {item.width && item.height ? `${item.width} × ${item.height} · ` : ""}
                   {item.mimeType} · {item.processingStatus} · {item.publicationStatus}
                 </p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {formatReferences(item)}
-                </p>
+                <p className="mt-1 text-xs text-muted-foreground">{formatReferences(item)}</p>
                 {item.checksum ? (
                   <p className="mt-1 break-all text-xs text-muted-foreground">
                     SHA-256 {item.checksum}
@@ -234,9 +230,7 @@ function CanonicalMediaInventory({ userId }: { userId: string }) {
                   to="/admin/$section"
                   params={{ section: item.context === "cms" ? "content" : "properties" }}
                 >
-                  {item.context === "cms"
-                    ? "Manage in website content"
-                    : "Manage property gallery"}
+                  {item.context === "cms" ? "Manage in website content" : "Manage property gallery"}
                 </Link>
               </Button>
             </article>
