@@ -18,6 +18,7 @@ import { runEmailDeliveryFoundationCheck } from "./email-delivery-foundation-che
 import { runUnitOperationalFoundationCheck } from "./unit-operational-foundation-check.mjs";
 import { runRefundReconciliationCheck } from "./refund-reconciliation-check.mjs";
 import { runPropertyGalleryDatabaseCheck } from "./property-gallery-database-check.mjs";
+import { runMediaLibraryDatabaseCheck } from "./media-library-database-check.mjs";
 
 const root = realpathSync(tmpdir());
 const work = mkdtempSync(join(root, "urban-isolated-"));
@@ -809,6 +810,34 @@ try {
     "The property gallery proposal must be idempotent.",
   );
   await runPropertyGalleryDatabaseCheck(db, { asUser, guest, destination, property });
+  const mediaLibraryProposalPath = join(work, "central-media-library-proposal.sql");
+  writeFileSync(
+    mediaLibraryProposalPath,
+    readFileSync(
+      new URL("../docs/managed-proposals/036_central_media_library_bridge.sql", import.meta.url),
+      "utf8",
+    ),
+  );
+  const applyMediaLibraryProposal = () =>
+    execFileSync(
+      join(process.env.PG_BIN ?? "", process.platform === "win32" ? "psql.exe" : "psql"),
+      [
+        "-X",
+        "--set=ON_ERROR_STOP=1",
+        "--host=127.0.0.1",
+        `--port=${port}`,
+        "--username=urban_qa",
+        "--dbname=postgres",
+        "--file",
+        mediaLibraryProposalPath,
+      ],
+      {
+        encoding: "utf8",
+        env: { ...process.env, PGPASSWORD: password, PGSSLMODE: "disable" },
+        windowsHide: true,
+      },
+    );
+  await runMediaLibraryDatabaseCheck(db, { owner, destination, applyMigration: applyMediaLibraryProposal });
   const inactiveSupport = randomUUID();
   await db`insert into auth.users(id) values(${inactiveSupport})`;
   await db`insert into user_roles(user_id,role) values(${inactiveSupport},'support')`;

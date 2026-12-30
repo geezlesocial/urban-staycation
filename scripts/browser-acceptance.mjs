@@ -845,7 +845,8 @@ try {
     const sectionSearch = panel.getByRole("searchbox", { name: "Find an admin section" });
     await sectionSearch.fill("website content");
     await nav.getByRole("link", { name: "Website content" }).waitFor();
-    assert.equal(await nav.locator("a").count(), 1);
+    await nav.getByRole("link", { name: "Media library" }).waitFor();
+    assert.equal(await nav.locator("a").count(), 2);
     await sectionSearch.fill("vendor applications");
     const vendorReviewLink = nav.getByRole("link", { name: "Vendor applications" });
     await vendorReviewLink.waitFor();
@@ -854,11 +855,11 @@ try {
     await sectionSearch.fill("");
     if (width >= 768) {
       await panel.getByRole("button", { name: "Collapse admin sidebar" }).click();
-      assert.equal(await nav.locator("a").count(), 20);
+      assert.equal(await nav.locator("a").count(), 21);
       await panel.getByRole("button", { name: "Expand admin sidebar" }).click();
     }
     const paths = await nav.locator("a").evaluateAll((links) => links.map((link) => link.pathname));
-    assert.equal(new Set(paths).size, 20);
+    assert.equal(new Set(paths).size, 21);
     for (const path of paths) {
       step = "staff desk " + path + " at " + width;
       assert(/^\/admin\/[a-z-]+$/.test(path));
@@ -872,6 +873,11 @@ try {
       }
       await panel.locator("section:has(> header h1) > fieldset").first().waitFor();
       assert.equal(new URL(panel.url()).pathname, path);
+      if (path === "/admin/media") {
+        await panel.getByRole("heading", { name: "Media library", exact: true }).waitFor();
+        await panel.getByRole("heading", { name: "Property gallery assets" }).waitFor();
+        await panel.getByRole("region", { name: "Media library management" }).waitFor();
+      }
       if (path === "/admin/reports") {
         const download = panel.waitForEvent("download");
         await panel.getByRole("button", { name: /Export CSV/ }).click();
@@ -1275,6 +1281,69 @@ try {
           404,
           "Unpublished CMS media must not be publicly served.",
         );
+        step = "central media library upload and legacy category filter";
+        await panel.goto("/admin/media");
+        const centralMediaManager = panel.getByRole("region", {
+          name: "Media library management",
+        });
+        await centralMediaManager.getByLabel("Choose an image from your device").setInputFiles({
+          name: "browser-cms-central-library.png",
+          mimeType: "image/png",
+          buffer: cmsImage,
+        });
+        await centralMediaManager
+          .getByLabel("New library image alt text")
+          .fill("Central library test image");
+        await centralMediaManager.getByRole("button", { name: "Upload image" }).click();
+        await panel
+          .getByText("Image uploaded to the private CMS library.", { exact: true })
+          .waitFor();
+        const centralImageRow = await database`
+          select value from public.site_settings
+          where key like 'media:v1:%' and value->>'name'='browser-cms-central-library.png'
+          limit 1
+        `;
+        assert.equal(
+          centralImageRow.length,
+          1,
+          "Central uploader did not persist a CMS media record.",
+        );
+        const centralImage = centralImageRow[0].value;
+        const centralImageObject = await auth.storage
+          .from("cms-media")
+          .download(centralImage.objectPath);
+        assert.equal(
+          centralImageObject.error,
+          null,
+          "Central uploader did not persist image bytes.",
+        );
+        assert.deepEqual(
+          Buffer.from(await centralImageObject.data.arrayBuffer()),
+          cmsImage,
+          "Central uploader stored bytes different from the synthetic input.",
+        );
+        await centralMediaManager.getByLabel("Filter media by category").selectOption("general");
+        const centralManagedAsset = centralMediaManager
+          .locator("article")
+          .filter({ hasText: "browser-cms-central-library.png" });
+        await centralManagedAsset.waitFor();
+        await centralManagedAsset
+          .getByRole("checkbox", { name: "Select browser-cms-central-library.png" })
+          .check();
+        panel.once("dialog", (dialog) => void dialog.accept());
+        await centralMediaManager.getByRole("button", { name: "Archive selected" }).click();
+        await panel.getByText("Updated 1 asset(s).", { exact: true }).waitFor();
+        await centralMediaManager.getByLabel("Show archived media").check();
+        const archivedCentralAsset = centralMediaManager
+          .locator("article")
+          .filter({ hasText: "browser-cms-central-library.png" });
+        await archivedCentralAsset.getByRole("button", { name: "Restore asset" }).waitFor();
+        await archivedCentralAsset
+          .getByRole("checkbox", { name: "Select browser-cms-central-library.png" })
+          .check();
+        await centralMediaManager.getByRole("button", { name: "Restore selected" }).click();
+        await panel.getByText("Updated 1 asset(s).", { exact: true }).waitFor();
+        await panel.goto("/admin/content");
         await categoryEditor.getByLabel("Choose image file for Gallery image 1").setInputFiles({
           name: "browser-cms-disguised-executable.png",
           mimeType: "image/png",
@@ -1314,11 +1383,20 @@ try {
           .filter({ hasText: "browser-cms-guide-cover.png" });
         await managedAsset.waitFor();
         await managedAsset
+          .getByLabel("Library title for browser-cms-guide-cover.png")
+          .fill("Synthetic city guide asset");
+        await managedAsset
           .getByLabel("Library alt text for browser-cms-guide-cover.png")
           .fill("Updated city guide cover");
         await managedAsset
           .getByLabel("Library caption for browser-cms-guide-cover.png")
           .fill("Synthetic media library caption");
+        await managedAsset
+          .getByLabel("Library category for browser-cms-guide-cover.png")
+          .selectOption("editorial");
+        await managedAsset
+          .getByLabel("Library tags for browser-cms-guide-cover.png")
+          .fill("city, guide, synthetic");
         await managedAsset.getByRole("button", { name: "Save media details" }).click();
         await panel.getByText("Media details saved.", { exact: true }).waitFor();
         const editedMediaRecord = await database`
@@ -1329,6 +1407,9 @@ try {
         assert.equal(editedMediaRecord.length, 1);
         assert.equal(editedMediaRecord[0].value.alt, "Updated city guide cover");
         assert.equal(editedMediaRecord[0].value.caption, "Synthetic media library caption");
+        assert.equal(editedMediaRecord[0].value.title, "Synthetic city guide asset");
+        assert.equal(editedMediaRecord[0].value.category, "editorial");
+        assert.deepEqual(editedMediaRecord[0].value.tags, ["city", "guide", "synthetic"]);
         panel.once("dialog", (dialog) => void dialog.accept());
         await managedAsset.getByRole("button", { name: "Archive asset" }).click();
         await mediaManager.getByText("No media matches this search.", { exact: true }).waitFor();
@@ -1804,6 +1885,7 @@ try {
         "/admin/dashboard",
         "/admin/bookings",
         "/admin/units",
+        "/admin/media",
         "/admin/settings",
       ];
       for (const responsiveWidth of responsiveWidths) {
@@ -1867,7 +1949,7 @@ try {
     }
     log(
       width +
-        " admin index and 20 owner entries (19 sections plus vendor review), promotion lifecycle and CSV passed",
+        " admin index and 21 owner entries (20 sections plus vendor review), promotion lifecycle and CSV passed",
     );
     const guest = customer.page,
       desk = manager.page;

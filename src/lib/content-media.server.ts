@@ -23,22 +23,41 @@ export const contentMediaRecordSchema = z.object({
   id: z.uuid(),
   objectPath: z.string().min(1).max(150),
   name: z.string().trim().min(1).max(180),
+  title: z.string().trim().max(180).optional(),
   type: z.enum(["image/jpeg", "image/png", "image/webp"]),
   size: z.number().int().positive().max(maxImageSize),
   alt: z.string().trim().min(1).max(120),
   caption: z.string().trim().max(240).optional(),
+  category: z
+    .enum([
+      "general",
+      "property",
+      "interior",
+      "amenity",
+      "brand",
+      "destination",
+      "offer",
+      "editorial",
+    ])
+    .optional(),
+  tags: z.array(z.string().trim().min(1).max(32)).max(20).optional(),
   archivedAt: z.iso.datetime({ offset: true }).nullable().optional(),
   createdBy: z.uuid(),
+  updatedBy: z.uuid().optional(),
   createdAt: z.iso.datetime({ offset: true }),
 });
 export type ContentMediaRecord = z.infer<typeof contentMediaRecordSchema>;
 
 export type ContentMediaItem = Omit<ContentMediaRecord, "objectPath"> & {
+  title: string;
   caption: string;
+  category: NonNullable<ContentMediaRecord["category"]>;
+  tags: string[];
   archivedAt: string | null;
   updatedAt: string;
   previewUrl: string;
   inUse: boolean;
+  usageCount: number;
   usageKnown: boolean;
 };
 
@@ -162,6 +181,7 @@ export async function confirmContentMediaUpload(caller: Caller, input: unknown) 
     caption: "",
     archivedAt: null,
     createdBy: caller.userId,
+    updatedBy: caller.userId,
     createdAt: new Date(session.issuedAt).toISOString(),
   };
   let previewUrl: string;
@@ -212,14 +232,39 @@ const listRequest = z.object({
   search: z.string().trim().max(100).default(""),
   includeArchived: z.boolean().default(false),
   mimeType: z.enum(["all", "image/jpeg", "image/png", "image/webp"]).default("all"),
+  category: z
+    .enum([
+      "all",
+      "general",
+      "property",
+      "interior",
+      "amenity",
+      "brand",
+      "destination",
+      "offer",
+      "editorial",
+    ])
+    .default("all"),
 });
 const mediaPageSize = 50;
 
 export const updateContentMediaMetadataSchema = z.object({
   id: z.uuid(),
   expectedUpdatedAt: z.iso.datetime({ offset: true }),
+  title: z.string().trim().max(180),
   alt: z.string().trim().min(1).max(120),
   caption: z.string().trim().max(240),
+  category: z.enum([
+    "general",
+    "property",
+    "interior",
+    "amenity",
+    "brand",
+    "destination",
+    "offer",
+    "editorial",
+  ]),
+  tags: z.array(z.string().trim().min(1).max(32)).max(20),
 });
 
 export const setContentMediaArchivedSchema = z.object({
@@ -269,8 +314,12 @@ export async function updateContentMediaMetadata(caller: Caller, input: unknown)
     throw new Error("This media record changed. Refresh and retry your edit.");
   const record: ContentMediaRecord = {
     ...current.record,
+    title: request.title,
     alt: request.alt,
     caption: request.caption,
+    category: request.category,
+    tags: [...new Set(request.tags.map((tag) => tag.trim()).filter(Boolean))],
+    updatedBy: caller.userId,
   };
   await saveMediaRecord(request.id, request.expectedUpdatedAt, record);
   securityEvent("staff_write", "cms_media_metadata");
@@ -289,6 +338,7 @@ export async function setContentMediaArchived(caller: Caller, input: unknown) {
   const record: ContentMediaRecord = {
     ...current.record,
     archivedAt: request.archived ? new Date().toISOString() : null,
+    updatedBy: caller.userId,
   };
   await saveMediaRecord(request.id, request.expectedUpdatedAt, record);
   securityEvent("staff_write", request.archived ? "cms_media_archive" : "cms_media_restore");
@@ -321,6 +371,12 @@ export async function listContentMedia(
   if (search) mediaQuery = mediaQuery.filter("value->>name", "ilike", `%${search}%`);
   if (request.mimeType !== "all")
     mediaQuery = mediaQuery.filter("value->>type", "eq", request.mimeType);
+  if (request.category === "general") {
+    // Older CMS records predate category metadata and render as "general".
+    mediaQuery = mediaQuery.or("value->>category.eq.general,value->>category.is.null");
+  } else if (request.category !== "all") {
+    mediaQuery = mediaQuery.filter("value->>category", "eq", request.category);
+  }
   const result = await mediaQuery.range(request.offset, request.offset + mediaPageSize - 1);
   if (result.error)
     return { enabled: true, available: false, items: [], hasMore: false, nextOffset: 0 };
@@ -346,19 +402,21 @@ export async function listContentMedia(
     const json = [...pages.data, ...posts.data, ...categories.data];
     const usageKnown =
       pages.data.length < 500 && posts.data.length < 500 && categories.data.length < 500;
-    const recordsInUse = new Set<string>();
+    const recordsInUse = new Map<string, number>();
+    const addReference = (id: string | null) => {
+      if (id) recordsInUse.set(id, (recordsInUse.get(id) ?? 0) + 1);
+    };
     for (const row of json) {
       if (typeof row.value !== "object" || row.value === null || Array.isArray(row.value)) continue;
       const value = row.value as Record<string, Json>;
       const imageUrl = value["imageUrl"];
-      if (typeof imageUrl === "string" && mediaPathId(imageUrl))
-        recordsInUse.add(mediaPathId(imageUrl)!);
+      if (typeof imageUrl === "string") addReference(mediaPathId(imageUrl));
       const gallery = value["gallery"];
       if (Array.isArray(gallery))
         for (const item of gallery)
           if (typeof item === "object" && item !== null && !Array.isArray(item)) {
             const url = (item as Record<string, Json>)["url"];
-            if (typeof url === "string" && mediaPathId(url)) recordsInUse.add(mediaPathId(url)!);
+            if (typeof url === "string") addReference(mediaPathId(url));
           }
       const blocks = value["blocks"];
       if (Array.isArray(blocks))
@@ -367,23 +425,27 @@ export async function listContentMedia(
             const data = block as Record<string, Json>;
             const url = data["url"];
             if (data["type"] === "image" && typeof url === "string" && mediaPathId(url))
-              recordsInUse.add(mediaPathId(url)!);
+              addReference(mediaPathId(url));
           }
     }
     const items = await Promise.all(
       records.map(async ({ record, updatedAt }) => ({
         id: record.id,
         name: record.name,
+        title: record.title ?? record.name,
         type: record.type,
         size: record.size,
         alt: record.alt,
         caption: record.caption ?? "",
+        category: record.category ?? "general",
+        tags: record.tags ?? [],
         archivedAt: record.archivedAt ?? null,
         createdBy: record.createdBy,
         createdAt: record.createdAt,
         updatedAt,
         previewUrl: await signedPreview(record),
-        inUse: recordsInUse.has(record.id),
+        inUse: (recordsInUse.get(record.id) ?? 0) > 0,
+        usageCount: recordsInUse.get(record.id) ?? 0,
         usageKnown,
       })),
     );

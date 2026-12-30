@@ -79,7 +79,7 @@ describe("Staff authorisation", () => {
     ]);
     expect(
       visibleNavigation("owner", "website content").flatMap((group) => group.sections),
-    ).toEqual(["content"]);
+    ).toEqual(["content", "media"]);
     expect(visibleNavigation("owner", "vendor")).toEqual([]);
   });
 
@@ -87,6 +87,13 @@ describe("Staff authorisation", () => {
     expect(adminSearchTerm.parse(" Harbor suite ")).toBe("Harbor suite");
     for (const term of ["a", "booking,status.eq.paid", "%", "*", "x".repeat(61)])
       expect(adminSearchTerm.safeParse(term).success).toBe(false);
+  });
+
+  it("keeps the centralized media library limited to global administrators", () => {
+    expect(canOpen("owner", "media")).toBe(true);
+    expect(canOpen("admin", "media")).toBe(true);
+    expect(canOpen("staff", "media")).toBe(false);
+    expect(canOpen("support", "media")).toBe(false);
   });
 
   it("validates rate ranges and limits extras to supported billing modes", () => {

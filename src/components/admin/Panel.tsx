@@ -25,6 +25,7 @@ import { occupiedNights } from "@/lib/availability";
 import { Inbox } from "@/components/messages/Inbox";
 import { CurrencyRates } from "@/components/admin/CurrencyRates";
 import { ContentManager } from "@/components/admin/ContentManager";
+import { MediaLibraryDashboard } from "@/components/admin/MediaLibraryDashboard";
 import { RefundReviewQueue } from "@/components/admin/RefundReviewQueue";
 import type { OperationsScheduleEntry } from "@/lib/admin-operations-schedule";
 import {
@@ -2470,6 +2471,8 @@ function Content({
       return <Reports />;
     case "content":
       return <ContentManager data={data} save={save} />;
+    case "media":
+      return <MediaLibraryDashboard userId={userId} />;
     case "messages":
       return <Inbox key={data.userId} userId={data.userId} staff />;
   }

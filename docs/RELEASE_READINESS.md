@@ -1,5 +1,9 @@
 # Release readiness
 
+## Milestone C centralized media library — implementation in progress
+
+The current work adds `/admin/media`, an existing-gate CMS image uploader/manager, and a separate browse/link adapter for property galleries. CMS metadata edits retain optimistic concurrency and archive semantics; existing CMS pickers select CMS assets. CMS usage counts are not global. Proposal 036 now includes executable proposal-only SQL for canonical CMS backfill and CMS/property reference synchronization; the full disposable PostgreSQL integration harness passed. The SQL remains unapplied and the UI has not yet moved to a single canonical cross-context inventory or picker. Exact-head browser/CI acceptance is pending. Local synthetic image development is GO; persistent preview activation, hosted storage/authorization, and production are NO-GO. No hosted database or setting changed.
+
 ## Milestone B property gallery — isolated synthetic acceptance passed
 
 Starting from `cb71d65a6cfef5b529f6a96949c975ee72b06669`, the disposable

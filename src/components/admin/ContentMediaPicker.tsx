@@ -12,7 +12,206 @@ import {
 } from "@/lib/content-media.functions";
 import type { ContentMediaItem } from "@/lib/content-media.server";
 import { signedContentMediaUploadUrl, uploadPhotoWithProgress } from "@/lib/property-upload-client";
-import { MediaLibraryContext, type ContentMediaLibrary } from "./content-media-context";
+import {
+  MediaLibraryContext,
+  type ContentMediaLibrary,
+  useContentMediaLibrary,
+} from "./content-media-context";
+
+async function uploadCmsImage(
+  file: File,
+  alt: string,
+  signal: AbortSignal,
+  onProgress: (progress: number) => void,
+) {
+  const authorized = await requestContentMediaUploadFn({
+    data: {
+      name: file.name,
+      size: file.size,
+      type: file.type as "image/jpeg" | "image/png" | "image/webp",
+    },
+  });
+  const uploadUrl = signedContentMediaUploadUrl(
+    import.meta.env["VITE_SUPABASE_URL"],
+    authorized.objectPath,
+    authorized.token,
+  );
+  await uploadPhotoWithProgress(
+    uploadUrl,
+    import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"],
+    file,
+    onProgress,
+    signal,
+  );
+  return confirmContentMediaUploadFn({
+    data: {
+      ticket: authorized.ticket,
+      alt: alt.trim(),
+    },
+  });
+}
+
+function validCmsImage(file: File) {
+  return (
+    new Set(["image/jpeg", "image/png", "image/webp"]).has(file.type) &&
+    file.size >= 1 &&
+    file.size <= 5 * 1024 * 1024
+  );
+}
+
+function MediaLibraryUploader() {
+  const library = useContentMediaLibrary();
+  const [file, setFile] = useState<File | null>(null);
+  const [alt, setAlt] = useState("");
+  const [progress, setProgress] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const controller = useRef<AbortController | null>(null);
+  const previewUrl = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
+  useEffect(
+    () => () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    },
+    [previewUrl],
+  );
+
+  function chooseFile(selected: File | undefined) {
+    if (!selected) return;
+    setError(null);
+    if (!validCmsImage(selected)) {
+      setFile(null);
+      setAlt("");
+      setError("Choose a JPEG, PNG or WebP image no larger than 5 MB.");
+      return;
+    }
+    setFile(selected);
+    setAlt("");
+  }
+
+  async function upload() {
+    if (!file || progress !== null) return;
+    if (!alt.trim()) {
+      setError("Add descriptive alt text before uploading this image.");
+      return;
+    }
+    const aborter = new AbortController();
+    controller.current = aborter;
+    setError(null);
+    setProgress(0);
+    try {
+      await uploadCmsImage(file, alt, aborter.signal, setProgress);
+      setFile(null);
+      setAlt("");
+      setProgress(null);
+      await library.refresh();
+      toast.success("Image uploaded to the private CMS library.");
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : "The image could not be uploaded.";
+      setError(message);
+      setProgress(null);
+      toast.error(message);
+    } finally {
+      if (controller.current === aborter) controller.current = null;
+    }
+  }
+
+  return (
+    <fieldset className="grid gap-3 rounded-lg border p-3">
+      <legend className="px-1 text-sm font-semibold">Upload an image to the CMS library</legend>
+      <p className="text-sm text-muted-foreground">
+        Uploads are limited to private CMS JPEG, PNG and WebP assets. Property gallery files keep
+        their existing property-scoped lifecycle.
+      </p>
+      <div
+        className={`grid gap-2 rounded-lg border border-dashed p-3 ${dragging ? "border-primary bg-primary/5" : ""}`}
+        onDragOver={(event) => {
+          event.preventDefault();
+          if (progress === null) setDragging(true);
+        }}
+        onDragLeave={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
+        }}
+        onDrop={(event) => {
+          event.preventDefault();
+          setDragging(false);
+          if (progress === null) chooseFile(event.dataTransfer.files.item(0) ?? undefined);
+        }}
+      >
+        <p className="text-sm font-medium">Choose an image or drop it here</p>
+        <label className="grid gap-1 text-sm font-medium">
+          Image file
+          <Input
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            capture="environment"
+            disabled={progress !== null}
+            onChange={(event) => {
+              chooseFile(event.currentTarget.files?.[0]);
+              event.currentTarget.value = "";
+            }}
+          />
+        </label>
+      </div>
+      {file && (
+        <div className="grid gap-3 rounded-md bg-muted/40 p-3 sm:grid-cols-[10rem_minmax(0,1fr)]">
+          {previewUrl && (
+            <img
+              src={previewUrl}
+              alt="Selected image preview"
+              className="aspect-video w-full rounded object-cover"
+            />
+          )}
+          <div className="grid content-start gap-2">
+            <p className="break-all text-sm font-medium">{file.name}</p>
+            <p className="text-xs text-muted-foreground">
+              {file.type} · {(file.size / 1024).toFixed(0)} KB
+            </p>
+            <label className="grid gap-1 text-sm font-medium">
+              Alternative text
+              <Input
+                aria-label="New library image alt text"
+                value={alt}
+                maxLength={120}
+                onChange={(event) => setAlt(event.target.value)}
+              />
+            </label>
+            {progress === null ? (
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" onClick={() => void upload()}>
+                  Upload image
+                </Button>
+                <Button type="button" variant="outline" onClick={() => setFile(null)}>
+                  Clear selection
+                </Button>
+              </div>
+            ) : (
+              <div className="grid gap-2">
+                <progress aria-label="Media library upload progress" max={100} value={progress} />
+                <span className="text-xs">
+                  {progress === 100 ? "Verifying stored image…" : `Uploading: ${progress}%`}
+                </span>
+                {progress < 100 && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => controller.current?.abort()}
+                  >
+                    Cancel upload
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+    </fieldset>
+  );
+}
 
 export function ContentMediaProvider({
   children,
@@ -28,6 +227,7 @@ export function ContentMediaProvider({
   const [hasMore, setHasMore] = useState(false);
   const [search, setSearch] = useState("");
   const [mimeType, setMimeType] = useState<ContentMediaLibrary["mimeType"]>("all");
+  const [category, setCategory] = useState<ContentMediaLibrary["category"]>("all");
   const [includeArchived, setIncludeArchived] = useState(false);
   const requestNumber = useRef(0);
   const nextOffset = useRef(0);
@@ -36,7 +236,7 @@ export function ContentMediaProvider({
     setLoading(true);
     try {
       const result = await listContentMediaFn({
-        data: { offset: 0, search, includeArchived, mimeType },
+        data: { offset: 0, search, includeArchived, mimeType, category },
       });
       if (requestId !== requestNumber.current) return;
       setEnabled(result.enabled);
@@ -52,7 +252,7 @@ export function ContentMediaProvider({
     } finally {
       if (requestId === requestNumber.current) setLoading(false);
     }
-  }, [includeArchived, mimeType, search]);
+  }, [category, includeArchived, mimeType, search]);
   useEffect(() => {
     const timer = window.setTimeout(() => void refresh(), 200);
     return () => window.clearTimeout(timer);
@@ -63,7 +263,7 @@ export function ContentMediaProvider({
     setLoading(true);
     try {
       const result = await listContentMediaFn({
-        data: { offset: nextOffset.current, search, includeArchived, mimeType },
+        data: { offset: nextOffset.current, search, includeArchived, mimeType, category },
       });
       if (requestId !== requestNumber.current) return;
       setEnabled(result.enabled);
@@ -76,7 +276,7 @@ export function ContentMediaProvider({
     } finally {
       if (requestId === requestNumber.current) setLoading(false);
     }
-  }, [hasMore, includeArchived, loading, mimeType, search]);
+  }, [category, hasMore, includeArchived, loading, mimeType, search]);
   const value = useMemo(
     () => ({
       enabled,
@@ -88,6 +288,8 @@ export function ContentMediaProvider({
       setSearch,
       mimeType,
       setMimeType,
+      category,
+      setCategory,
       includeArchived,
       setIncludeArchived,
       refresh,
@@ -101,6 +303,7 @@ export function ContentMediaProvider({
       hasMore,
       search,
       mimeType,
+      category,
       includeArchived,
       refresh,
       loadMore,
@@ -144,14 +347,9 @@ export function ContentImagePicker({
     if (!selected) return;
     setError(null);
     setProgress(null);
-    if (!new Set(["image/jpeg", "image/png", "image/webp"]).has(selected.type)) {
+    if (!validCmsImage(selected)) {
       setFile(null);
-      setError("Choose a JPEG, PNG or WebP image.");
-      return;
-    }
-    if (selected.size < 1 || selected.size > 5 * 1024 * 1024) {
-      setFile(null);
-      setError("Choose an image no larger than 5 MB.");
+      setError("Choose a JPEG, PNG or WebP image no larger than 5 MB.");
       return;
     }
     setFile(selected);
@@ -168,31 +366,7 @@ export function ContentImagePicker({
     setError(null);
     setProgress(0);
     try {
-      const authorized = await requestContentMediaUploadFn({
-        data: {
-          name: file.name,
-          size: file.size,
-          type: file.type as "image/jpeg" | "image/png" | "image/webp",
-        },
-      });
-      const uploadUrl = signedContentMediaUploadUrl(
-        import.meta.env["VITE_SUPABASE_URL"],
-        authorized.objectPath,
-        authorized.token,
-      );
-      await uploadPhotoWithProgress(
-        uploadUrl,
-        import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"],
-        file,
-        setProgress,
-        aborter.signal,
-      );
-      const saved = await confirmContentMediaUploadFn({
-        data: {
-          ticket: authorized.ticket,
-          alt: alt.trim(),
-        },
-      });
+      const saved = await uploadCmsImage(file, alt, aborter.signal, setProgress);
       onChange(saved.url);
       await library.refresh();
       setFile(null);
@@ -383,11 +557,11 @@ export function ContentImagePicker({
                   />
                   <span className="mt-1 block truncate text-xs">{item.name}</span>
                   <span className="block text-xs text-muted-foreground">
-                    {item.inUse
-                      ? "In use"
-                      : item.usageKnown
-                        ? "Available"
-                        : "Usage check incomplete"}{" "}
+                    {item.usageKnown
+                      ? item.usageCount
+                        ? `${item.usageCount} CMS references`
+                        : "No CMS references found"
+                      : `${item.usageCount} or more CMS references · scan incomplete`}{" "}
                     · {(item.size / 1024).toFixed(0)} KB
                   </span>
                 </button>
@@ -412,23 +586,48 @@ export function ContentImagePicker({
 function MediaLibraryAsset({
   item,
   refresh,
+  selected,
+  onSelectedChange,
 }: {
   item: ContentMediaItem;
   refresh: () => Promise<void>;
+  selected: boolean;
+  onSelectedChange: (selected: boolean) => void;
 }) {
+  const [title, setTitle] = useState(item.title);
   const [alt, setAlt] = useState(item.alt);
   const [caption, setCaption] = useState(item.caption);
+  const [category, setCategory] = useState(item.category);
+  const [tags, setTags] = useState(item.tags.join(", "));
   const [saving, setSaving] = useState(false);
   useEffect(() => {
+    setTitle(item.title);
     setAlt(item.alt);
     setCaption(item.caption);
-  }, [item.alt, item.caption, item.updatedAt]);
+    setCategory(item.category);
+    setTags(item.tags.join(", "));
+  }, [item.alt, item.caption, item.category, item.tags, item.title, item.updatedAt]);
 
   async function saveMetadata() {
     setSaving(true);
     try {
       await updateContentMediaMetadataFn({
-        data: { id: item.id, expectedUpdatedAt: item.updatedAt, alt, caption },
+        data: {
+          id: item.id,
+          expectedUpdatedAt: item.updatedAt,
+          title,
+          alt,
+          caption,
+          category,
+          tags: [
+            ...new Set(
+              tags
+                .split(",")
+                .map((tag) => tag.trim())
+                .filter(Boolean),
+            ),
+          ],
+        },
       });
       toast.success("Media details saved.");
       await refresh();
@@ -473,16 +672,40 @@ function MediaLibraryAsset({
         loading="lazy"
       />
       <div className="grid min-w-0 content-start gap-2">
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={selected}
+            aria-label={"Select " + item.name}
+            onChange={(event) => onSelectedChange(event.target.checked)}
+          />
+          Select asset
+        </label>
         <div>
-          <h3 className="break-all text-sm font-semibold">{item.name}</h3>
+          <h3 className="break-all text-sm font-semibold">{item.title || item.name}</h3>
+          <p className="break-all text-xs text-muted-foreground">{item.name}</p>
           <p className="text-xs text-muted-foreground">
-            {item.type} · {(item.size / 1024).toFixed(0)} KB · Uploaded by {item.createdBy}
+            {item.type} · {(item.size / 1024).toFixed(0)} KB ·{" "}
+            {new Date(item.createdAt).toLocaleDateString()}
           </p>
           <p className="text-xs text-muted-foreground">
-            {item.archivedAt ? "Archived" : "Active"} · {item.inUse ? "In use" : "Not in use"}
-            {!item.usageKnown && " · Usage check incomplete"}
+            {item.archivedAt ? "Archived" : "Active"} ·{" "}
+            {item.usageKnown
+              ? item.usageCount
+                ? `${item.usageCount} CMS references`
+                : "No CMS references found"
+              : `${item.usageCount} or more CMS references · scan incomplete`}
           </p>
         </div>
+        <label className="grid gap-1 text-sm font-medium">
+          Title
+          <Input
+            aria-label={"Library title for " + item.name}
+            value={title}
+            maxLength={180}
+            onChange={(event) => setTitle(event.target.value)}
+          />
+        </label>
         <label className="grid gap-1 text-sm font-medium">
           Alternative text
           <Input
@@ -493,12 +716,40 @@ function MediaLibraryAsset({
           />
         </label>
         <label className="grid gap-1 text-sm font-medium">
-          Caption
+          Description or caption
           <Input
             aria-label={`Library caption for ${item.name}`}
             value={caption}
             maxLength={240}
             onChange={(event) => setCaption(event.target.value)}
+          />
+        </label>
+        <label className="grid gap-1 text-sm font-medium">
+          Category
+          <select
+            aria-label={"Library category for " + item.name}
+            className="h-10 rounded-md border bg-background px-3"
+            value={category}
+            onChange={(event) => setCategory(event.target.value as ContentMediaLibrary["category"])}
+          >
+            <option value="general">General</option>
+            <option value="property">Property</option>
+            <option value="interior">Interior</option>
+            <option value="amenity">Amenity</option>
+            <option value="brand">Brand</option>
+            <option value="destination">Destination</option>
+            <option value="offer">Offer</option>
+            <option value="editorial">Editorial</option>
+          </select>
+        </label>
+        <label className="grid gap-1 text-sm font-medium">
+          Tags (comma separated)
+          <Input
+            aria-label={"Library tags for " + item.name}
+            value={tags}
+            maxLength={640}
+            onChange={(event) => setTags(event.target.value)}
+            placeholder="city, balcony, family"
           />
         </label>
         <div className="flex flex-wrap gap-2">
@@ -522,7 +773,46 @@ function MediaLibraryAsset({
 export function MediaLibraryManager() {
   const library = useContext(MediaLibraryContext);
   const [layout, setLayout] = useState<"grid" | "list">("grid");
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkSaving, setBulkSaving] = useState(false);
   if (!library) throw new Error("Media library management requires its provider.");
+  useEffect(() => {
+    const visibleIds = new Set(library.items.map((item) => item.id));
+    setSelectedIds((current) => current.filter((id) => visibleIds.has(id)));
+  }, [library.items]);
+  const selectedItems = library.items.filter((item) => selectedIds.includes(item.id));
+  async function bulkArchive(archived: boolean) {
+    if (!selectedItems.length || bulkSaving) return;
+    if (
+      archived &&
+      !window.confirm(
+        "Archive " +
+          selectedItems.length +
+          " selected image(s)? Existing content references remain available.",
+      )
+    )
+      return;
+    setBulkSaving(true);
+    let succeeded = 0;
+    let failed = 0;
+    for (const item of selectedItems) {
+      try {
+        await setContentMediaArchivedFn({
+          data: { id: item.id, expectedUpdatedAt: item.updatedAt, archived },
+        });
+        succeeded += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    setSelectedIds([]);
+    await library.refresh();
+    setBulkSaving(false);
+    if (failed && succeeded)
+      toast.error(`${succeeded} asset(s) updated; ${failed} failed. Refresh and review failures.`);
+    else if (failed) toast.error("No assets were updated. Refresh and review the errors.");
+    else toast.success(`Updated ${succeeded} asset(s).`);
+  }
   return (
     <section aria-labelledby="media-library-heading" className="grid gap-3 rounded-xl border p-4">
       <div>
@@ -534,8 +824,9 @@ export function MediaLibraryManager() {
           from new selections; it does not delete the file or break existing published references.
         </p>
       </div>
+      {library.enabled && library.available && <MediaLibraryUploader />}
       {library.enabled && library.available && (
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4 sm:items-end">
           <label className="grid gap-1 text-sm font-medium">
             Search media files
             <Input
@@ -545,6 +836,27 @@ export function MediaLibraryManager() {
               onChange={(event) => library.setSearch(event.target.value)}
               placeholder="Search by file name"
             />
+          </label>
+          <label className="grid gap-1 text-sm font-medium">
+            Category
+            <select
+              aria-label="Filter media by category"
+              className="h-10 rounded-md border bg-background px-3"
+              value={library.category}
+              onChange={(event) =>
+                library.setCategory(event.target.value as ContentMediaLibrary["category"])
+              }
+            >
+              <option value="all">All categories</option>
+              <option value="general">General</option>
+              <option value="property">Property</option>
+              <option value="interior">Interior</option>
+              <option value="amenity">Amenity</option>
+              <option value="brand">Brand</option>
+              <option value="destination">Destination</option>
+              <option value="offer">Offer</option>
+              <option value="editorial">Editorial</option>
+            </select>
           </label>
           <label className="grid gap-1 text-sm font-medium">
             File type
@@ -592,6 +904,41 @@ export function MediaLibraryManager() {
           </Button>
         </div>
       )}
+      {library.enabled && library.available && library.items.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/40 p-3">
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              aria-label="Select all visible media"
+              checked={
+                library.items.length > 0 &&
+                library.items.every((item) => selectedIds.includes(item.id))
+              }
+              onChange={(event) =>
+                setSelectedIds(event.target.checked ? library.items.map((item) => item.id) : [])
+              }
+            />
+            Select visible assets
+          </label>
+          <span className="text-sm text-muted-foreground">{selectedIds.length} selected</span>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!selectedItems.length || bulkSaving}
+            onClick={() => void bulkArchive(true)}
+          >
+            Archive selected
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!selectedItems.length || bulkSaving}
+            onClick={() => void bulkArchive(false)}
+          >
+            Restore selected
+          </Button>
+        </div>
+      )}
       {library.loading && library.items.length === 0 ? (
         <p role="status">Loading media library…</p>
       ) : library.enabled === false ? (
@@ -611,6 +958,14 @@ export function MediaLibraryManager() {
               key={`${item.id}:${item.updatedAt}`}
               item={item}
               refresh={library.refresh}
+              selected={selectedIds.includes(item.id)}
+              onSelectedChange={(selected) =>
+                setSelectedIds((current) =>
+                  selected
+                    ? [...new Set([...current, item.id])]
+                    : current.filter((id) => id !== item.id),
+                )
+              }
             />
           ))}
         </div>

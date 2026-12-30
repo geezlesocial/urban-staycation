@@ -1201,6 +1201,8 @@ export async function loadAdmin(
     }
     case "content":
       return loadContentAdmin(caller, offset, filter);
+    case "media":
+      return { section } as const;
     case "security": {
       const owners = await db
         .from("user_roles")

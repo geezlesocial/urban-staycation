@@ -11,6 +11,17 @@ export type ContentMediaLibrary = {
   setSearch: (value: string) => void;
   mimeType: "all" | "image/jpeg" | "image/png" | "image/webp";
   setMimeType: (value: "all" | "image/jpeg" | "image/png" | "image/webp") => void;
+  category:
+    | "all"
+    | "general"
+    | "property"
+    | "interior"
+    | "amenity"
+    | "brand"
+    | "destination"
+    | "offer"
+    | "editorial";
+  setCategory: (value: ContentMediaLibrary["category"]) => void;
   includeArchived: boolean;
   setIncludeArchived: (value: boolean) => void;
   refresh: () => Promise<void>;

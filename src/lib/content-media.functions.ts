@@ -42,6 +42,19 @@ export const listContentMediaFn = createServerFn({ method: "POST" })
       search: z.string().trim().max(100).default(""),
       includeArchived: z.boolean().default(false),
       mimeType: z.enum(["all", "image/jpeg", "image/png", "image/webp"]).default("all"),
+      category: z
+        .enum([
+          "all",
+          "general",
+          "property",
+          "interior",
+          "amenity",
+          "brand",
+          "destination",
+          "offer",
+          "editorial",
+        ])
+        .default("all"),
     }),
   )
   .handler(({ context, data }) => listContentMedia(context, data));
@@ -52,8 +65,20 @@ export const updateContentMediaMetadataFn = createServerFn({ method: "POST" })
     z.object({
       id: z.uuid(),
       expectedUpdatedAt: z.iso.datetime({ offset: true }),
+      title: z.string().trim().max(180),
       alt: z.string().trim().min(1).max(120),
       caption: z.string().trim().max(240),
+      category: z.enum([
+        "general",
+        "property",
+        "interior",
+        "amenity",
+        "brand",
+        "destination",
+        "offer",
+        "editorial",
+      ]),
+      tags: z.array(z.string().trim().min(1).max(32)).max(20),
     }),
   )
   .handler(({ context, data }) => updateContentMediaMetadata(context, data));

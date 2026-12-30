@@ -21,6 +21,7 @@ export const sections = [
   "reports",
   "settings",
   "content",
+  "media",
   "security",
   "audit-logs",
 ] as const;
@@ -44,6 +45,7 @@ export const sectionLabels: Record<Section, string> = {
   reports: "Reports",
   settings: "Settings",
   content: "Website content",
+  media: "Media library",
   security: "Security",
   "audit-logs": "Audit logs",
 };
@@ -61,7 +63,7 @@ export const navigationGroups: ReadonlyArray<{
   { label: "Financial management", sections: ["payments", "refunds"] },
   { label: "Customers and communications", sections: ["customers", "messages", "reviews"] },
   { label: "Marketing and growth", sections: ["promotions"] },
-  { label: "Website and content", sections: ["content"] },
+  { label: "Website and content", sections: ["content", "media"] },
   { label: "Staff and security", sections: ["staff", "security", "audit-logs"] },
   { label: "Reports and analytics", sections: ["reports"] },
   { label: "Platform settings", sections: ["settings"] },
