@@ -1406,12 +1406,30 @@ try {
           "The uploaded CMS asset must be selectable; state=" +
             JSON.stringify(centralAssetControlState),
         );
+        let expectedBulkUpdates = 1;
+        if (hardenedContract) {
+          await centralMediaManager.getByLabel("Filter media by category").selectOption("all");
+          await waitForMediaLibraryRefresh(panel);
+          const reusedCmsAsset = centralMediaManager
+            .locator("article")
+            .filter({ hasText: "browser-cms-guide-cover.png" });
+          await reusedCmsAsset.waitFor();
+          await reusedCmsAsset
+            .getByRole("checkbox", { name: "Select browser-cms-guide-cover.png" })
+            .check();
+          expectedBulkUpdates = 2;
+        }
         await centralAssetCheckbox.check({ timeout: 5000 });
+        await centralMediaManager
+          .getByText(`${expectedBulkUpdates} selected`, { exact: true })
+          .waitFor();
         await centralMediaManager.getByLabel("Bulk media category").selectOption("editorial");
         await centralMediaManager.getByLabel("Bulk media tags").fill("central, synthetic");
         panel.once("dialog", (dialog) => void dialog.accept());
         await centralMediaManager.getByRole("button", { name: "Apply category and tags" }).click();
-        await panel.getByText("Updated metadata for 1 asset(s).", { exact: true }).waitFor();
+        await panel
+          .getByText(`Updated metadata for ${expectedBulkUpdates} asset(s).`, { exact: true })
+          .waitFor();
         const updatedCentralRecord = await database`
           select value from public.site_settings
           where key like 'media:v1:%' and value->>'name'=${centralLibraryFilename}
@@ -1425,6 +1443,19 @@ try {
             select category,tags from public.media_assets where id=${updatedCentralRecord[0].value.id}
           `;
           assert.deepEqual(updatedCentralAsset[0], {
+            category: "editorial",
+            tags: ["central", "synthetic"],
+          });
+          const updatedReusedCmsRecord = await database`
+            select value from public.site_settings
+            where key like 'media:v1:%' and value->>'name'='browser-cms-guide-cover.png'
+            limit 1
+          `;
+          assert.equal(updatedReusedCmsRecord.length, 1);
+          const updatedReusedCmsAsset = await database`
+            select category,tags from public.media_assets where id=${updatedReusedCmsRecord[0].value.id}
+          `;
+          assert.deepEqual(updatedReusedCmsAsset[0], {
             category: "editorial",
             tags: ["central", "synthetic"],
           });
