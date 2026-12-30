@@ -1468,15 +1468,87 @@ try {
             .media_cover_asset_id,
           uploadedUnitRows.find((row) => row.alt_text === "Synthetic unit cover").asset_id,
         );
-        const roomCard = unitImageCard("Synthetic unit bedroom");
-        await roomCard.getByRole("button", { name: "Move Synthetic unit bedroom earlier" }).click();
-        await unitGallery.getByText("Unit gallery changes saved.", { exact: true }).waitFor();
-        let unitPositions = await database`
+        const readUnitGalleryOrder = () => database`
           select alt_text,position from media_usage_references
           where target_kind='unit' and slot_key='unit-gallery' and unit_id=${primaryUnit}
           order by position
         `;
-        assert.equal(unitPositions[0].alt_text, "Synthetic unit bedroom");
+        const waitForRenderedUnitGalleryOrder = (expected) =>
+          panel.waitForFunction((order) => {
+            const region = document.querySelector('[aria-label="Unit image gallery"]');
+            const rendered = Array.from(region?.querySelectorAll("li") ?? [])
+              .map((card) => card.querySelector("img")?.getAttribute("alt") ?? "")
+              .filter(Boolean);
+            return (
+              rendered.length === order.length &&
+              rendered.every((alt, index) => alt === order[index])
+            );
+          }, expected);
+        const moveUnitGalleryImage = async (alt, direction, expectedOrder) => {
+          const label = `Move ${alt} ${direction}`;
+          try {
+            await unitImageCard(alt).getByRole("button", { name: label }).click({ timeout: 15000 });
+            await waitForRenderedUnitGalleryOrder(expectedOrder);
+          } catch (error) {
+            const rendered = await unitGallery
+              .evaluate((region) =>
+                Array.from(region.querySelectorAll("li")).map((card) => ({
+                  alt: card.querySelector("img")?.getAttribute("alt") ?? "",
+                  buttons: Array.from(card.querySelectorAll("button")).map((button) => ({
+                    label: button.getAttribute("aria-label"),
+                    disabled: button.disabled,
+                    visible: button.getClientRects().length > 0,
+                  })),
+                })),
+              )
+              .catch(() => []);
+            throw new Error(
+              `Unit gallery reorder failed: ${JSON.stringify({
+                alt,
+                direction,
+                expectedOrder,
+                persistedOrder: await readUnitGalleryOrder(),
+                rendered,
+                cause: String(error),
+              })}`,
+            );
+          }
+        };
+        let unitPositions = await readUnitGalleryOrder();
+        assert.deepEqual(
+          unitPositions.map((row) => row.position),
+          [0, 1],
+          "The two synthetic unit images must have contiguous gallery positions before reorder.",
+        );
+        const roomPosition = unitPositions.findIndex(
+          (row) => row.alt_text === "Synthetic unit bedroom",
+        );
+        assert.notEqual(
+          roomPosition,
+          -1,
+          "The synthetic bedroom image must be attached to the unit.",
+        );
+        await waitForRenderedUnitGalleryOrder(unitPositions.map((row) => row.alt_text));
+        if (roomPosition === 0) {
+          await moveUnitGalleryImage("Synthetic unit bedroom", "later", [
+            "Synthetic unit cover",
+            "Synthetic unit bedroom",
+          ]);
+          unitPositions = await readUnitGalleryOrder();
+          assert.deepEqual(
+            unitPositions.map((row) => row.alt_text),
+            ["Synthetic unit cover", "Synthetic unit bedroom"],
+          );
+        }
+        await moveUnitGalleryImage("Synthetic unit bedroom", "earlier", [
+          "Synthetic unit bedroom",
+          "Synthetic unit cover",
+        ]);
+        unitPositions = await readUnitGalleryOrder();
+        assert.deepEqual(
+          unitPositions.map((row) => row.alt_text),
+          ["Synthetic unit bedroom", "Synthetic unit cover"],
+        );
         const metadataCard = unitImageCard("Synthetic unit bedroom");
         await metadataCard.getByLabel("Unit image title 1").fill("Updated unit bedroom");
         await metadataCard.getByLabel("Unit image caption 1").fill("Synthetic room detail");
