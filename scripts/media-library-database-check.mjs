@@ -409,17 +409,29 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
   const attachedHold = new Promise((resolve) => {
     releaseAttachedLock = resolve;
   });
+  const attachFirstSlug = `cleanup-attach-first-${attachFirst.id.slice(0, 8)}`;
+  const attachFirstCmsKey = `cms:v1:page:${attachFirstSlug}`;
   const attachmentTransaction = db.begin(async (sql) => {
     await sql`select id from media_assets where id=${attachFirst.id} for update`;
     attachedLockReady();
-    await sql`insert into media_usage_references(asset_id,target_kind,cms_key,slot_key,created_by)
-      values(${attachFirst.id},'cms','cms:v1:page:cleanup-attach-first','featured-image',${owner})`;
+    await sql`insert into site_settings(key,value) values
+      (${attachFirstCmsKey},${cmsRecord({
+        owner,
+        kind: "page",
+        slug: attachFirstSlug,
+        url: `/api/public/cms-media/${attachFirst.id}`,
+        status: "draft",
+      })})`;
+    await sql`update site_settings
+      set value=jsonb_set(value,'{archivedAt}',to_jsonb(clock_timestamp()::text)),
+          updated_at=clock_timestamp()
+      where key=${`media:v1:${attachFirst.id}`}`;
     await attachedHold;
   });
   await attachedReady;
   const blockedCleanup = db.begin(
     (sql) =>
-      sql`select media_cleanup_request_cms(${attachFirst.id},${owner},${attachFirst.version})`,
+      sql`select media_cleanup_request_cms(${attachFirst.id},${owner},${attachFirst.version + 1})`,
   );
   await new Promise((resolve) => setTimeout(resolve, 50));
   releaseAttachedLock();
@@ -428,7 +440,13 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
   assert.equal(
     (await db`select storage_state from media_assets where id=${attachFirst.id}`)[0].storage_state,
     "active",
-    "A reference committed before cleanup must keep the asset active.",
+    "A reference committed before cleanup must keep the stored object active.",
+  );
+  assert.equal(
+    (await db`select publication_status from media_assets where id=${attachFirst.id}`)[0]
+      .publication_status,
+    "archived",
+    "The reference-first race must still leave the catalog archived.",
   );
 
   const cleanupFirst = await makeCleanupCandidate("cleanup-request-first");
