@@ -164,8 +164,10 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
     0,
     "Removing CMS content must detach its references in the same transaction.",
   );
+  const remainingPublication =
+    await db`select publication_status from media_assets where id=${legacyId}`;
   assert.equal(
-    (await db`select publication_status from media_assets where id=${legacyId}`)[0].publication_status,
+    remainingPublication[0].publication_status,
     "published",
     "The remaining published CMS references must keep the asset publishable.",
   );
@@ -278,8 +280,10 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
         'Synthetic property photo','Fixture','interior','image',${propertyAssetId}) returning id`
   )[0].id;
   assert.equal(
-    (await db`select count(*)::int as count from media_usage_references
-      where target_kind='property' and property_id=${propertyId} and slot_key=${`property-image:${imageId}`}`)[0].count,
+    (
+      await db`select count(*)::int as count from media_usage_references
+        where target_kind='property' and property_id=${propertyId} and slot_key=${`property-image:${imageId}`}`
+    )[0].count,
     1,
     "Property gallery rows must create canonical references.",
   );
@@ -299,7 +303,9 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
     0,
   );
   assert.equal(
-    (await db`select count(*)::int as count from media_assets where id=${propertyAssetId}`)[0].count,
+    (
+      await db`select count(*)::int as count from media_assets where id=${propertyAssetId}`
+    )[0].count,
     1,
     "Detaching a gallery reference must preserve the media asset.",
   );
