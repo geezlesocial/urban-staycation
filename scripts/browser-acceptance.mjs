@@ -1412,9 +1412,7 @@ try {
           const categoryFilter = centralMediaManager.getByLabel("Filter media by category");
           await categoryFilter.selectOption("all");
           assert.equal(await categoryFilter.inputValue(), "all");
-          await centralMediaManager
-            .getByLabel("Search managed media library")
-            .fill("browser-cms-");
+          await centralMediaManager.getByLabel("Search managed media library").fill("browser-cms-");
           const reusedCmsAsset = centralMediaManager
             .locator("article")
             .filter({ hasText: "browser-cms-guide-cover.png" });
