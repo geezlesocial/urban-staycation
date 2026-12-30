@@ -153,8 +153,13 @@ export function UnitGalleryEditor({ unitId, propertyId }: { unitId: string; prop
       });
       versionRef.current = result.media_gallery_version;
       setVersion(result.media_gallery_version);
-      await refresh();
       setStatus("Unit gallery changes saved.");
+      void refresh().catch(() => {
+        const message =
+          "Unit gallery changes were saved, but the preview could not be refreshed. Reload to verify.";
+        setStatus(message);
+        toast.error(message);
+      });
       return true;
     } catch (error) {
       const message =
@@ -233,11 +238,15 @@ export function UnitGalleryEditor({ unitId, propertyId }: { unitId: string; prop
       if (!(await upload(item))) break;
       saved += 1;
     }
-    await refresh();
     if (saved > 0) {
       const message = `Saved ${saved} unit image${saved === 1 ? "" : "s"}.`;
       setStatus(message);
       toast.success(message);
+      void refresh().catch(() => {
+        const refreshMessage = `${message} The gallery preview could not be refreshed; reload to verify.`;
+        setStatus(refreshMessage);
+        toast.error(refreshMessage);
+      });
     }
   }
   async function move(assetId: string, direction: -1 | 1) {
