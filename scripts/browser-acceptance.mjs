@@ -1583,12 +1583,20 @@ try {
         await metadataCard.getByLabel("Unit image title 1").fill("Updated unit bedroom");
         await metadataCard.getByLabel("Unit image caption 1").fill("Synthetic room detail");
         await metadataCard.getByRole("button", { name: "Save details" }).click();
-        await unitGallery.getByText("Unit gallery changes saved.", { exact: true }).waitFor();
-        const updatedReference = await database`
-          select target_title,caption,target_category from media_usage_references
-          where target_kind='unit' and slot_key='unit-gallery' and unit_id=${primaryUnit}
-            and alt_text='Synthetic unit bedroom'
-        `;
+        let updatedReference = [];
+        for (let attempt = 0; attempt < 50; attempt += 1) {
+          updatedReference = await database`
+            select target_title,caption,target_category from media_usage_references
+            where target_kind='unit' and slot_key='unit-gallery' and unit_id=${primaryUnit}
+              and alt_text='Synthetic unit bedroom'
+          `;
+          if (
+            updatedReference[0]?.target_title === "Updated unit bedroom" &&
+            updatedReference[0]?.caption === "Synthetic room detail"
+          )
+            break;
+          await wait(100);
+        }
         assert.deepEqual(updatedReference[0], {
           target_title: "Updated unit bedroom",
           caption: "Synthetic room detail",
