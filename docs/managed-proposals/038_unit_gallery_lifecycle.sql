@@ -103,7 +103,7 @@ RETURNS TABLE(
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
   SELECT u.id,a.id,a.object_path,
     coalesce(nullif(r.target_title,''),a.title,a.original_filename),r.target_category,
-    r.alt_text,r.caption,r.position,(u.media_cover_asset_id=a.id),
+    r.alt_text,r.caption,r.position,coalesce(u.media_cover_asset_id=a.id,false),
     CASE WHEN p.status='published' AND u.is_active
       AND a.publication_status='published' AND a.visibility='published'
       THEN '/api/public/unit-photos/'||u.id::text||'/'||split_part(a.object_path,'/',array_length(string_to_array(a.object_path,'/'),1))

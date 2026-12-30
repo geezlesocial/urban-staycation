@@ -207,9 +207,13 @@ export async function runUnitMediaDatabaseCheck(db, { asUser, destination, prope
   );
   const managerRows = await asUser(
     manager,
-    (sql) => sql`select asset_id,position,public_url from unit_gallery_items(${unit})`,
+    (sql) => sql`select asset_id,position,is_cover,public_url from unit_gallery_items(${unit})`,
   );
   assert.equal(managerRows.length, 3);
+  assert(
+    managerRows.every((row) => row.is_cover === false),
+    "Gallery items without a selected cover must return explicit false, never SQL NULL.",
+  );
   assert.equal(
     managerRows.some((row) => row.asset_id === operationalAsset),
     false,
@@ -276,6 +280,19 @@ export async function runUnitMediaDatabaseCheck(db, { asUser, destination, prope
     "A staff identity scoped to another property cannot select this unit cover.",
   );
   await mutate(manager, unit, await version(unit), "select_cover", { assetId: assetA });
+  const selectedCoverRows = await asUser(
+    manager,
+    (sql) => sql`select asset_id,is_cover from unit_gallery_items(${unit})`,
+  );
+  assert.equal(
+    selectedCoverRows.filter((row) => row.is_cover === true).length,
+    1,
+    "Selecting a cover returns true only for the selected gallery item.",
+  );
+  assert(
+    selectedCoverRows.every((row) => typeof row.is_cover === "boolean"),
+    "Every cover flag must be a non-null boolean after selection.",
+  );
   await assert.rejects(
     mutate(manager, unit, await version(unit), "remove", { assetIds: [assetA] }),
     /UNIT_GALLERY_SELECT_NEW_COVER_BEFORE_REMOVAL/,
