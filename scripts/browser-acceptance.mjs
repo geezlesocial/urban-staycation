@@ -1247,7 +1247,7 @@ try {
         );
         const coverBytes = onePixelPng(34, 126, 121);
         const roomBytes = onePixelPng(190, 152, 96);
-        await unitGallery.getByLabel("Choose images").setInputFiles([
+        await unitGallery.getByLabel("Choose unit images").setInputFiles([
           { name: "browser-unit-cover.png", mimeType: "image/png", buffer: coverBytes },
           { name: "browser-unit-room.png", mimeType: "image/png", buffer: roomBytes },
         ]);
