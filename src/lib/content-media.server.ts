@@ -548,7 +548,7 @@ export async function listContentMedia(
       }
     }
     const items = await Promise.all(
-      records.map(async ({ record, updatedAt }) => ({
+      records.map(async ({ record, updatedAt }): Promise<ContentMediaItem> => ({
         id: record.id,
         name: record.name,
         title: record.title ?? record.name,
@@ -559,7 +559,9 @@ export async function listContentMedia(
         category: record.category ?? "general",
         tags: record.tags ?? [],
         archivedAt: record.archivedAt ?? null,
-        storageState: storageStates.get(record.id) ?? (storageStateSchemaMissing ? "legacy" : "unknown"),
+        storageState:
+          storageStates.get(record.id) ??
+          (storageStateSchemaMissing ? ("legacy" as const) : ("unknown" as const)),
         createdBy: record.createdBy,
         createdAt: record.createdAt,
         updatedAt,
@@ -802,6 +804,7 @@ export async function getCanonicalMediaSummary(caller: Caller): Promise<{
     id: string;
     scope: "cms" | "property";
     size: number;
+    storageState: "active" | "deletion_pending" | "deleted";
     archived: boolean;
     failed: boolean;
   }> = [];

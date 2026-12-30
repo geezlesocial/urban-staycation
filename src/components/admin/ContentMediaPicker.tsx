@@ -538,7 +538,12 @@ export function ContentImagePicker({
         ) : (
           <div className="grid grid-cols-2 gap-2 py-3 sm:grid-cols-3">
             {library.items
-              .filter((item) => !item.archivedAt)
+              .filter(
+                (item) =>
+                  !item.archivedAt &&
+                  item.storageState !== "deletion_pending" &&
+                  item.storageState !== "deleted",
+              )
               .map((item) => (
                 <button
                   key={item.id}
@@ -550,7 +555,7 @@ export function ContentImagePicker({
                   }}
                 >
                   <img
-                    src={item.previewUrl}
+                    src={item.previewUrl ?? undefined}
                     alt=""
                     className="aspect-video w-full rounded object-cover"
                     loading="lazy"
