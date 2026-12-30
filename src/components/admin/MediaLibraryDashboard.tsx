@@ -225,7 +225,9 @@ function CanonicalMediaInventory({ userId }: { userId: string }) {
           </Button>
         </div>
         {summaryQuery.isPending ? (
-          <p role="status" className="text-sm">Loading catalog totals…</p>
+          <p role="status" className="text-sm">
+            Loading catalog totals…
+          </p>
         ) : summaryQuery.isError || !summaryQuery.data ? (
           <p role="alert" className="text-sm">
             Catalog totals could not be verified. No empty result is assumed.
@@ -260,7 +262,8 @@ function CanonicalMediaInventory({ userId }: { userId: string }) {
               <div>
                 <dt className="text-xs text-muted-foreground">Active / archived</dt>
                 <dd className="font-semibold">
-                  {summaryQuery.data.summary.activeImages} / {summaryQuery.data.summary.archivedImages}
+                  {summaryQuery.data.summary.activeImages} /{" "}
+                  {summaryQuery.data.summary.archivedImages}
                 </dd>
               </div>
               <div>
@@ -268,7 +271,8 @@ function CanonicalMediaInventory({ userId }: { userId: string }) {
                   Deletion pending / deleted tombstones
                 </dt>
                 <dd className="font-semibold">
-                  {summaryQuery.data.summary.deletionPendingAssets} / {summaryQuery.data.summary.deletedAssets}
+                  {summaryQuery.data.summary.deletionPendingAssets} /{" "}
+                  {summaryQuery.data.summary.deletedAssets}
                 </dd>
               </div>
               <div>
@@ -373,7 +377,9 @@ function CanonicalMediaInventory({ userId }: { userId: string }) {
                   {item.mimeType} · {item.processingStatus} · {item.publicationStatus}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">{formatReferences(item)}</p>
-                <p className="mt-1 text-xs text-muted-foreground">Storage lifecycle: {item.storageState}</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Storage lifecycle: {item.storageState}
+                </p>
                 {item.checksum ? (
                   <p className="mt-1 break-all text-xs text-muted-foreground">
                     SHA-256 {item.checksum}
@@ -393,8 +399,12 @@ function CanonicalMediaInventory({ userId }: { userId: string }) {
                   {item.context === "cms" ? "Manage in website content" : "Manage property gallery"}
                 </Link>
               </Button>
-              {item.cleanupEnabled && item.context === "cms" && item.archivedAt &&
-                ((item.storageState === "active" && item.referencesKnown && item.referenceCount === 0) ||
+              {item.cleanupEnabled &&
+                item.context === "cms" &&
+                item.archivedAt &&
+                ((item.storageState === "active" &&
+                  item.referencesKnown &&
+                  item.referenceCount === 0) ||
                   item.storageState === "deletion_pending") && (
                   <Button
                     type="button"
@@ -410,8 +420,11 @@ function CanonicalMediaInventory({ userId }: { userId: string }) {
                         : "Permanently remove unused image"}
                   </Button>
                 )}
-              {item.cleanupEnabled && item.context === "cms" && item.archivedAt &&
-                item.storageState === "active" && !item.referencesKnown && (
+              {item.cleanupEnabled &&
+                item.context === "cms" &&
+                item.archivedAt &&
+                item.storageState === "active" &&
+                !item.referencesKnown && (
                   <p role="status" className="text-xs text-muted-foreground">
                     Permanent cleanup is withheld because the reference scan is incomplete.
                   </p>

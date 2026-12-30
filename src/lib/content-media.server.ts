@@ -119,7 +119,10 @@ type CleanupAdminClient = {
   ): Promise<{ data: unknown; error: { code?: string } | null }>;
   from<Row>(table: string): {
     select(columns: string): {
-      eq(column: string, value: string): {
+      eq(
+        column: string,
+        value: string,
+      ): {
         maybeSingle(): Promise<{ data: Row | null; error: { code?: string } | null }>;
       };
     };
@@ -536,9 +539,14 @@ export async function listContentMedia(
     let storageStateSchemaMissing = false;
     if (records.length) {
       const states = await (supabaseAdmin as unknown as CatalogAdminClient)
-        .from<{ id: string; storage_state: "active" | "deletion_pending" | "deleted" }>("media_assets")
+        .from<{ id: string; storage_state: "active" | "deletion_pending" | "deleted" }>(
+          "media_assets",
+        )
         .select("id,storage_state")
-        .in("id", records.map(({ record }) => record.id));
+        .in(
+          "id",
+          records.map(({ record }) => record.id),
+        );
       if (!states.error) {
         for (const row of states.data ?? []) storageStates.set(row.id, row.storage_state);
       } else {
@@ -565,8 +573,7 @@ export async function listContentMedia(
         createdBy: record.createdBy,
         createdAt: record.createdAt,
         updatedAt,
-        previewUrl:
-          storageStates.get(record.id) === "deleted" ? null : await signedPreview(record),
+        previewUrl: storageStates.get(record.id) === "deleted" ? null : await signedPreview(record),
         inUse: (recordsInUse.get(record.id) ?? 0) > 0,
         usageCount: recordsInUse.get(record.id) ?? 0,
         usageKnown,
@@ -686,7 +693,9 @@ export async function listCanonicalMediaLibrary(
   const storageStates = new Map<string, "active" | "deletion_pending" | "deleted">();
   if (assetIds.length) {
     const states = await catalog
-      .from<{ id: string; storage_state: "active" | "deletion_pending" | "deleted" }>("media_assets")
+      .from<{ id: string; storage_state: "active" | "deletion_pending" | "deleted" }>(
+        "media_assets",
+      )
       .select("id,storage_state")
       .in("id", assetIds);
     if (!states.error) {
@@ -782,7 +791,12 @@ export async function listCanonicalMediaLibrary(
 export async function getCanonicalMediaSummary(caller: Caller): Promise<{
   enabled: boolean;
   available: boolean;
-  reason: "feature_disabled" | "storage_unavailable" | "managed_schema_pending" | "catalog_unavailable" | null;
+  reason:
+    | "feature_disabled"
+    | "storage_unavailable"
+    | "managed_schema_pending"
+    | "catalog_unavailable"
+    | null;
   summary: CanonicalMediaSummary | null;
 }> {
   await requireStaff(caller, "media");
@@ -818,7 +832,7 @@ export async function getCanonicalMediaSummary(caller: Caller): Promise<{
         bucket: "cms-media" | "property-images";
         file_size_bytes: number | string;
         catalog_archived_at: string | null;
-      storage_state: "active" | "deletion_pending" | "deleted";
+        storage_state: "active" | "deletion_pending" | "deleted";
         processing_status: CatalogAssetRow["processing_status"];
       }>("media_assets")
       .select("id,bucket,file_size_bytes,catalog_archived_at,storage_state,processing_status")
@@ -831,8 +845,10 @@ export async function getCanonicalMediaSummary(caller: Caller): Promise<{
         enabled: true,
         available: false,
         reason:
-          page.error.code === "42P01" || page.error.code === "PGRST205" ||
-          page.error.code === "42703" || page.error.code === "PGRST204"
+          page.error.code === "42P01" ||
+          page.error.code === "PGRST205" ||
+          page.error.code === "42703" ||
+          page.error.code === "PGRST204"
             ? "managed_schema_pending"
             : "catalog_unavailable",
         summary: null,
@@ -901,7 +917,13 @@ const requestMediaCleanupSchema = z.object({
 const cleanupClaimSchema = z.object({
   status: z.enum(["claimed", "not_claimable"]),
   job_id: z.uuid().optional(),
-  objects: z.array(z.object({ id: z.uuid(), bucket: z.literal("cms-media"), object_path: z.string().min(1).max(512) })),
+  objects: z.array(
+    z.object({
+      id: z.uuid(),
+      bucket: z.literal("cms-media"),
+      object_path: z.string().min(1).max(512),
+    }),
+  ),
 });
 
 export async function requestCanonicalCmsMediaCleanup(caller: Caller, input: unknown) {
@@ -930,16 +952,24 @@ export async function requestCanonicalCmsMediaCleanup(caller: Caller, input: unk
   });
   if (requested.error || typeof requested.data !== "string") {
     if (requested.error?.code === "23503")
-      throw new Error("This image still has an authorized content, property, or collection reference.");
+      throw new Error(
+        "This image still has an authorized content, property, or collection reference.",
+      );
     if (requested.error?.code === "40001")
-      throw new Error("The image changed. Refresh the library and review its references before retrying.");
-    throw new Error("Cleanup could not be queued. The image and its stored bytes were not intentionally removed.");
+      throw new Error(
+        "The image changed. Refresh the library and review its references before retrying.",
+      );
+    throw new Error(
+      "Cleanup could not be queued. The image and its stored bytes were not intentionally removed.",
+    );
   }
   const jobId = z.uuid().parse(requested.data);
   const claimResponse = await admin.rpc("media_cleanup_claim", { p_job: jobId });
-  if (claimResponse.error) throw new Error("Cleanup status could not be claimed. The asset remains protected.");
+  if (claimResponse.error)
+    throw new Error("Cleanup status could not be claimed. The asset remains protected.");
   const claim = cleanupClaimSchema.safeParse(claimResponse.data);
-  if (!claim.success) throw new Error("Cleanup returned an invalid job result. The asset remains protected.");
+  if (!claim.success)
+    throw new Error("Cleanup returned an invalid job result. The asset remains protected.");
   if (claim.data.status !== "claimed") {
     const current = await admin
       .from<{ storage_state: "active" | "deletion_pending" | "deleted" }>("media_assets")
@@ -957,7 +987,9 @@ export async function requestCanonicalCmsMediaCleanup(caller: Caller, input: unk
     const folder = slash < 0 ? "" : object.object_path.slice(0, slash);
     const filename = slash < 0 ? object.object_path : object.object_path.slice(slash + 1);
     const exists = async () => {
-      const listed = await admin.storage.from(object.bucket).list(folder, { limit: 100, search: filename });
+      const listed = await admin.storage
+        .from(object.bucket)
+        .list(folder, { limit: 100, search: filename });
       if (listed.error) throw new Error("storage_list_failed");
       return (listed.data ?? []).some((entry) => entry.name === filename);
     };
@@ -974,18 +1006,18 @@ export async function requestCanonicalCmsMediaCleanup(caller: Caller, input: unk
       if (marked.error) throw new Error("cleanup_state_update_failed");
       removedObjects += 1;
     } catch (cause) {
-      const safeCode = cause instanceof Error && /^[a-z0-9_-]{1,80}$/.test(cause.message)
-        ? cause.message
-        : "storage_cleanup_failed";
+      const safeCode =
+        cause instanceof Error && /^[a-z0-9_-]{1,80}$/.test(cause.message)
+          ? cause.message
+          : "storage_cleanup_failed";
       const retried = await admin.rpc("media_cleanup_retry", {
         p_job: jobId,
         p_safe_error_code: safeCode,
       });
       securityEvent("staff_write", "cms_media_cleanup_partial");
       return {
-        status: retried.error || retried.data !== true
-          ? ("processing" as const)
-          : ("retryable" as const),
+        status:
+          retried.error || retried.data !== true ? ("processing" as const) : ("retryable" as const),
         removedObjects,
       };
     }
@@ -993,7 +1025,9 @@ export async function requestCanonicalCmsMediaCleanup(caller: Caller, input: unk
 
   const completed = await admin.rpc("media_cleanup_complete", { p_job: jobId });
   if (completed.error || completed.data !== true)
-    throw new Error("Object removal finished but final catalog verification did not. The asset remains protected.");
+    throw new Error(
+      "Object removal finished but final catalog verification did not. The asset remains protected.",
+    );
   securityEvent("staff_write", "cms_media_cleanup_complete");
   return { status: "complete" as const, removedObjects };
 }

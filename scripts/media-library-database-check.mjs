@@ -256,8 +256,10 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
     );
   }
   assert.equal(
-    (await db`select has_function_privilege('authenticated',
-      'public.media_cleanup_request_cms(uuid,uuid,bigint)','execute') as allowed`)[0].allowed,
+    (
+      await db`select has_function_privilege('authenticated',
+      'public.media_cleanup_request_cms(uuid,uuid,bigint)','execute') as allowed`
+    )[0].allowed,
     false,
     "Authenticated clients must not invoke the service-only cleanup RPC directly.",
   );
@@ -308,7 +310,8 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
     "Repeating a cleanup request must return the existing job without creating a duplicate.",
   );
   assert.equal(
-    (await db`select storage_state from media_assets where id=${cleanupCandidate.id}`)[0].storage_state,
+    (await db`select storage_state from media_assets where id=${cleanupCandidate.id}`)[0]
+      .storage_state,
     "deletion_pending",
   );
   await assert.rejects(
@@ -327,30 +330,42 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
   await db`select media_cleanup_mark_object(${cleanupJob},${firstObject.id})`;
   await db`select media_cleanup_retry(${cleanupJob},'synthetic_partial_failure')`;
   assert.equal(
-    (await db`select storage_state from media_assets where id=${cleanupCandidate.id}`)[0].storage_state,
+    (await db`select storage_state from media_assets where id=${cleanupCandidate.id}`)[0]
+      .storage_state,
     "deletion_pending",
     "Partial storage failure must retain the deletion lock and tombstone.",
   );
   const retryClaim = (await db`select media_cleanup_claim(${cleanupJob}) as result`)[0].result;
   assert.equal(retryClaim.status, "claimed");
-  assert.equal(retryClaim.objects.length, 1, "Retries must not repeat already-confirmed object deletes.");
+  assert.equal(
+    retryClaim.objects.length,
+    1,
+    "Retries must not repeat already-confirmed object deletes.",
+  );
   const remainingObject = retryClaim.objects[0];
   await db`delete from storage.objects where bucket_id=${remainingObject.bucket}
     and name=${remainingObject.object_path}`;
   await db`select media_cleanup_mark_object(${cleanupJob},${remainingObject.id})`;
-  assert.equal((await db`select media_cleanup_complete(${cleanupJob}) as complete`)[0].complete, true);
   assert.equal(
-    (await db`select storage_state from media_assets where id=${cleanupCandidate.id}`)[0].storage_state,
+    (await db`select media_cleanup_complete(${cleanupJob}) as complete`)[0].complete,
+    true,
+  );
+  assert.equal(
+    (await db`select storage_state from media_assets where id=${cleanupCandidate.id}`)[0]
+      .storage_state,
     "deleted",
   );
   assert.equal(
-    (await db`select count(*)::int as count from media_assets where id=${cleanupCandidate.id}`)[0].count,
+    (await db`select count(*)::int as count from media_assets where id=${cleanupCandidate.id}`)[0]
+      .count,
     1,
     "Cleanup must retain the catalog tombstone and asset identity.",
   );
   assert.equal(
-    (await db`select count(*)::int as count from media_audit_events
-      where asset_id=${cleanupCandidate.id} and action in ('purge_requested','purged')`)[0].count,
+    (
+      await db`select count(*)::int as count from media_audit_events
+      where asset_id=${cleanupCandidate.id} and action in ('purge_requested','purged')`
+    )[0].count,
     2,
     "Cleanup request and completion must both be audited.",
   );
@@ -364,8 +379,12 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
   const attachFirst = await makeCleanupCandidate("cleanup-attach-first");
   let attachedLockReady;
   let releaseAttachedLock;
-  const attachedReady = new Promise((resolve) => { attachedLockReady = resolve; });
-  const attachedHold = new Promise((resolve) => { releaseAttachedLock = resolve; });
+  const attachedReady = new Promise((resolve) => {
+    attachedLockReady = resolve;
+  });
+  const attachedHold = new Promise((resolve) => {
+    releaseAttachedLock = resolve;
+  });
   const attachmentTransaction = db.begin(async (sql) => {
     await sql`select id from media_assets where id=${attachFirst.id} for update`;
     attachedLockReady();
@@ -374,8 +393,9 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
     await attachedHold;
   });
   await attachedReady;
-  const blockedCleanup = db.begin((sql) =>
-    sql`select media_cleanup_request_cms(${attachFirst.id},${owner},${attachFirst.version})`,
+  const blockedCleanup = db.begin(
+    (sql) =>
+      sql`select media_cleanup_request_cms(${attachFirst.id},${owner},${attachFirst.version})`,
   );
   await new Promise((resolve) => setTimeout(resolve, 50));
   releaseAttachedLock();
@@ -390,16 +410,21 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
   const cleanupFirst = await makeCleanupCandidate("cleanup-request-first");
   let cleanupLockReady;
   let releaseCleanupLock;
-  const cleanupReady = new Promise((resolve) => { cleanupLockReady = resolve; });
-  const cleanupHold = new Promise((resolve) => { releaseCleanupLock = resolve; });
+  const cleanupReady = new Promise((resolve) => {
+    cleanupLockReady = resolve;
+  });
+  const cleanupHold = new Promise((resolve) => {
+    releaseCleanupLock = resolve;
+  });
   const cleanupTransaction = db.begin(async (sql) => {
     await sql`select media_cleanup_request_cms(${cleanupFirst.id},${owner},${cleanupFirst.version})`;
     cleanupLockReady();
     await cleanupHold;
   });
   await cleanupReady;
-  const blockedAttachment = db.begin((sql) =>
-    sql`insert into media_usage_references(asset_id,target_kind,cms_key,slot_key,created_by)
+  const blockedAttachment = db.begin(
+    (sql) =>
+      sql`insert into media_usage_references(asset_id,target_kind,cms_key,slot_key,created_by)
       values(${cleanupFirst.id},'cms','cms:v1:page:cleanup-request-first','featured-image',${owner})`,
   );
   await new Promise((resolve) => setTimeout(resolve, 50));

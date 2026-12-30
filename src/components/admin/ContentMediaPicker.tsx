@@ -846,12 +846,23 @@ export function MediaLibraryManager() {
   }
   async function bulkUpdateMetadata() {
     if (!selectedItems.length || bulkSaving) return;
-    const tags = [...new Set(bulkTags.split(",").map((tag) => tag.trim()).filter(Boolean))];
+    const tags = [
+      ...new Set(
+        bulkTags
+          .split(",")
+          .map((tag) => tag.trim())
+          .filter(Boolean),
+      ),
+    ];
     if (tags.length > 20 || tags.some((tag) => tag.length > 32)) {
       toast.error("Use at most 20 tags, each no longer than 32 characters.");
       return;
     }
-    if (!window.confirm(`Apply this category and tag set to ${selectedItems.length} selected CMS image(s)?`))
+    if (
+      !window.confirm(
+        `Apply this category and tag set to ${selectedItems.length} selected CMS image(s)?`,
+      )
+    )
       return;
     setBulkSaving(true);
     const results: Array<{ id: string; name: string; ok: boolean }> = [];
@@ -997,10 +1008,23 @@ export function MediaLibraryManager() {
               className="h-9 rounded-md border bg-background px-2 text-sm"
               value={bulkCategory}
               disabled={bulkSaving || !selectedItems.length}
-              onChange={(event) => setBulkCategory(event.target.value as ContentMediaItem["category"])}
+              onChange={(event) =>
+                setBulkCategory(event.target.value as ContentMediaItem["category"])
+              }
             >
-              {["general", "property", "interior", "amenity", "brand", "destination", "offer", "editorial"].map((category) => (
-                <option key={category} value={category}>{category}</option>
+              {[
+                "general",
+                "property",
+                "interior",
+                "amenity",
+                "brand",
+                "destination",
+                "offer",
+                "editorial",
+              ].map((category) => (
+                <option key={category} value={category}>
+                  {category}
+                </option>
               ))}
             </select>
           </label>
@@ -1045,11 +1069,15 @@ export function MediaLibraryManager() {
       )}
       {bulkResults.length > 0 && (
         <div role="status" aria-live="polite" className="rounded-lg border p-3 text-sm">
-          <p className="font-medium">Last bulk operation: {bulkResults.filter((item) => item.ok).length} succeeded, {bulkResults.filter((item) => !item.ok).length} failed.</p>
+          <p className="font-medium">
+            Last bulk operation: {bulkResults.filter((item) => item.ok).length} succeeded,{" "}
+            {bulkResults.filter((item) => !item.ok).length} failed.
+          </p>
           <ul className="mt-2 grid gap-1">
             {bulkResults.map((item, index) => (
               <li key={`${item.name}:${index}`}>
-                {item.ok ? "Succeeded" : "Failed; refresh and retry if the asset is still eligible"}: {item.name}
+                {item.ok ? "Succeeded" : "Failed; refresh and retry if the asset is still eligible"}
+                : {item.name}
               </li>
             ))}
           </ul>

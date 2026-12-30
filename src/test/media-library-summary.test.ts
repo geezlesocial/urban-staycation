@@ -5,9 +5,30 @@ describe("canonical media inventory summary", () => {
   it("counts each stored asset once while preserving reference and scope totals", () => {
     const summary = summarizeCanonicalMedia(
       [
-        { id: "cms-a", scope: "cms", size: 100, storageState: "active", archived: false, failed: false },
-        { id: "property-a", scope: "property", size: 250, storageState: "active", archived: true, failed: true },
-        { id: "cms-a", scope: "cms", size: 100, storageState: "active", archived: false, failed: false },
+        {
+          id: "cms-a",
+          scope: "cms",
+          size: 100,
+          storageState: "active",
+          archived: false,
+          failed: false,
+        },
+        {
+          id: "property-a",
+          scope: "property",
+          size: 250,
+          storageState: "active",
+          archived: true,
+          failed: true,
+        },
+        {
+          id: "cms-a",
+          scope: "cms",
+          size: 100,
+          storageState: "active",
+          archived: false,
+          failed: false,
+        },
       ],
       ["cms-a", "cms-a", "missing-asset"],
       true,
@@ -31,7 +52,16 @@ describe("canonical media inventory summary", () => {
 
   it("does not present reference or unreferenced counts for a truncated inventory", () => {
     const summary = summarizeCanonicalMedia(
-      [{ id: "cms-a", scope: "cms", size: 100, storageState: "active", archived: false, failed: false }],
+      [
+        {
+          id: "cms-a",
+          scope: "cms",
+          size: 100,
+          storageState: "active",
+          archived: false,
+          failed: false,
+        },
+      ],
       [],
       false,
     );
@@ -46,9 +76,30 @@ describe("canonical media inventory summary", () => {
   it("does not count pending or deleted objects as stored bytes", () => {
     const summary = summarizeCanonicalMedia(
       [
-        { id: "active", scope: "cms", size: 100, storageState: "active", archived: false, failed: false },
-        { id: "pending", scope: "cms", size: 200, storageState: "deletion_pending", archived: true, failed: false },
-        { id: "deleted", scope: "property", size: 300, storageState: "deleted", archived: true, failed: false },
+        {
+          id: "active",
+          scope: "cms",
+          size: 100,
+          storageState: "active",
+          archived: false,
+          failed: false,
+        },
+        {
+          id: "pending",
+          scope: "cms",
+          size: 200,
+          storageState: "deletion_pending",
+          archived: true,
+          failed: false,
+        },
+        {
+          id: "deleted",
+          scope: "property",
+          size: 300,
+          storageState: "deleted",
+          archived: true,
+          failed: false,
+        },
       ],
       [],
       true,
