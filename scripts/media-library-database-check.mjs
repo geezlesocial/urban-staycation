@@ -263,7 +263,7 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
     false,
     "Authenticated clients must not invoke the service-only cleanup RPC directly.",
   );
-  const makeCleanupCandidate = async (label) => {
+  const makeCleanupCandidate = async (label, { referenced = false } = {}) => {
     const id = randomUUID();
     const objectPath = `${owner}/${id}.png`;
     await db`insert into storage.objects(bucket_id,name)
@@ -278,6 +278,17 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
         archivedAt: null,
         createdBy: owner,
       }})`;
+    if (referenced) {
+      const slug = `cleanup-reference-${id.slice(0, 8)}`;
+      await db`insert into site_settings(key,value) values
+        (${`cms:v1:page:${slug}`},${cmsRecord({
+          owner,
+          kind: "page",
+          slug,
+          url: `/api/public/cms-media/${id}`,
+          status: "draft",
+        })})`;
+    }
     await db`update site_settings
       set value=jsonb_set(value,'{archivedAt}',to_jsonb(clock_timestamp()::text)),
           updated_at=clock_timestamp()
@@ -295,9 +306,12 @@ export async function runMediaLibraryDatabaseCheck(db, { owner, destination, app
   await db`insert into storage.objects(bucket_id,name) values('cms-media',${derivativePath})`;
   await db`insert into media_derivatives(asset_id,variant,bucket,object_path,mime_type,file_size_bytes)
     values(${cleanupCandidate.id},'thumbnail','cms-media',${derivativePath},'image/webp',24)`;
+  const referencedCleanupCandidate = await makeCleanupCandidate("cleanup-referenced", {
+    referenced: true,
+  });
   await assert.rejects(
-    db`select media_cleanup_request_cms(${legacyId},${owner},
-      (select catalog_version from media_assets where id=${legacyId}))`,
+    db`select media_cleanup_request_cms(${referencedCleanupCandidate.id},${owner},
+      ${referencedCleanupCandidate.version})`,
     /CENTRAL_MEDIA_CLEANUP_ASSET_REFERENCED/,
     "Referenced CMS assets must not enter deletion.",
   );
