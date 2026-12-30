@@ -280,14 +280,21 @@ async function unitGalleryRead<T>(operation: "items" | "version", read: () => Pr
   try {
     return await read();
   } catch (error) {
-    const reason =
-      error instanceof Error && error.message.startsWith("You no longer have permission")
-        ? "AUTHORIZATION"
-        : error instanceof Error && /^UnitGalleryRpcError_[A-Z0-9]+$/.test(error.name)
-          ? `RPC_${error.name.slice("UnitGalleryRpcError_".length)}`
-          : error instanceof Error && error.name === "ZodError"
-            ? "INVALID_RESPONSE"
-            : "UNAVAILABLE";
+    let reason = "UNAVAILABLE";
+    if (error instanceof Error && error.message.startsWith("You no longer have permission")) {
+      reason = "AUTHORIZATION";
+    } else if (error instanceof Error && /^UnitGalleryRpcError_[A-Z0-9]+$/.test(error.name)) {
+      reason = `RPC_${error.name.slice("UnitGalleryRpcError_".length)}`;
+    } else if (error instanceof z.ZodError) {
+      const fields = error.issues
+        .slice(0, 4)
+        .map((issue) => {
+          const path = issue.path.map((part) => String(part)).join("_") || "root";
+          return `${path}_${issue.code}`.replace(/[^A-Za-z0-9_]/g, "_").toUpperCase();
+        })
+        .join("_");
+      reason = `INVALID_RESPONSE_${fields || "UNKNOWN"}`;
+    }
     throw new Error(`UNIT_GALLERY_${operation.toUpperCase()}_READ_FAILED:${reason}`);
   }
 }
