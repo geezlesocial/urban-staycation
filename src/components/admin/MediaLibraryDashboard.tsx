@@ -51,6 +51,11 @@ function formatReferences(item: {
   return `${item.referenceCount} authorized ${referenceLabel} (${kinds})`;
 }
 
+function formatAssetSummary(item: { context: "cms" | "property"; category: string; size: number }) {
+  const context = item.context === "cms" ? "Website content" : "Property scoped";
+  return `${context} · ${item.category} · ${formatBytes(item.size)}`;
+}
+
 function CanonicalMediaInventory({ userId }: { userId: string }) {
   const [offset, setOffset] = useState(0);
   const [search, setSearch] = useState("");
@@ -205,10 +210,7 @@ function CanonicalMediaInventory({ userId }: { userId: string }) {
               <div className="min-w-0">
                 <h4 className="break-all font-semibold">{item.title || item.name}</h4>
                 <p className="break-all text-xs text-muted-foreground">{item.name}</p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {item.context === "cms" ? "Website content" : "Property scoped"} · {item.category} ·{" "}
-                  {formatBytes(item.size)}
-                </p>
+                <p className="mt-1 text-xs text-muted-foreground">{formatAssetSummary(item)}</p>
                 <p className="mt-1 text-xs text-muted-foreground">
                   {item.width && item.height ? `${item.width} × ${item.height} · ` : ""}
                   {item.mimeType} · {item.processingStatus} · {item.publicationStatus}
