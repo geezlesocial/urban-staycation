@@ -1351,8 +1351,15 @@ try {
           mimeType: "image/png",
           buffer: Buffer.from("MZ"),
         });
+        const cmsObjectCountBeforeRejection = await database`
+          select count(*)::int as count from storage.objects where bucket_id='cms-media'
+        `;
         await categoryEditor.getByRole("button", { name: "Upload selected image" }).click();
-        await categoryEditor.getByText("The uploaded file is not a supported image.").waitFor();
+        await categoryEditor
+          .getByText(
+            /The uploaded (?:file is not a supported image|media failed size or file-signature verification)\./,
+          )
+          .waitFor();
         const rejectedCmsImage = await database`
           select count(*)::int as count from public.site_settings
           where key like 'media:v1:%' and value->>'name'='browser-cms-disguised-executable.png'
@@ -1361,6 +1368,14 @@ try {
           rejectedCmsImage[0].count,
           0,
           "A disguised executable was registered as CMS media.",
+        );
+        const cmsObjectCountAfterRejection = await database`
+          select count(*)::int as count from storage.objects where bucket_id='cms-media'
+        `;
+        assert.equal(
+          cmsObjectCountAfterRejection[0].count,
+          cmsObjectCountBeforeRejection[0].count,
+          "A rejected CMS upload left an unreferenced Storage object.",
         );
 
         step = "CMS media metadata, archive and restore";
