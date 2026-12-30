@@ -27,7 +27,8 @@ export const mediaUploadSessionSchema = z
       (session.purpose === "cms-image" && session.bucket === "cms-media" && !session.resourceId) ||
       (session.purpose === "property-image" &&
         session.bucket === "property-images" &&
-        Boolean(session.resourceId) && !session.propertyId) ||
+        Boolean(session.resourceId) &&
+        !session.propertyId) ||
       (session.purpose === "unit-image" &&
         session.bucket === "property-images" &&
         Boolean(session.resourceId && session.propertyId)),
@@ -41,7 +42,10 @@ export const mediaUploadSessionSchema = z
           ? "png"
           : "webp";
     if (session.purpose === "unit-image")
-      return session.objectPath === `${session.propertyId}/units/${session.resourceId}/${session.id}.${extension}`;
+      return (
+        session.objectPath ===
+        `${session.propertyId}/units/${session.resourceId}/${session.id}.${extension}`
+      );
     const prefix = session.purpose === "cms-image" ? session.actorId : session.resourceId;
     return session.objectPath === `${prefix}/${session.id}.${extension}`;
   }, "Upload object path does not match the signed identity and file type.")

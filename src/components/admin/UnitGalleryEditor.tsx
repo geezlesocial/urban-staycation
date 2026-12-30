@@ -66,6 +66,7 @@ export function UnitGalleryEditor({ unitId, propertyId }: { unitId: string; prop
     () => [...(gallery.data?.items ?? [])].sort((a, b) => a.position - b.position),
     [gallery.data?.items],
   );
+  const galleryVersion = gallery.data?.version;
   const attachable = useQuery({
     queryKey: ["unit-gallery-attachable", unitId, search],
     queryFn: () => getUnitAttachableAssetsFn({ data: { unitId, search } }),
@@ -74,11 +75,11 @@ export function UnitGalleryEditor({ unitId, propertyId }: { unitId: string; prop
   });
 
   useEffect(() => {
-    if (gallery.data) {
-      versionRef.current = gallery.data.version;
-      setVersion(gallery.data.version);
+    if (galleryVersion !== undefined) {
+      versionRef.current = galleryVersion;
+      setVersion(galleryVersion);
     }
-  }, [gallery.data?.version]);
+  }, [galleryVersion]);
   useEffect(
     () => () => {
       controller.current?.abort();
