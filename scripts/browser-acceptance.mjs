@@ -1431,6 +1431,10 @@ try {
         await centralMediaManager
           .getByText(`${expectedBulkUpdates} selected`, { exact: true })
           .waitFor();
+        step =
+          "central media bulk metadata update (" +
+          (hardenedContract ? "hardened" : "baseline") +
+          ")";
         await centralMediaManager.getByLabel("Bulk media category").selectOption("editorial");
         await centralMediaManager.getByLabel("Bulk media tags").fill("central, synthetic");
         panel.once("dialog", (dialog) => void dialog.accept());
@@ -1468,8 +1472,15 @@ try {
             tags: ["central", "synthetic"],
           });
         }
-        await centralMediaManager.getByLabel("Filter media by category").selectOption("all");
-        await waitForMediaLibraryRefresh(panel);
+        step =
+          "central media archive and restore (" +
+          (hardenedContract ? "hardened" : "baseline") +
+          ")";
+        const archiveCategoryFilter = centralMediaManager.getByLabel("Filter media by category");
+        if ((await archiveCategoryFilter.inputValue()) !== "all") {
+          await archiveCategoryFilter.selectOption("all");
+          await waitForMediaLibraryRefresh(panel);
+        }
         await centralManagedAsset
           .getByRole("checkbox", { name: "Select " + centralLibraryFilename })
           .check();
