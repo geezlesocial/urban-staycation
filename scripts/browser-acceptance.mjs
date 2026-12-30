@@ -1134,7 +1134,7 @@ try {
           await database`
           insert into public.media_usage_references(
             asset_id,target_kind,property_id,unit_id,cms_key,slot_key,created_by
-          ) values(${referencedImage[0].media_asset_id},'property',${property},null,null,'qa-reference',${owner})
+          ) values(${referencedImage[0].media_asset_id},'property',${property},null,null,'qa-reference',${manager.userId})
         `;
           panel.once("dialog", (dialog) => void dialog.accept());
           await galleryCard("Synthetic referenced image")
