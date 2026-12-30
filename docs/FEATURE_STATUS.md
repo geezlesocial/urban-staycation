@@ -2,7 +2,10 @@
 
 ## Milestone D — unit-specific image media (2026-12-30)
 
-**Implemented; disposable PostgreSQL passed; browser/build exact-head CI pending.** Proposal 038
+**Implemented and accepted in disposable CI.** Exact-head run
+[52771220684](https://github.com/geezlesocial/urban-staycation/actions/runs/52771220684)
+passed both jobs at commit `6ca0b73aadf9c27a6feb20f88589762737148a51`, including
+disposable PostgreSQL and baseline/hardened browser flows. Proposal 038
 adds unit gallery/cover versions and constraints to the existing `units` and
 `media_usage_references` model, with no second storage catalog. Its RPCs
 enforce property membership, fresh AAL2, same-property asset scope, duplicate
@@ -13,7 +16,9 @@ replacement and safe reference removal. Public unit details, booking selection
 and renter booking cards use unit media; property fallback is labeled. The
 existing unit type remains inherited from the property's accommodation type.
 The hardened browser scenario uploads actual synthetic PNG bytes to disposable
-private Storage and checks persistence, route delivery and replacement.
+private Storage and checks persistence, route delivery, replacement, gallery
+ordering, cover selection, same-property asset reuse, public unit rendering,
+property/unit reference accounting, draft privacy and authorization boundaries.
 Proposal 038 and the server upload path remain gated and unapplied to persistent
 preview/hosted databases. Video/transcoding, remote imports and external embeds
 are not implemented. No persistent setting or readiness flag changed.

@@ -9,6 +9,7 @@
 **Last accepted pre-D checkpoint:** `6e5c4ea3094a4678c2fa59876ae01c5af3ede8ac`
 
 **Pre-D exact-head CI:** [run `52718175697`](https://github.com/geezlesocial/urban-staycation/actions/runs/52718175697), passed for `6e5c4ea3094a4678c2fa59876ae01c5af3ede8ac`
+**Milestone D implementation:** `6ca0b73aadf9c27a6feb20f88589762737148a51`; [exact-head CI `52771220684`](https://github.com/geezlesocial/urban-staycation/actions/runs/52771220684) passed both jobs.
 **Local preview:** existing Codespace `potential-orbit-jj6rvwqjpvj4f4rg`; synthetic data only.
 
 ### Milestone D — unit-specific image galleries (2026-12-30)
@@ -22,10 +23,13 @@ replacement, cover selection and reference-safe detachment. Published active
 units use an allowlisted public photo route; draft and inactive units remain
 hidden, and unit cards identify a property-level fallback instead of showing
 another unit's photos. Property detail, booking selection and renter booking
-cards consume the unit gallery contract. Video, URL import and external embeds
-remain unavailable. Proposal 038 is proposal-only outside disposable CI; no
-persistent schema, storage gate, bucket or binding changed. Exact-head CI for
-the implementation commit remains the acceptance gate.
+cards consume the unit gallery contract. Exact-head CI `52771220684` passed
+the complete baseline and hardened browser scenarios, including real
+synthetic image bytes in disposable private Storage, unit upload/replace/order/
+cover, same-property asset reuse, public rendering and the CMS/property/unit
+reference inventory. Video, URL import and external embeds remain unavailable.
+Proposal 038 is proposal-only outside disposable CI; no persistent schema,
+storage gate, bucket or binding changed.
 
 ### Milestone B property-gallery update (2026-12-30)
 
@@ -150,7 +154,7 @@ readiness flag is to be enabled under this documentation milestone.
 
 ## Next actionable implementation milestone
 
-Milestone D implements unit-owned image references and unit/property authorization tests on the existing canonical catalog. Its disposable PostgreSQL acceptance has passed; browser/build acceptance remains pending exact-head CI. CMS reuse remains context-compatible and property assets stay property-owned. Provider-reported usage, unknown orphan objects, video/audio/document processing, URL import and private operational attachments remain outside this image milestone. After unit-image acceptance, recommend Milestone E for video processing, playback, captions/posters and branded watermark derivatives. Proposal 038 remains unapplied until the managed workflow is available and separately approved.
+Milestone D implements unit-owned image references and unit/property authorization tests on the existing canonical catalog. Disposable PostgreSQL and the complete baseline/hardened browser/build CI passed in exact-head run `52771220684` for `6ca0b73aadf9c27a6feb20f88589762737148a51`. CMS reuse remains context-compatible and property assets stay property-owned. Provider-reported usage, unknown orphan objects, video/audio/document processing, URL import and private operational attachments remain outside this image milestone. Recommend Milestone E for video processing, playback, captions/posters and branded watermark derivatives. Proposal 038 remains unapplied until the managed workflow is available and separately approved.
 
 ## Change and acceptance protocol
 

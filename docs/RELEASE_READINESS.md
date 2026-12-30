@@ -8,8 +8,11 @@ The disposable PostgreSQL suite exercises policy, concurrency, cover,
 publication, cleanup and asset-reference invariants. Hardened browser
 acceptance uses real synthetic PNG bytes and the disposable private Storage
 stack to verify upload, reload, metadata, ordering, replacement, compatible
-parent-property reuse and public rendering. Exact-head CI remains the release
-acceptance gate. Proposal 038 is not applied to the persistent Codespace or
+parent-property reuse, public rendering and canonical CMS/property/unit
+reference counts. Exact-head CI [run
+52771220684](https://github.com/geezlesocial/urban-staycation/actions/runs/52771220684)
+passed both jobs for commit `6ca0b73aadf9c27a6feb20f88589762737148a51`.
+Proposal 038 is not applied to the persistent Codespace or
 hosted projects; persistent uploads/readiness gates remain unchanged. Local
 synthetic development is the only intended GO. Hosted authorization, persistent
 preview media activation and production remain NO-GO. Videos, remote imports and
