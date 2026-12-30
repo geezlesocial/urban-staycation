@@ -62,6 +62,16 @@ function onePixelPng(red, green, blue) {
 const ready = "button[aria-label^='Open chat']:enabled";
 const authClientReady = '[data-auth-client-ready="true"]';
 const log = (message) => console.log("Browser acceptance |", message);
+async function waitForMediaLibraryRefresh(page) {
+  await page.waitForFunction(() => {
+    const region = document.querySelector('[aria-labelledby="media-library-heading"]');
+    return region?.getAttribute("aria-busy") === "true";
+  });
+  await page.waitForFunction(() => {
+    const region = document.querySelector('[aria-labelledby="media-library-heading"]');
+    return region?.getAttribute("aria-busy") === "false";
+  });
+}
 function sanitizeBrowserFailure(value) {
   return String(value)
     .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[redacted-email]")
@@ -1353,14 +1363,7 @@ try {
           "The legacy general-category filter did not return its uploaded CMS asset.",
         );
         await centralMediaManager.getByLabel("Filter media by category").selectOption("general");
-        await panel.waitForFunction(() => {
-          const region = document.querySelector('[aria-labelledby="media-library-heading"]');
-          return region?.getAttribute("aria-busy") === "true";
-        });
-        await panel.waitForFunction(() => {
-          const region = document.querySelector('[aria-labelledby="media-library-heading"]');
-          return region?.getAttribute("aria-busy") === "false";
-        });
+        await waitForMediaLibraryRefresh(panel);
         const centralManagedAsset = centralMediaManager
           .locator("article")
           .filter({ hasText: centralLibraryFilename });
@@ -1425,6 +1428,8 @@ try {
             tags: ["central", "synthetic"],
           });
         }
+        await centralMediaManager.getByLabel("Filter media by category").selectOption("all");
+        await waitForMediaLibraryRefresh(panel);
         await centralManagedAsset
           .getByRole("checkbox", { name: "Select " + centralLibraryFilename })
           .check();
