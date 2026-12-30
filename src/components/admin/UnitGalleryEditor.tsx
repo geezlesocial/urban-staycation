@@ -44,6 +44,16 @@ type QueueItem = {
   error?: string | undefined;
 };
 
+function unitGalleryErrorKind(error: unknown) {
+  if (!(error instanceof Error)) return "unavailable";
+  if (error.message === "Forbidden" || error.message.startsWith("You no longer have permission"))
+    return "authorization";
+  const readFailure = /^UNIT_GALLERY_(ITEMS|VERSION)_READ_FAILED:([A-Z0-9_]+)$/.exec(error.message);
+  if (readFailure) return `${readFailure[1]?.toLowerCase()}-${readFailure[2]?.toLowerCase()}`;
+  if (error.name === "ZodError") return "invalid-response";
+  return "unavailable";
+}
+
 export function UnitGalleryEditor({ unitId, propertyId }: { unitId: string; propertyId: string }) {
   const cache = useQueryClient();
   const gallery = useQuery({
@@ -284,13 +294,7 @@ export function UnitGalleryEditor({ unitId, propertyId }: { unitId: string; prop
       <section
         className="mt-4 grid gap-3 border-t pt-4"
         aria-label="Unit image gallery"
-        data-unit-gallery-error-kind={
-          gallery.error instanceof Error && gallery.error.name === "ZodError"
-            ? "invalid-response"
-            : gallery.error instanceof Error && gallery.error.message === "Forbidden"
-              ? "authorization"
-              : "unavailable"
-        }
+        data-unit-gallery-error-kind={unitGalleryErrorKind(gallery.error)}
       >
         <p className="text-sm text-destructive" role="alert">
           Unit media is unavailable because its managed contract or authorized storage is not ready.

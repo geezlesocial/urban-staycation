@@ -266,9 +266,30 @@ async function unitGalleryRpc(caller: Caller, name: string, args: Record<string,
       throw new Error("This unit gallery changed in another session. Refresh and try again.");
     if (result.error.message?.includes("FORBIDDEN"))
       throw new Error("You no longer have permission to manage this unit gallery.");
-    throw new Error("The unit gallery was not changed. Refresh and check its current state.");
+    const code = /^[A-Z0-9]+$/.test(result.error.code ?? "") ? result.error.code : "UNKNOWN";
+    const error = new Error(
+      "The unit gallery was not changed. Refresh and check its current state.",
+    );
+    error.name = `UnitGalleryRpcError_${code}`;
+    throw error;
   }
   return result.data;
+}
+
+async function unitGalleryRead<T>(operation: "items" | "version", read: () => Promise<T>) {
+  try {
+    return await read();
+  } catch (error) {
+    const reason =
+      error instanceof Error && error.message.startsWith("You no longer have permission")
+        ? "AUTHORIZATION"
+        : error instanceof Error && /^UnitGalleryRpcError_[A-Z0-9]+$/.test(error.name)
+          ? `RPC_${error.name.slice("UnitGalleryRpcError_".length)}`
+          : error instanceof Error && error.name === "ZodError"
+            ? "INVALID_RESPONSE"
+            : "UNAVAILABLE";
+    throw new Error(`UNIT_GALLERY_${operation.toUpperCase()}_READ_FAILED:${reason}`);
+  }
 }
 
 export async function createUnitPhotoUpload(caller: Caller, input: unknown) {
@@ -531,14 +552,18 @@ export async function getUnitGallery(caller: Caller, unitId: unknown) {
   await requireStaff(caller, "properties");
   const id = z.uuid().parse(unitId);
   await cleanupExpiredUnitUploads(caller, id);
-  const rows = z
-    .array(unitGalleryRowSchema)
-    .parse(await unitGalleryRpc(caller, "unit_gallery_items", { p_unit: id }));
-  const version = z
-    .number()
-    .int()
-    .positive()
-    .parse(await unitGalleryRpc(caller, "unit_gallery_version", { p_unit: id }));
+  const rows = await unitGalleryRead("items", async () =>
+    z
+      .array(unitGalleryRowSchema)
+      .parse(await unitGalleryRpc(caller, "unit_gallery_items", { p_unit: id })),
+  );
+  const version = await unitGalleryRead("version", async () =>
+    z
+      .number()
+      .int()
+      .positive()
+      .parse(await unitGalleryRpc(caller, "unit_gallery_version", { p_unit: id })),
+  );
   const privatePaths = rows.filter((row) => !row.public_url).map((row) => row.object_path);
   const signed = new Map<string, string>();
   if (privatePaths.length && uploadsEnabled()) {
