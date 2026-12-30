@@ -1362,6 +1362,9 @@ try {
             tags: ["central", "synthetic"],
           });
         }
+        await centralManagedAsset
+          .getByRole("checkbox", { name: "Select browser-cms-central-library.png" })
+          .check();
         panel.once("dialog", (dialog) => void dialog.accept());
         await centralMediaManager.getByRole("button", { name: "Archive selected" }).click();
         await panel.getByText("Updated 1 asset(s).", { exact: true }).waitFor();
