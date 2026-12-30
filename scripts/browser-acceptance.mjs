@@ -2318,10 +2318,26 @@ try {
             .locator("article")
             .filter({ hasText: "browser-property-referenced.png" });
           await canonicalPropertyAsset.waitFor();
+          const canonicalPropertyInventoryText = await canonicalPropertyAsset.innerText();
+          const canonicalPropertyReferences = await database`
+            select target_kind,property_id,unit_id,slot_key,asset_id
+            from public.media_usage_references
+            where asset_id=(
+              select id from public.media_assets
+              where original_filename='browser-property-referenced.png'
+                and property_id=${property}
+              limit 1
+            )
+            order by target_kind,slot_key
+          `;
           assert.match(
-            await canonicalPropertyAsset.innerText(),
+            canonicalPropertyInventoryText,
             /1 authorized reference \(0 CMS, 1 property, 0 unit\)/,
-            "Canonical inventory did not reconcile the property gallery reference.",
+            "Canonical inventory did not reconcile the property gallery reference. " +
+              JSON.stringify({
+                inventory: canonicalPropertyInventoryText,
+                references: canonicalPropertyReferences,
+              }),
           );
         }
 
