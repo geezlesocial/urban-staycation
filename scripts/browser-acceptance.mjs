@@ -1052,7 +1052,7 @@ try {
           await galleryCard("Synthetic property cover")
             .getByRole("button", { name: /^Preview/ })
             .click();
-          await page
+          await panel
             .getByRole("dialog")
             .getByRole("heading", { name: /browser-property-cover/ })
             .waitFor();
