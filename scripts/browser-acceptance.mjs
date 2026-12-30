@@ -1344,6 +1344,8 @@ try {
         await centralMediaManager.getByRole("button", { name: "Restore selected" }).click();
         await panel.getByText("Updated 1 asset(s).", { exact: true }).waitFor();
         await panel.goto("/admin/content");
+        await categoryEditor.locator(":scope > summary").click();
+        await categoryEditor.getByRole("button", { name: "Add gallery image" }).click();
         await categoryEditor.getByLabel("Choose image file for Gallery image 1").setInputFiles({
           name: "browser-cms-disguised-executable.png",
           mimeType: "image/png",
