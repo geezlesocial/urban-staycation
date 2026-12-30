@@ -1408,8 +1408,10 @@ try {
         );
         let expectedBulkUpdates = 1;
         if (hardenedContract) {
-          await centralMediaManager.getByLabel("Filter media by category").selectOption("all");
-          await waitForMediaLibraryRefresh(panel);
+          step = "central media library multi-asset selection (hardened)";
+          const categoryFilter = centralMediaManager.getByLabel("Filter media by category");
+          await categoryFilter.selectOption("all");
+          assert.equal(await categoryFilter.inputValue(), "all");
           const reusedCmsAsset = centralMediaManager
             .locator("article")
             .filter({ hasText: "browser-cms-guide-cover.png" });
