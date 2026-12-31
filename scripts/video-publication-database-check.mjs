@@ -85,7 +85,7 @@ export async function runVideoPublicationDatabaseCheck(
           asset_sha256_hex: watermarkSha,
           position: "bottom-right",
           opacity: "0.84",
-          size_ratio: "0.12",
+          size_ratio: "0.2",
           safe_margin_ratio: "0.035",
         },
         processing_profile: "v2-watermarked-favicon",
