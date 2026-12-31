@@ -225,9 +225,13 @@ export async function verifyVideoToolchain(ffmpegPath: string, ffprobePath: stri
   return { build: pinnedBuildFragment, ffmpegPath: ffmpegReal, ffprobePath: ffprobeReal };
 }
 
-function parseRate(value: string | undefined) {
+export function parseVideoFrameRate(value: string | undefined): number {
   if (!value) return Number.NaN;
-  const [numerator, denominator] = value.split("/").map(Number);
+  const parts = value.split("/");
+  if (parts.length !== 2) return Number.NaN;
+  if (!parts[0]?.trim() || !parts[1]?.trim()) return Number.NaN;
+  const numerator = Number(parts[0]);
+  const denominator = Number(parts[1]);
   if (!Number.isFinite(numerator) || !Number.isFinite(denominator) || denominator === 0)
     return Number.NaN;
   return numerator / denominator;
@@ -297,7 +301,10 @@ async function inspectInput(
   const width = Number(video.width);
   const height = Number(video.height);
   const duration = Number(result.format?.duration);
-  const rates = [parseRate(video.avg_frame_rate), parseRate(video.r_frame_rate)].filter(
+  const rates = [
+    parseVideoFrameRate(video.avg_frame_rate),
+    parseVideoFrameRate(video.r_frame_rate),
+  ].filter(
     (candidate) => Number.isFinite(candidate) && candidate > 0,
   );
   const rate = rates.length ? Math.max(...rates) : Number.NaN;
