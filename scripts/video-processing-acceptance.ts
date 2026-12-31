@@ -112,7 +112,18 @@ try {
     .digest("hex");
   const sourceBytes = await readFile(silent);
   const silentWork = await createVideoJobDirectory(root);
-  const silentResult = await inspectAndGenerateVideo(silent, silentWork.path, {
+  await assert.rejects(
+    inspectAndGenerateVideo(silent, silentWork.path, {
+      ffmpegPath: toolchain.ffmpegPath,
+      ffprobePath: toolchain.ffprobePath,
+    }),
+    (error: unknown) =>
+      error instanceof VideoProcessingError && error.code === "input_path_rejected",
+    "Source files outside the private job directory must be rejected.",
+  );
+  const silentInput = join(silentWork.path, "source.upload");
+  await copyFile(silent, silentInput);
+  const silentResult = await inspectAndGenerateVideo(silentInput, silentWork.path, {
     ffmpegPath: toolchain.ffmpegPath,
     ffprobePath: toolchain.ffprobePath,
   });
@@ -158,7 +169,9 @@ try {
     "Private original bytes remain unchanged.",
   );
   const repeatWork = await createVideoJobDirectory(root);
-  const repeated = await inspectAndGenerateVideo(silent, repeatWork.path, {
+  const repeatedInput = join(repeatWork.path, "source.upload");
+  await copyFile(silent, repeatedInput);
+  const repeated = await inspectAndGenerateVideo(repeatedInput, repeatWork.path, {
     ffmpegPath: toolchain.ffmpegPath,
     ffprobePath: toolchain.ffprobePath,
   });
@@ -394,7 +407,9 @@ try {
     audio,
   );
   const audioWork = await createVideoJobDirectory(root);
-  const audioResult = await inspectAndGenerateVideo(audio, audioWork.path, {
+  const audioInput = join(audioWork.path, "source.upload");
+  await copyFile(audio, audioInput);
+  const audioResult = await inspectAndGenerateVideo(audioInput, audioWork.path, {
     ffmpegPath: toolchain.ffmpegPath,
     ffprobePath: toolchain.ffprobePath,
   });
@@ -541,7 +556,9 @@ try {
     rotated,
   );
   const rotatedWork = await createVideoJobDirectory(root);
-  const rotatedResult = await inspectAndGenerateVideo(rotated, rotatedWork.path, {
+  const rotatedInput = join(rotatedWork.path, "source.upload");
+  await copyFile(rotated, rotatedInput);
+  const rotatedResult = await inspectAndGenerateVideo(rotatedInput, rotatedWork.path, {
     ffmpegPath: toolchain.ffmpegPath,
     ffprobePath: toolchain.ffprobePath,
   });
