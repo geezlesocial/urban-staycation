@@ -352,8 +352,7 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
           startupFailureCode = deniedOperation
             ? `worker_${deniedOperation[1]}_permission_denied`
             : "worker_startup_permission_denied";
-        }
-        else if (lowerText.includes("no such file or directory") || lowerText.includes("enoent"))
+        } else if (lowerText.includes("no such file or directory") || lowerText.includes("enoent"))
           startupFailureCode = "worker_startup_path_missing";
         else if (
           lowerText.includes("cannot find module") ||
