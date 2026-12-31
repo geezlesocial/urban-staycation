@@ -37,8 +37,8 @@ export const videoWatermarkProfile = {
   version: "my-urban-staycation-favicon-v1",
   assetSha256Hex: "65b2deabc2027c3f5c6e95c64c43ef3b712174ffeb7829197c3a0e4c75dd701c",
   opacity: 0.84,
-  sizeRatio: 0.12,
-  minimumSizePixels: 24,
+  sizeRatio: 0.2,
+  minimumSizePixels: 16,
   maximumSizePixels: 160,
   safeMarginRatio: 0.035,
 } as const;

@@ -2048,7 +2048,7 @@ try {
           profile: "my-urban-staycation-favicon-v1",
           asset_sha256_hex: "65b2deabc2027c3f5c6e95c64c43ef3b712174ffeb7829197c3a0e4c75dd701c",
           opacity: 0.84,
-          size_ratio: 0.12,
+          size_ratio: 0.2,
           safe_margin_ratio: 0.035,
           position: "bottom-right",
         });

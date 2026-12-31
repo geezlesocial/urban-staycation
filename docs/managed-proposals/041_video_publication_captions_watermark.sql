@@ -127,7 +127,7 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
         '65b2deabc2027c3f5c6e95c64c43ef3b712174ffeb7829197c3a0e4c75dd701c'
       AND job.result_metadata #>> '{watermark,position}'='bottom-right'
       AND job.result_metadata #>> '{watermark,opacity}'='0.84'
-      AND job.result_metadata #>> '{watermark,size_ratio}'='0.12'
+      AND job.result_metadata #>> '{watermark,size_ratio}'='0.2'
       AND job.result_metadata #>> '{watermark,safe_margin_ratio}'='0.035'
       AND (SELECT count(*) FROM public.media_derivatives d
         WHERE d.asset_id=a.id AND d.variant IN ('video-stream','video-poster','thumbnail')
