@@ -50,6 +50,8 @@ export class VideoProcessingError extends Error {
 }
 
 export type VideoToolDiagnosticCategory =
+  | "thread_limit"
+  | "memory_limit"
   | "resource_limit"
   | "decoder_failure"
   | "encoder_failure"
@@ -65,11 +67,11 @@ export function classifyVideoToolDiagnostic(
 ): VideoToolDiagnosticCategory | null {
   if (!diagnostic) return null;
   const value = diagnostic.toLowerCase();
-  if (
-    /resource temporarily unavailable|cannot allocate memory|failed to create thread|pthread_create|out of memory/.test(
-      value,
-    )
-  )
+  if (/resource temporarily unavailable|failed to create thread|pthread_create/.test(value))
+    return "thread_limit";
+  if (/cannot allocate memory|out of memory|memory allocation failed|failed to map/.test(value))
+    return "memory_limit";
+  if (/resource limit exceeded|too many processes/.test(value))
     return "resource_limit";
   if (
     /error while decoding|failed to decode|invalid data found|ebml header parsing failed/.test(

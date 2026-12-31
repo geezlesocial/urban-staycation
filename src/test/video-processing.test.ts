@@ -17,7 +17,8 @@ describe("video frame-rate parsing", () => {
 
 describe("video tool diagnostic redaction", () => {
   it.each([
-    ["pthread_create failed: Resource temporarily unavailable", "resource_limit"],
+    ["pthread_create failed: Resource temporarily unavailable", "thread_limit"],
+    ["Cannot allocate memory while initializing decoder", "memory_limit"],
     ["Error while decoding stream #0:0: Invalid data found", "decoder_failure"],
     ["Unknown encoder 'libvpx-vp9'", "encoder_failure"],
     ["No space left on device: /private/job/source.upload", "filesystem_failure"],

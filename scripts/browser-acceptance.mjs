@@ -176,6 +176,8 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
             event.event === "video_job_failed" &&
             typeof event.job_id === "string" &&
             [
+              "thread_limit",
+              "memory_limit",
               "resource_limit",
               "decoder_failure",
               "encoder_failure",
