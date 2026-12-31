@@ -1,3 +1,4 @@
+import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import { validateCaptionMetadata, validateWebVtt } from "@/lib/video-captions";
 
@@ -23,6 +24,13 @@ describe("video caption validation", () => {
   it("accepts hour-format timestamps and cue identifiers", async () => {
     const value = "WEBVTT\n\nintro\n00:00:00.000 --> 00:00:01.000 align:start\nWelcome.\n";
     expect((await validate(value)).cueCount).toBe(1);
+  });
+
+  it("accepts UTF-8 bytes created in another JavaScript realm", async () => {
+    const bytes = runInNewContext<Uint8Array>("new Uint8Array(bytes)", {
+      bytes: new TextEncoder().encode(valid),
+    });
+    expect((await validateWebVtt(bytes, metadata, 2000)).cueCount).toBe(1);
   });
 
   it("rejects malformed UTF-8, non-WebVTT files, and unsupported document blocks", async () => {

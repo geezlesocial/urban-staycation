@@ -47,11 +47,9 @@ export async function validateWebVtt(
   durationMs: number,
 ): Promise<ValidatedWebVtt> {
   const clean = validateCaptionMetadata(metadata);
-  if (
-    !(bytes instanceof Uint8Array) ||
-    bytes.byteLength < 10 ||
-    bytes.byteLength > maximumWebVttBytes
-  )
+  const isByteArray =
+    ArrayBuffer.isView(bytes) && Object.prototype.toString.call(bytes) === "[object Uint8Array]";
+  if (!isByteArray || bytes.byteLength < 10 || bytes.byteLength > maximumWebVttBytes)
     throw new Error("WebVTT captions must be between 10 bytes and 128 KiB.");
   if (!Number.isInteger(durationMs) || durationMs < 250 || durationMs > 300_000)
     throw new Error("The inspected video duration is unavailable.");
