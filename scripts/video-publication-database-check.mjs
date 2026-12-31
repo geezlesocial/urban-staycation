@@ -466,9 +466,10 @@ export async function runVideoPublicationDatabaseCheck(
     (
       await db`select count(*)::int as count from public.media_audit_events
         where asset_id=${assetId} and action in (
-          'video_published','video_replaced','video_caption_saved','video_caption_removed')`
+          'video_published','video_unpublished','video_replaced',
+          'video_caption_saved','video_caption_removed')`
     )[0].count,
-    6,
+    8,
     "Caption creation, replacement, removal, publication and unpublication are audited without caption text.",
   );
   console.log(
