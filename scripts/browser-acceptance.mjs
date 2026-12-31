@@ -1,7 +1,14 @@
 import { strict as assert } from "node:assert";
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID, createHmac, randomBytes, createHash } from "node:crypto";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -147,6 +154,7 @@ let diagnostic = "";
 async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
   if (!hardenedContract) return null;
   assert(process.env.FFMPEG_BIN && process.env.FFPROBE_BIN, "Pinned media tools are required.");
+  const workerUser = process.env.VIDEO_WORKER_TEST_USER?.trim();
   const workerEnvironment = {
     URBAN_ENV: "test",
     SUPABASE_URL: apiUrl,
@@ -161,7 +169,6 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
     FFMPEG_SHA256: process.env.FFMPEG_SHA256,
     FFPROBE_SHA256: process.env.FFPROBE_SHA256,
   };
-  const workerUser = process.env.VIDEO_WORKER_TEST_USER?.trim();
   // The browser and asynchronous worker share a per-UID RLIMIT_NPROC on Linux.
   // CI supplies a dedicated non-root identity, matching the deployed systemd unit.
   const bunExecutable = workerUser
@@ -171,17 +178,34 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
   let workerEnvironmentFile;
   if (workerUser) {
     workerEnvironmentDirectory = mkdtempSync(join(tmpdir(), "urban-video-worker-env-"));
-    chmodSync(workerEnvironmentDirectory, 0o711);
-    workerEnvironmentFile = join(workerEnvironmentDirectory, "worker-env.json");
-    writeFileSync(workerEnvironmentFile, JSON.stringify(workerEnvironment), {
-      encoding: "utf8",
-      flag: "wx",
-      mode: 0o600,
-    });
     try {
-      execFileSync("sudo", ["-n", "chown", workerUser, workerEnvironmentFile], {
-        stdio: "ignore",
+      chmodSync(workerEnvironmentDirectory, 0o711);
+      const workerHomeDirectory = join(workerEnvironmentDirectory, "home");
+      const workerCacheDirectory = join(workerHomeDirectory, ".cache");
+      mkdirSync(workerHomeDirectory, { mode: 0o700 });
+      mkdirSync(workerCacheDirectory, { mode: 0o700 });
+      workerEnvironment.HOME = workerHomeDirectory;
+      workerEnvironment.XDG_CACHE_HOME = workerCacheDirectory;
+      workerEnvironmentFile = join(workerEnvironmentDirectory, "worker-env.json");
+      writeFileSync(workerEnvironmentFile, JSON.stringify(workerEnvironment), {
+        encoding: "utf8",
+        flag: "wx",
+        mode: 0o600,
       });
+      execFileSync(
+        "sudo",
+        [
+          "-n",
+          "chown",
+          workerUser,
+          workerHomeDirectory,
+          workerCacheDirectory,
+          workerEnvironmentFile,
+        ],
+        {
+          stdio: "ignore",
+        },
+      );
     } catch (error) {
       rmSync(workerEnvironmentDirectory, { force: true, recursive: true });
       throw error;
@@ -261,7 +285,19 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
         startupFailureCode = "video_worker_account_missing";
       else if (lowerText.includes("command not found"))
         startupFailureCode = "worker_launcher_not_found";
+      else if (lowerText.includes("permission denied") || lowerText.includes("eacces"))
+        startupFailureCode = "worker_startup_permission_denied";
+      else if (lowerText.includes("no such file or directory") || lowerText.includes("enoent"))
+        startupFailureCode = "worker_startup_path_missing";
+      else if (
+        lowerText.includes("cannot find module") ||
+        lowerText.includes("failed to resolve") ||
+        lowerText.includes("module not found")
+      )
+        startupFailureCode = "worker_runtime_module_load_failed";
       else if (lowerText.includes("sudo:")) startupFailureCode = "sudo_startup_failed";
+      else if (!startupFailureCode && combined.trim())
+        startupFailureCode = "worker_startup_stderr_unclassified";
       return remainder;
     };
     const timer = setTimeout(
