@@ -1,5 +1,9 @@
 # Release readiness
 
+## Milestone E.3 — implementation pending exact-head CI
+
+Proposal 041 and E.3 routes/UI are not accepted until required Linux and Windows exact-head Actions pass. Disposable scope covers responsive native playback, captions, private AAL2 preview, watermarked publication/replacement and published-only range delivery. Archive retains bytes; reference-safe permanent video purge is missing. Apple physical-device playback is not tested. Persistent preview, hosted activation, production and provider operations remain NO-GO; readiness flags remain unchanged.
+
 ## Milestone E.1 — private video intake (accepted in isolated synthetic development, 2026-12-31)
 
 Proposal 039 extends the canonical media catalog with private property/unit originals, scoped references and a queued inspection job. The server validates bounded bytes, SHA-256 and container headers. E.1 acceptance is limited to isolated synthetic development and does not establish persistent preview or hosted readiness.

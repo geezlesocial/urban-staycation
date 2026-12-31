@@ -36,11 +36,14 @@ import { Route as AuthenticatedAdminSectionRouteImport } from './routes/_authent
 import { Route as AuthenticatedAdminVendorApplicationsRouteImport } from './routes/_authenticated/admin/vendor-applications'
 import { Route as ApiInternalEmailWorkerRouteImport } from './routes/api/internal/email-worker'
 import { Route as ApiPublicCmsMediaIdRouteImport } from './routes/api/public/cms-media/$id'
+import { Route as ApiPublicVideosAssetIdRouteImport } from './routes/api/public/videos/$assetId'
 import { Route as ApiPublicWebhooksPaymongoRouteImport } from './routes/api/public/webhooks/paymongo'
 import { Route as ApiPublicWebhooksPostmarkEmailRouteImport } from './routes/api/public/webhooks/postmark-email'
 import { Route as ApiPublicWebhooksResendEmailRouteImport } from './routes/api/public/webhooks/resend-email'
 import { Route as ApiPublicPhotosPropertyIdNameRouteImport } from './routes/api/public/photos/$propertyId/$name'
 import { Route as ApiPublicUnitPhotosUnitIdNameRouteImport } from './routes/api/public/unit-photos/$unitId/$name'
+import { Route as ApiPublicVideosAssetIdVariantRouteImport } from './routes/api/public/videos/$assetId/$variant'
+import { Route as ApiPublicVideosAssetIdCaptionsTrackIdRouteImport } from './routes/api/public/videos/$assetId/captions/$trackId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -186,6 +189,11 @@ const ApiPublicCmsMediaIdRoute = ApiPublicCmsMediaIdRouteImport.update({
   path: '/api/public/cms-media/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicVideosAssetIdRoute = ApiPublicVideosAssetIdRouteImport.update({
+  id: '/api/public/videos/$assetId',
+  path: '/api/public/videos/$assetId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicWebhooksPaymongoRoute =
   ApiPublicWebhooksPaymongoRouteImport.update({
     id: '/api/public/webhooks/paymongo',
@@ -216,6 +224,18 @@ const ApiPublicUnitPhotosUnitIdNameRoute =
     path: '/api/public/unit-photos/$unitId/$name',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicVideosAssetIdVariantRoute =
+  ApiPublicVideosAssetIdVariantRouteImport.update({
+    id: '/$variant',
+    path: '/$variant',
+    getParentRoute: () => ApiPublicVideosAssetIdRoute,
+  } as any)
+const ApiPublicVideosAssetIdCaptionsTrackIdRoute =
+  ApiPublicVideosAssetIdCaptionsTrackIdRouteImport.update({
+    id: '/captions/$trackId',
+    path: '/captions/$trackId',
+    getParentRoute: () => ApiPublicVideosAssetIdRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -244,11 +264,14 @@ export interface FileRoutesByFullPath {
   '/account/': typeof AuthenticatedAccountIndexRoute
   '/admin/': typeof AuthenticatedAdminIndexRoute
   '/api/public/cms-media/$id': typeof ApiPublicCmsMediaIdRoute
+  '/api/public/videos/$assetId': typeof ApiPublicVideosAssetIdRouteWithChildren
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
   '/api/public/webhooks/postmark-email': typeof ApiPublicWebhooksPostmarkEmailRoute
   '/api/public/webhooks/resend-email': typeof ApiPublicWebhooksResendEmailRoute
   '/api/public/photos/$propertyId/$name': typeof ApiPublicPhotosPropertyIdNameRoute
   '/api/public/unit-photos/$unitId/$name': typeof ApiPublicUnitPhotosUnitIdNameRoute
+  '/api/public/videos/$assetId/$variant': typeof ApiPublicVideosAssetIdVariantRoute
+  '/api/public/videos/$assetId/captions/$trackId': typeof ApiPublicVideosAssetIdCaptionsTrackIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -276,11 +299,14 @@ export interface FileRoutesByTo {
   '/account': typeof AuthenticatedAccountIndexRoute
   '/admin': typeof AuthenticatedAdminIndexRoute
   '/api/public/cms-media/$id': typeof ApiPublicCmsMediaIdRoute
+  '/api/public/videos/$assetId': typeof ApiPublicVideosAssetIdRouteWithChildren
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
   '/api/public/webhooks/postmark-email': typeof ApiPublicWebhooksPostmarkEmailRoute
   '/api/public/webhooks/resend-email': typeof ApiPublicWebhooksResendEmailRoute
   '/api/public/photos/$propertyId/$name': typeof ApiPublicPhotosPropertyIdNameRoute
   '/api/public/unit-photos/$unitId/$name': typeof ApiPublicUnitPhotosUnitIdNameRoute
+  '/api/public/videos/$assetId/$variant': typeof ApiPublicVideosAssetIdVariantRoute
+  '/api/public/videos/$assetId/captions/$trackId': typeof ApiPublicVideosAssetIdCaptionsTrackIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -311,11 +337,14 @@ export interface FileRoutesById {
   '/_authenticated/account/': typeof AuthenticatedAccountIndexRoute
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
   '/api/public/cms-media/$id': typeof ApiPublicCmsMediaIdRoute
+  '/api/public/videos/$assetId': typeof ApiPublicVideosAssetIdRouteWithChildren
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
   '/api/public/webhooks/postmark-email': typeof ApiPublicWebhooksPostmarkEmailRoute
   '/api/public/webhooks/resend-email': typeof ApiPublicWebhooksResendEmailRoute
   '/api/public/photos/$propertyId/$name': typeof ApiPublicPhotosPropertyIdNameRoute
   '/api/public/unit-photos/$unitId/$name': typeof ApiPublicUnitPhotosUnitIdNameRoute
+  '/api/public/videos/$assetId/$variant': typeof ApiPublicVideosAssetIdVariantRoute
+  '/api/public/videos/$assetId/captions/$trackId': typeof ApiPublicVideosAssetIdCaptionsTrackIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -346,11 +375,14 @@ export interface FileRouteTypes {
     | '/account/'
     | '/admin/'
     | '/api/public/cms-media/$id'
+    | '/api/public/videos/$assetId'
     | '/api/public/webhooks/paymongo'
     | '/api/public/webhooks/postmark-email'
     | '/api/public/webhooks/resend-email'
     | '/api/public/photos/$propertyId/$name'
     | '/api/public/unit-photos/$unitId/$name'
+    | '/api/public/videos/$assetId/$variant'
+    | '/api/public/videos/$assetId/captions/$trackId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -378,11 +410,14 @@ export interface FileRouteTypes {
     | '/account'
     | '/admin'
     | '/api/public/cms-media/$id'
+    | '/api/public/videos/$assetId'
     | '/api/public/webhooks/paymongo'
     | '/api/public/webhooks/postmark-email'
     | '/api/public/webhooks/resend-email'
     | '/api/public/photos/$propertyId/$name'
     | '/api/public/unit-photos/$unitId/$name'
+    | '/api/public/videos/$assetId/$variant'
+    | '/api/public/videos/$assetId/captions/$trackId'
   id:
     | '__root__'
     | '/'
@@ -412,11 +447,14 @@ export interface FileRouteTypes {
     | '/_authenticated/account/'
     | '/_authenticated/admin/'
     | '/api/public/cms-media/$id'
+    | '/api/public/videos/$assetId'
     | '/api/public/webhooks/paymongo'
     | '/api/public/webhooks/postmark-email'
     | '/api/public/webhooks/resend-email'
     | '/api/public/photos/$propertyId/$name'
     | '/api/public/unit-photos/$unitId/$name'
+    | '/api/public/videos/$assetId/$variant'
+    | '/api/public/videos/$assetId/captions/$trackId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -434,6 +472,7 @@ export interface RootRouteChildren {
   StaysSlugRoute: typeof StaysSlugRoute
   ApiInternalEmailWorkerRoute: typeof ApiInternalEmailWorkerRoute
   ApiPublicCmsMediaIdRoute: typeof ApiPublicCmsMediaIdRoute
+  ApiPublicVideosAssetIdRoute: typeof ApiPublicVideosAssetIdRouteWithChildren
   ApiPublicWebhooksPaymongoRoute: typeof ApiPublicWebhooksPaymongoRoute
   ApiPublicWebhooksPostmarkEmailRoute: typeof ApiPublicWebhooksPostmarkEmailRoute
   ApiPublicWebhooksResendEmailRoute: typeof ApiPublicWebhooksResendEmailRoute
@@ -632,6 +671,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicCmsMediaIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/videos/$assetId': {
+      id: '/api/public/videos/$assetId'
+      path: '/api/public/videos/$assetId'
+      fullPath: '/api/public/videos/$assetId'
+      preLoaderRoute: typeof ApiPublicVideosAssetIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/webhooks/paymongo': {
       id: '/api/public/webhooks/paymongo'
       path: '/api/public/webhooks/paymongo'
@@ -666,6 +712,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/public/unit-photos/$unitId/$name'
       preLoaderRoute: typeof ApiPublicUnitPhotosUnitIdNameRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/api/public/videos/$assetId/$variant': {
+      id: '/api/public/videos/$assetId/$variant'
+      path: '/$variant'
+      fullPath: '/api/public/videos/$assetId/$variant'
+      preLoaderRoute: typeof ApiPublicVideosAssetIdVariantRouteImport
+      parentRoute: typeof ApiPublicVideosAssetIdRoute
+    }
+    '/api/public/videos/$assetId/captions/$trackId': {
+      id: '/api/public/videos/$assetId/captions/$trackId'
+      path: '/captions/$trackId'
+      fullPath: '/api/public/videos/$assetId/captions/$trackId'
+      preLoaderRoute: typeof ApiPublicVideosAssetIdCaptionsTrackIdRouteImport
+      parentRoute: typeof ApiPublicVideosAssetIdRoute
     }
   }
 }
@@ -727,6 +787,23 @@ const BlogRouteChildren: BlogRouteChildren = {
 
 const BlogRouteWithChildren = BlogRoute._addFileChildren(BlogRouteChildren)
 
+interface ApiPublicVideosAssetIdRouteChildren {
+  ApiPublicVideosAssetIdVariantRoute: typeof ApiPublicVideosAssetIdVariantRoute
+  ApiPublicVideosAssetIdCaptionsTrackIdRoute: typeof ApiPublicVideosAssetIdCaptionsTrackIdRoute
+}
+
+const ApiPublicVideosAssetIdRouteChildren: ApiPublicVideosAssetIdRouteChildren =
+  {
+    ApiPublicVideosAssetIdVariantRoute: ApiPublicVideosAssetIdVariantRoute,
+    ApiPublicVideosAssetIdCaptionsTrackIdRoute:
+      ApiPublicVideosAssetIdCaptionsTrackIdRoute,
+  }
+
+const ApiPublicVideosAssetIdRouteWithChildren =
+  ApiPublicVideosAssetIdRoute._addFileChildren(
+    ApiPublicVideosAssetIdRouteChildren,
+  )
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
@@ -742,6 +819,7 @@ const rootRouteChildren: RootRouteChildren = {
   StaysSlugRoute: StaysSlugRoute,
   ApiInternalEmailWorkerRoute: ApiInternalEmailWorkerRoute,
   ApiPublicCmsMediaIdRoute: ApiPublicCmsMediaIdRoute,
+  ApiPublicVideosAssetIdRoute: ApiPublicVideosAssetIdRouteWithChildren,
   ApiPublicWebhooksPaymongoRoute: ApiPublicWebhooksPaymongoRoute,
   ApiPublicWebhooksPostmarkEmailRoute: ApiPublicWebhooksPostmarkEmailRoute,
   ApiPublicWebhooksResendEmailRoute: ApiPublicWebhooksResendEmailRoute,

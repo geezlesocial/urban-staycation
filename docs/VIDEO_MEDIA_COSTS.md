@@ -63,6 +63,8 @@ and retention change this amount.
 
 Exact-head Linux CI run [53019931288](https://github.com/geezlesocial/urban-staycation/actions/runs/53019931288) emitted a `synthetic_video_benchmark` for one 320×180, two-second, silent synthetic WebM fixture: input 60,290 bytes; all three derivatives together 56,716 bytes; estimated peak temporary storage 117,006 bytes; derivative/original storage ratio 0.941; wall time 339 ms; CPU time unavailable. This is one tiny synthetic fixture on the CI runner, not representative of customer uploads or a production capacity forecast. The peak is an estimate, not a measured high-water mark. Do not extrapolate these results to production throughput or cost.
 
+The E.3 acceptance adds an eight-second, 640×360 silent synthetic fixture and logs wall time, video-seconds-per-wall-second, exact simultaneous work-file bytes and derivative/original storage amplification. The CI runner does not expose attributable FFmpeg child CPU time or per-job peak resident memory to this harness; those fields remain explicitly unavailable. E.3 values are added here only after the final exact-head run completes.
+
 Keep the current Supabase canonical catalog and private original-object
 contract. The intake and processing gates remain closed by default. First measure real property-tour
 durations, upload volumes, derivative size, expected monthly delivered minutes,

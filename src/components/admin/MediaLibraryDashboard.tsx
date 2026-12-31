@@ -14,9 +14,11 @@ import type { CanonicalMediaLibraryItem } from "@/lib/content-media.server";
 import { getAdmin } from "@/lib/admin.functions";
 import type { Tables } from "@/integrations/supabase/types";
 import { isImageMedia } from "@/lib/property-media";
+import { VideoUploadPanel } from "@/components/admin/VideoUploadPanel";
 
 type PropertyCatalogRow = Tables<"properties"> & {
   property_images: Tables<"property_images">[];
+  units: Pick<Tables<"units">, "id" | "name" | "is_active">[];
 };
 type PropertyCatalog = {
   section: "properties";
@@ -617,6 +619,121 @@ function PropertyGalleryLibrary({ userId }: { userId: string }) {
   );
 }
 
+function PropertyVideoLibrary({ userId }: { userId: string }) {
+  const [offset, setOffset] = useState(0);
+  const [propertyId, setPropertyId] = useState("");
+  const [unitId, setUnitId] = useState("");
+  const query = useQuery({
+    queryKey: ["media-library-video-properties", userId, offset],
+    queryFn: () => getAdmin({ data: { section: "properties", offset } }),
+    retry: false,
+    gcTime: 0,
+  });
+  const catalog: PropertyCatalog | null =
+    query.data?.section === "properties" ? (query.data as unknown as PropertyCatalog) : null;
+  const selectedProperty =
+    catalog?.rows.find((property) => property.id === propertyId) ?? catalog?.rows[0] ?? null;
+  const activeUnits = selectedProperty?.units.filter((unit) => unit.is_active) ?? [];
+  const selectedUnitId = activeUnits.some((unit) => unit.id === unitId) ? unitId : "";
+
+  return (
+    <section aria-labelledby="property-video-library-heading" className="grid gap-4">
+      <header className="grid gap-1">
+        <h2 id="property-video-library-heading" className="text-xl font-semibold">
+          Property and unit video library
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          Review and manage videos through the existing property and unit media catalog. Upload,
+          processing, private preview, captions and publication remain subject to their server-side
+          readiness and authorization gates.
+        </p>
+      </header>
+      {query.isPending ? (
+        <p role="status">Loading properties for video management…</p>
+      ) : query.isError ? (
+        <p role="alert">
+          Video library properties could not be loaded. No empty result is assumed.
+        </p>
+      ) : !catalog?.rows.length ? (
+        <p className="rounded-xl border p-5 text-sm text-muted-foreground">
+          No properties are available to manage.
+        </p>
+      ) : selectedProperty ? (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="grid gap-1 text-sm font-medium">
+              Property
+              <select
+                aria-label="Choose property for video management"
+                className="h-10 min-w-0 rounded-md border bg-background px-3"
+                value={selectedProperty.id}
+                onChange={(event) => {
+                  setPropertyId(event.currentTarget.value);
+                  setUnitId("");
+                }}
+              >
+                {catalog.rows.map((property) => (
+                  <option key={property.id} value={property.id}>
+                    {property.name} · {property.status}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="grid gap-1 text-sm font-medium">
+              Media location
+              <select
+                aria-label="Choose property or unit video location"
+                className="h-10 min-w-0 rounded-md border bg-background px-3"
+                value={selectedUnitId}
+                onChange={(event) => setUnitId(event.currentTarget.value)}
+              >
+                <option value="">Property gallery</option>
+                {activeUnits.map((unit) => (
+                  <option key={unit.id} value={unit.id}>
+                    {unit.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <VideoUploadPanel
+            key={selectedProperty.id + ":" + (selectedUnitId || "property")}
+            propertyId={selectedProperty.id}
+            {...(selectedUnitId ? { unitId: selectedUnitId } : {})}
+          />
+        </>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={query.isPending || offset === 0}
+          onClick={() => {
+            setPropertyId("");
+            setUnitId("");
+            setOffset((value) => Math.max(0, value - 50));
+          }}
+        >
+          Previous video properties
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={query.isPending || !catalog || catalog.rows.length < 50}
+          onClick={() => {
+            setPropertyId("");
+            setUnitId("");
+            setOffset((value) => value + 50);
+          }}
+        >
+          Next video properties
+        </Button>
+        <span className="text-xs text-muted-foreground">Property page {offset / 50 + 1}</span>
+      </div>
+    </section>
+  );
+}
+
 export function MediaLibraryDashboard({ userId }: { userId: string }) {
   return (
     <ContentMediaProvider refreshKey={userId}>
@@ -631,6 +748,7 @@ export function MediaLibraryDashboard({ userId }: { userId: string }) {
         </header>
         <CanonicalMediaInventory userId={userId} />
         <MediaLibraryManager />
+        <PropertyVideoLibrary userId={userId} />
         <PropertyGalleryLibrary userId={userId} />
       </div>
     </ContentMediaProvider>

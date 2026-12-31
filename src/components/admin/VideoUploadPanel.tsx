@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { VideoPublicationControls } from "@/components/admin/VideoPublicationControls";
 import {
   confirmPropertyVideoUploadFn,
   getPropertyVideoUploadStatusFn,
@@ -429,6 +430,13 @@ export function VideoUploadPanel({ propertyId, unitId }: { propertyId: string; u
                       Retry
                     </Button>
                   )}
+                  <VideoPublicationControls
+                    propertyId={propertyId}
+                    {...(unitId ? { unitId } : {})}
+                    item={item}
+                    siblingItems={items}
+                    enabled={status.data?.publicationEnabled === true}
+                  />
                 </li>
               ))}
             </ul>
@@ -440,8 +448,8 @@ export function VideoUploadPanel({ propertyId, unitId }: { propertyId: string; u
         </>
       )}
       <p className="text-xs text-muted-foreground">
-        Originals remain private and drafts. Public playback and publication controls require a
-        separate acceptance milestone.
+        Originals remain private. Publication controls require the separate publication gate and a
+        fresh MFA/AAL2 session.
       </p>
       <span className="sr-only">Video scope {scope}</span>
     </section>

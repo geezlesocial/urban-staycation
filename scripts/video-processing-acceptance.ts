@@ -5,6 +5,7 @@ import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
+import sharp from "sharp";
 import {
   createVideoJobDirectory,
   inspectAndGenerateVideo,
@@ -12,6 +13,7 @@ import {
   verifyVideoToolchain,
   VideoProcessingError,
   videoProcessingProfile,
+  videoWatermarkProfile,
 } from "../src/lib/video-processing.ts";
 import {
   processCleanupClaim,
@@ -56,6 +58,75 @@ async function encode(args: string[], output: string) {
       windowsHide: true,
     },
   );
+}
+
+async function countVisibleWatermarkGoldPixels(
+  videoPath: string,
+  workPath: string,
+  width: number,
+  height: number,
+  timeSeconds = 0.8,
+) {
+  const framePath = join(workPath, `watermark-verification-frame-${timeSeconds.toFixed(2)}.png`);
+  await execFileAsync(
+    ffmpeg!,
+    [
+      "-nostdin",
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-y",
+      "-ss",
+      timeSeconds.toFixed(2),
+      "-i",
+      videoPath,
+      "-frames:v",
+      "1",
+      "-threads:v",
+      "1",
+      framePath,
+    ],
+    { timeout: 30_000, maxBuffer: 64 * 1024, windowsHide: true },
+  );
+  const size = Math.max(
+    videoWatermarkProfile.minimumSizePixels,
+    Math.min(
+      videoWatermarkProfile.maximumSizePixels,
+      Math.round(Math.min(width, height) * videoWatermarkProfile.sizeRatio),
+    ),
+  );
+  const marginX = Math.round(width * videoWatermarkProfile.safeMarginRatio);
+  const marginY = Math.round(height * videoWatermarkProfile.safeMarginRatio);
+  const left = Math.max(0, width - size - marginX - 2);
+  const top = Math.max(0, height - size - marginY - 2);
+  const region = await sharp(framePath)
+    .extract({
+      left,
+      top,
+      width: Math.min(size + 4, width - left),
+      height: Math.min(size + 4, height - top),
+    })
+    .removeAlpha()
+    .raw()
+    .toBuffer();
+  let goldPixels = 0;
+  for (let index = 0; index < region.length; index += 3) {
+    const red = region[index]!;
+    const green = region[index + 1]!;
+    const blue = region[index + 2]!;
+    if (
+      red >= 135 &&
+      red <= 245 &&
+      green >= 95 &&
+      green <= 205 &&
+      blue >= 45 &&
+      blue <= 155 &&
+      red > green + 12 &&
+      green > blue + 18
+    )
+      goldPixels += 1;
+  }
+  return goldPixels;
 }
 
 async function logLinuxProcessBudget(fixture: string) {
@@ -156,7 +227,6 @@ try {
     ],
     silent,
   );
-  const processStarted = performance.now();
   const sourceHash = createHash("sha256")
     .update(await readFile(silent))
     .digest("hex");
@@ -175,6 +245,7 @@ try {
   await copyFile(silent, silentInput);
   await logLinuxProcessBudget("synthetic_silent_webm");
   let silentResult: Awaited<ReturnType<typeof inspectAndGenerateVideo>>;
+  const processStarted = performance.now();
   try {
     silentResult = await inspectAndGenerateVideo(silentInput, silentWork.path, {
       ffmpegPath: toolchain.ffmpegPath,
@@ -188,6 +259,21 @@ try {
   assert.equal(silentResult.inspection.has_audio, false);
   assert.equal(silentResult.inspection.container, "webm");
   assert.equal(silentResult.inspection.video_codec, "vp9");
+  assert.deepEqual(silentResult.inspection.watermark, {
+    profile: videoWatermarkProfile.version,
+    asset_sha256_hex: videoWatermarkProfile.assetSha256Hex,
+    opacity: videoWatermarkProfile.opacity,
+    size_ratio: videoWatermarkProfile.sizeRatio,
+    safe_margin_ratio: videoWatermarkProfile.safeMarginRatio,
+    position: "bottom-right",
+  });
+  assert.equal(
+    await readFile(new URL("../public/favicon.svg", import.meta.url)).then((bytes) =>
+      createHash("sha256").update(bytes).digest("hex"),
+    ),
+    videoWatermarkProfile.assetSha256Hex,
+    "The watermark profile pins the exact approved brand asset bytes.",
+  );
   assert.equal(silentResult.artifacts.length, 3);
   assert.deepEqual(silentResult.artifacts.map((asset) => asset.variant).sort(), [
     "thumbnail",
@@ -203,6 +289,22 @@ try {
       asset.sha256Hex,
     );
   }
+  const landscapeStream = silentResult.artifacts.find((asset) => asset.variant === "video-stream")!;
+  const landscapeGoldPixels = await Promise.all(
+    [0.25, 1.5].map((timeSeconds) =>
+      countVisibleWatermarkGoldPixels(
+        landscapeStream.localPath,
+        silentWork.path,
+        landscapeStream.width,
+        landscapeStream.height,
+        timeSeconds,
+      ),
+    ),
+  );
+  assert.ok(
+    landscapeGoldPixels.every((count) => count >= 3),
+    `Landscape derivative must contain encoded brand pixels in both sampled frames; found ${landscapeGoldPixels.join(", ")}.`,
+  );
   const derivativeBytes = silentResult.artifacts.reduce(
     (sum, asset) => sum + asset.fileSizeBytes,
     0,
@@ -212,10 +314,14 @@ try {
       event: "synthetic_video_benchmark",
       input_bytes: sourceBytes.length,
       derivative_bytes: derivativeBytes,
-      temporary_peak_estimate_bytes: silentResult.temporaryBytes,
+      temporary_peak_bytes: silentResult.temporaryBytes,
       derivative_storage_amplification: Number((derivativeBytes / sourceBytes.length).toFixed(3)),
       wall_time_ms: Math.round(performance.now() - processStarted),
+      processing_throughput_video_seconds_per_wall_second: Number(
+        (silentResult.inspection.duration_ms / (performance.now() - processStarted)).toFixed(3),
+      ),
       cpu_time_ms: null,
+      peak_memory_bytes: null,
       fixture: "synthetic_silent_webm_320x180_2s",
     }),
   );
@@ -319,7 +425,7 @@ try {
   await writeFile(originalPath, sourceBytes, { flag: "wx", mode: 0o600 });
   const outputs = silentResult.artifacts.map((asset) => ({
     bucket: storageJob.bucket,
-    object_path: `${storageJob.property_id}/video-derivatives/v1/${storageJob.asset_id}/${sourceHash}/${asset.filename}`,
+    object_path: `${storageJob.property_id}/video-derivatives/v2/${storageJob.asset_id}/${sourceHash}/${asset.filename}`,
     sha256_hex: asset.sha256Hex,
     file_size_bytes: asset.fileSizeBytes,
     variant: asset.variant,
@@ -397,7 +503,7 @@ try {
     }),
   };
   const collisionDerivative = silentResult.artifacts[0]!;
-  const collisionObjectPath = `${storageJob.property_id}/video-derivatives/v1/${storageJob.asset_id}/${sourceHash}/${collisionDerivative.filename}`;
+  const collisionObjectPath = `${storageJob.property_id}/video-derivatives/v2/${storageJob.asset_id}/${sourceHash}/${collisionDerivative.filename}`;
   const collisionPath = join(collisionRoot, storageJob.bucket, ...collisionObjectPath.split("/"));
   await mkdir(dirname(collisionPath), { recursive: true, mode: 0o700 });
   const collisionBytes = Buffer.from("different immutable bytes");
@@ -481,6 +587,67 @@ try {
   assert.ok(audioResult.artifacts[0]!.durationMs! >= 1_000);
   await rm(audioWork.path, { recursive: true, force: true });
   console.info("PASS actual synthetic-audio WebM decode and verified derivatives");
+
+  const representativeInput = join(root, "synthetic-silent-webm-640x360-8s.webm");
+  await encode(
+    [
+      "-f",
+      "lavfi",
+      "-i",
+      "testsrc2=size=640x360:rate=15",
+      "-t",
+      "8",
+      "-an",
+      "-c:v",
+      "libvpx-vp9",
+      "-deadline",
+      "realtime",
+      "-cpu-used",
+      "8",
+      "-threads",
+      "1",
+      "-f",
+      "webm",
+    ],
+    representativeInput,
+  );
+  const representativeBytes = await readFile(representativeInput);
+  const representativeWork = await createVideoJobDirectory(root);
+  const representativeCopy = join(representativeWork.path, "source.upload");
+  await copyFile(representativeInput, representativeCopy);
+  const representativeStarted = performance.now();
+  const representativeResult = await inspectAndGenerateVideo(
+    representativeCopy,
+    representativeWork.path,
+    { ffmpegPath: toolchain.ffmpegPath, ffprobePath: toolchain.ffprobePath },
+  );
+  const representativeWallMs = performance.now() - representativeStarted;
+  const representativeDerivativeBytes = representativeResult.artifacts.reduce(
+    (sum, asset) => sum + asset.fileSizeBytes,
+    0,
+  );
+  console.info(
+    JSON.stringify({
+      event: "synthetic_video_benchmark",
+      input_bytes: representativeBytes.length,
+      derivative_bytes: representativeDerivativeBytes,
+      temporary_peak_bytes: representativeResult.temporaryBytes,
+      derivative_storage_amplification: Number(
+        (representativeDerivativeBytes / representativeBytes.length).toFixed(3),
+      ),
+      wall_time_ms: Math.round(representativeWallMs),
+      processing_throughput_video_seconds_per_wall_second: Number(
+        (representativeResult.inspection.duration_ms / representativeWallMs).toFixed(3),
+      ),
+      cpu_time_ms: null,
+      peak_memory_bytes: null,
+      fixture: "synthetic_silent_webm_640x360_8s",
+    }),
+  );
+  assert.equal(representativeResult.inspection.duration_ms, 8000);
+  assert.ok(representativeResult.temporaryBytes >= representativeBytes.length);
+  assert.ok(representativeDerivativeBytes > 0);
+  await rm(representativeWork.path, { recursive: true, force: true });
 
   const corrupt = join(root, "corrupt.webm");
   await writeFile(corrupt, Buffer.alloc(4096, 0x45), { flag: "wx", mode: 0o600 });
@@ -657,6 +824,22 @@ try {
   assert.equal(
     rotatedResult.artifacts.find((asset) => asset.variant === "video-stream")?.height,
     160,
+  );
+  const portraitStream = rotatedResult.artifacts.find((asset) => asset.variant === "video-stream")!;
+  const portraitGoldPixels = await Promise.all(
+    [0.25, 1.5].map((timeSeconds) =>
+      countVisibleWatermarkGoldPixels(
+        portraitStream.localPath,
+        rotatedWork.path,
+        portraitStream.width,
+        portraitStream.height,
+        timeSeconds,
+      ),
+    ),
+  );
+  assert.ok(
+    portraitGoldPixels.every((count) => count >= 3),
+    `Portrait derivative must contain encoded brand pixels in both sampled frames; found ${portraitGoldPixels.join(", ")}.`,
   );
   await rm(rotatedWork.path, { recursive: true, force: true });
   console.info("PASS MP4 rotation metadata inspection and normalized derivative orientation");

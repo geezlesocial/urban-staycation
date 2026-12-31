@@ -2,6 +2,10 @@
 
 **Checkpoint:** 2027-01-01
 
+## Milestone E.3 — publication, captions and playback (implementation pending exact-head CI)
+
+Proposal 041 adds property/unit-scoped publication, unpublication, version-checked atomic replacement, private WebVTT tracks, published-only metadata and a private-storage delivery proxy for watermarked video/poster/thumbnail derivatives. Playback uses native controls; muted autoplay is opt-in and disabled under reduced-motion preference. The brand watermark is encoded into VP9/WebM bytes under an immutable digest/profile. Disposable tests cover multi-frame landscape/portrait watermark output, actual playback/range seeking, caption validation, stale state, unit/property isolation and unpublish revocation. E.3 is not accepted until exact-head Linux and Windows CI passes. Archive revokes new access but keeps references and bytes because no approved reference-safe video purge worker exists. No persistent or hosted gates changed.
+
 ## Milestone E.1 — private video intake (accepted in isolated synthetic development, 2026-12-31)
 
 Accepted checkpoint `b9592618f6d842753ab43dbddcb2f769b0fbdd8b`, exact-head CI run `52882321241` (operator-provided). Proposal 039 extends the canonical property/unit catalog with scoped private uploads, durable references and idempotent inspection jobs. Uploads are bounded to 25 MiB, streamed and hashed, checked for MP4/MOV/WebM container headers, and retained as private draft originals. This acceptance is limited to the isolated synthetic environment.

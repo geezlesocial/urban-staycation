@@ -4,6 +4,7 @@ import { includeDemoData } from "@/lib/env.server";
 import { availableAmendmentUnitIds } from "@/lib/amendment-availability";
 import { occupiedNights, type Nights } from "./availability";
 import { publicClient } from "@/lib/supabase-public.server";
+import { publishedPropertyVideos } from "./media.server";
 import { computeQuote, QuoteError, type Quote, type PricingPromo } from "@/lib/pricing";
 import { csv, PAGE_SIZE, type StaySearch } from "@/lib/search-params";
 
@@ -342,12 +343,22 @@ export async function loadStay(slug: string) {
       today,
     ),
   ]);
-  const unitGalleries = await Promise.all(
-    p.units
-      .filter((unit) => unit.is_active)
-      .map(async (unit) => [unit.id, await loadPublicUnitGallery(unit.id)] as const),
-  );
+  const activeUnits = p.units.filter((unit) => unit.is_active);
+  const [publishedVideos, unitGalleries] = await Promise.all([
+    publishedPropertyVideos(p.id),
+    Promise.all(
+      activeUnits.map(async (unit) => [unit.id, await loadPublicUnitGallery(unit.id)] as const),
+    ),
+  ]);
   const galleryByUnit = new Map(unitGalleries);
+  const propertyVideos = publishedVideos.filter((video) => video.unitId === null);
+  const videosByUnit = new Map<string, typeof publishedVideos>();
+  for (const video of publishedVideos) {
+    if (!video.unitId || !activeUnits.some((unit) => unit.id === video.unitId)) continue;
+    const current = videosByUnit.get(video.unitId) ?? [];
+    current.push(video);
+    videosByUnit.set(video.unitId, current);
+  }
   return {
     id: p.id,
     slug: p.slug,
@@ -381,6 +392,7 @@ export async function loadStay(slug: string) {
     images: [...p.images]
       .sort((a, b) => a.sort_order - b.sort_order)
       .map((i) => ({ url: i.url, alt: i.alt })),
+    videos: propertyVideos,
     units: p.units
       .filter((u) => u.is_active)
       .sort((a, b) => a.base_price_minor - b.base_price_minor)
@@ -400,6 +412,9 @@ export async function loadStay(slug: string) {
         })),
         coverImage:
           (galleryByUnit.get(u.id) ?? []).find((image) => image.is_cover)?.public_url ?? null,
+        videos: (videosByUnit.get(u.id) ?? []).sort(
+          (left, right) => left.position - right.position,
+        ),
       })),
     addons: p.addons
       .filter((a) => a.is_active)

@@ -19,6 +19,7 @@ import {
   inspectAndGenerateVideo,
   sha256File,
   verifyVideoToolchain,
+  videoWatermarkProfile,
   type VideoDerivative,
   type VideoInspection,
   VideoProcessingError,
@@ -126,7 +127,7 @@ function checkedClaim(value: unknown, workerId: string): ClaimedVideoJob | null 
 }
 
 function derivativePath(job: ClaimedVideoJob, derivative: VideoDerivative) {
-  const prefix = `${job.property_id}/${job.unit_id ? `units/${job.unit_id}/` : ""}video-derivatives/v1/${job.asset_id}/${job.sha256_hex}/`;
+  const prefix = `${job.property_id}/${job.unit_id ? `units/${job.unit_id}/` : ""}video-derivatives/v2/${job.asset_id}/${job.sha256_hex}/`;
   return `${prefix}${derivative.filename}`;
 }
 
@@ -243,7 +244,7 @@ function checkedCleanupClaim(value: unknown, workerId: string): ClaimedCleanupJo
     job.outputs.length > 3
   )
     throw new Error("worker_cleanup_claim_shape_invalid");
-  const prefix = `${job.property_id}/${job.unit_id ? `units/${job.unit_id}/` : ""}video-derivatives/v1/${job.asset_id}/${job.source_sha256_hex}/`;
+  const prefix = `${job.property_id}/${job.unit_id ? `units/${job.unit_id}/` : ""}video-derivatives/v2/${job.asset_id}/${job.source_sha256_hex}/`;
   const expected = new Set(["video-stream", "video-poster", "thumbnail"]);
   for (const output of job.outputs) {
     const name =
@@ -385,6 +386,13 @@ async function processClaim(
     const inputPath = join(directory.path, "source.upload");
     await verifiedDownload(client, job, inputPath);
     const processed = await inspectAndGenerateVideo(inputPath, directory.path, options);
+    const watermark = processed.inspection.watermark;
+    if (
+      !watermark ||
+      watermark.profile !== videoWatermarkProfile.version ||
+      watermark.asset_sha256_hex !== videoWatermarkProfile.assetSha256Hex
+    )
+      throw new VideoProcessingError("watermark_attestation_missing", false, true);
     const expectedContainer =
       job.mime_type === "video/webm" ? "webm" : job.mime_type === "video/quicktime" ? "mov" : "mp4";
     if (processed.inspection.container !== expectedContainer)

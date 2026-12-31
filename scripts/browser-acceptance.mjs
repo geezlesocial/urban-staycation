@@ -16,6 +16,7 @@ import { createRequire } from "node:module";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 import { setTimeout as wait } from "node:timers/promises";
 import postgres from "postgres";
@@ -150,6 +151,54 @@ async function waitForConfirmationLink(email) {
   }
   throw new Error("Synthetic registration confirmation email did not arrive in Mailpit.");
 }
+async function verifyVideoPlaybackAndSeek(video) {
+  return video.evaluate(async (element) => {
+    if (element.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("video_data_timeout")), 15000);
+        element.addEventListener(
+          "loadeddata",
+          () => {
+            clearTimeout(timer);
+            resolve();
+          },
+          { once: true },
+        );
+        element.addEventListener(
+          "error",
+          () => {
+            clearTimeout(timer);
+            reject(new Error("video_decode_failed"));
+          },
+          { once: true },
+        );
+      });
+    }
+    const duration = element.duration;
+    if (!Number.isFinite(duration) || duration <= 0.5) throw new Error("video_duration_missing");
+    element.muted = true;
+    element.currentTime = 0;
+    await element.play();
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    const progressed = element.currentTime > 0.05;
+    const seekTarget = Math.min(0.75, duration / 2);
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("video_seek_timeout")), 5000);
+      element.addEventListener(
+        "seeked",
+        () => {
+          clearTimeout(timer);
+          resolve();
+        },
+        { once: true },
+      );
+      element.currentTime = seekTarget;
+    });
+    const seeked = Math.abs(element.currentTime - seekTarget) < 0.25;
+    element.pause();
+    return { duration, progressed, seeked, readyState: element.readyState };
+  });
+}
 let browser, server, videoWorker, database, rateServer;
 const videoWorkerFailureCategories = new Map();
 const videoWorkerLifecycles = new WeakMap();
@@ -189,7 +238,8 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
     PROPERTY_MEDIA_SERVICE_ROLE_KEY: serviceRoleKey,
     PROPERTY_MEDIA_CREDENTIAL_APPROVED: "true",
     VIDEO_WORKER_ENABLED: "true",
-    VIDEO_WORKER_PROFILE: "v1",
+    VIDEO_WORKER_PROFILE: "v2-watermarked-favicon",
+    VIDEO_WATERMARK_ASSET_PATH: fileURLToPath(new URL("../public/favicon.svg", import.meta.url)),
     VIDEO_WORKER_FFMPEG_BUILD: "n9.1-69-g8cae55430e",
     VIDEO_WORKER_ID: "ci-synthetic-video-worker",
     FFMPEG_BIN: process.env.FFMPEG_BIN,
@@ -624,6 +674,7 @@ try {
       "038_unit_gallery_lifecycle.sql",
       "039_private_property_video_intake.sql",
       "040_video_processing_worker.sql",
+      "041_video_publication_captions_watermark.sql",
     ]) {
       await database.unsafe(
         readFileSync(new URL("../docs/managed-proposals/" + proposal, import.meta.url), "utf8"),
@@ -777,7 +828,11 @@ try {
         PROPERTY_VIDEO_MANAGED_RPC_READY: hardenedContract ? "true" : "false",
         PROPERTY_VIDEO_UPLOADS_ENABLED: hardenedContract ? "true" : "false",
         VIDEO_WORKER_ENABLED: hardenedContract ? "true" : "false",
-        VIDEO_WORKER_PROFILE: hardenedContract ? "v1" : "",
+        VIDEO_WORKER_PROFILE: hardenedContract ? "v2-watermarked-favicon" : "",
+        VIDEO_WATERMARK_ASSET_PATH: fileURLToPath(
+          new URL("../public/favicon.svg", import.meta.url),
+        ),
+        VIDEO_PUBLICATION_ENABLED: hardenedContract ? "true" : "false",
         VIDEO_WORKER_FFMPEG_BUILD: hardenedContract ? "n9.1-69-g8cae55430e" : "",
         PROPERTY_MEDIA_UPLOAD_SIGNING_KEY: randomBytes(32).toString("base64url"),
         PROPERTY_UPLOADS_ENABLED: "true",
@@ -1941,6 +1996,7 @@ try {
           videoRows = await database`
             select a.id,a.object_path,a.file_size_bytes::int as file_size_bytes,a.sha256_hex,a.visibility,
               a.publication_status,a.processing_status,j.status as job_status,
+              j.result_metadata,
               j.id as job_id,
               j.safe_error_code as safe_error_code,
               r.target_kind,r.unit_id,r.slot_key,
@@ -1987,6 +2043,15 @@ try {
         assert.equal(videoRow.publication_status, "draft");
         assert.equal(videoRow.processing_status, "ready");
         assert.equal(videoRow.job_status, "complete");
+        assert.equal(videoRow.result_metadata.processing_profile, "v2-watermarked-favicon");
+        assert.deepEqual(videoRow.result_metadata.watermark, {
+          profile: "my-urban-staycation-favicon-v1",
+          asset_sha256_hex: "21b77937db7a1e4ec12a304eb9ad4f748cfb5d8dcba56fb609d054752f8f4a86",
+          opacity: 0.84,
+          size_ratio: 0.12,
+          safe_margin_ratio: 0.035,
+          position: "bottom-right",
+        });
         assert.equal(videoRow.derivative_count, 3);
         assert.equal(videoRow.target_kind, "unit");
         assert.equal(videoRow.unit_id, primaryUnit);
@@ -2009,7 +2074,7 @@ try {
           derivativeRows.map((row) => row.variant),
           ["thumbnail", "video-poster", "video-stream"],
         );
-        const derivativePrefix = `${property}/units/${primaryUnit}/video-derivatives/v1/${videoRow.id}/${videoRow.sha256_hex}/`;
+        const derivativePrefix = `${property}/units/${primaryUnit}/video-derivatives/v2/${videoRow.id}/${videoRow.sha256_hex}/`;
         for (const derivative of derivativeRows) {
           assert.equal(derivative.bucket, "property-images");
           assert(derivative.object_path.startsWith(derivativePrefix));
@@ -2046,6 +2111,19 @@ try {
           assert(derivative.width > 0 && derivative.width <= 1920);
           assert(derivative.height > 0 && derivative.height <= 1080);
         }
+        const expiringPrivateGrant = await auth.storage
+          .from("property-images")
+          .createSignedUrl(videoRow.object_path, 1);
+        assert.equal(expiringPrivateGrant.error, null);
+        await wait(2500);
+        const expiredGrantResponse = await fetch(expiringPrivateGrant.data.signedUrl, {
+          redirect: "error",
+        });
+        assert.notEqual(
+          expiredGrantResponse.status,
+          200,
+          "An expired private media grant must not return the original video bytes.",
+        );
         const unauthenticatedStorage = createClient(API_URL, ANON_KEY, {
           auth: { persistSession: false, autoRefreshToken: false },
         });
@@ -2086,13 +2164,266 @@ try {
         await refreshedVideoPanel
           .getByText(/^Ready for publication review\b/)
           .waitFor({ timeout: 15_000 });
+        const publicationControls = refreshedUnitEditor.getByRole("region", {
+          name: "Publication and captions for Synthetic silent unit walkthrough",
+        });
+        await publicationControls.getByText("Publication: draft", { exact: true }).waitFor();
+        await publicationControls.getByText("Brand watermark verified", { exact: true }).waitFor();
+        const captionContent =
+          "WEBVTT\n\n00:00:00.000 --> 00:00:01.500\nA quiet synthetic room walkthrough.\n";
+        await publicationControls.getByLabel("Upload UTF-8 WebVTT captions").setInputFiles({
+          name: "browser-unit-en.vtt",
+          mimeType: "text/vtt",
+          buffer: Buffer.from(captionContent, "utf8"),
+        });
+        await publicationControls.getByRole("button", { name: "Add caption track" }).click();
+        await publicationControls
+          .getByText(/English · en · 1 cues · default/)
+          .waitFor({ timeout: 10_000 });
+        const captionRows =
+          await database`select id,language_tag,label,is_default,webvtt_content,sha256_hex,cue_count
+          from public.media_video_caption_tracks where asset_id=${videoRow.id}`;
+        assert.equal(captionRows.length, 1);
+        assert.equal(captionRows[0].language_tag, "en");
+        assert.equal(captionRows[0].is_default, true);
+        assert.equal(captionRows[0].webvtt_content, captionContent);
         assert.equal(
-          await refreshedVideoPanel.locator("video").count(),
+          captionRows[0].sha256_hex,
+          createHash("sha256").update(captionContent).digest("hex"),
+        );
+        assert.equal(captionRows[0].cue_count, 1);
+
+        step = "authorized processed administrator video preview playback and seeking";
+        await publicationControls
+          .getByRole("button", { name: "Preview processed private video" })
+          .click();
+        const privatePreview = publicationControls.getByLabel(
+          "Private processed preview of Synthetic silent unit walkthrough",
+        );
+        const privatePlayback = await verifyVideoPlaybackAndSeek(privatePreview);
+        assert(
+          privatePlayback.progressed && privatePlayback.seeked && privatePlayback.duration >= 1.5,
+          "The AAL2-authorized private derivative preview must decode, play and seek.",
+        );
+        assert.equal(
+          (await fetch(baseURL + "/api/public/videos/" + videoRow.id)).status,
+          404,
+          "Draft derivatives must remain unavailable through the anonymous delivery route.",
+        );
+        await publicationControls.getByRole("button", { name: "Publish video" }).click();
+        await publicationControls.getByText("Publication: published", { exact: true }).waitFor();
+        const savedCaptionId = captionRows[0].id;
+        const rangeResponse = await fetch(baseURL + "/api/public/videos/" + videoRow.id, {
+          headers: { Range: "bytes=0-127" },
+        });
+        assert.equal(rangeResponse.status, 206, "Published playback must support byte ranges.");
+        assert.match(rangeResponse.headers.get("content-range") ?? "", /^bytes 0-127\/\d+$/);
+        assert.match(rangeResponse.headers.get("cache-control") ?? "", /private, no-store/);
+        assert.equal((await rangeResponse.arrayBuffer()).byteLength, 128);
+        for (const variant of ["poster", "thumbnail"]) {
+          const previewResponse = await fetch(
+            baseURL + "/api/public/videos/" + videoRow.id + "/" + variant,
+          );
+          assert.equal(
+            previewResponse.status,
+            200,
+            `Published ${variant} should be delivered through the controlled route.`,
+          );
+          assert.match(previewResponse.headers.get("content-type") ?? "", /^image\/jpeg/);
+          assert.match(previewResponse.headers.get("cache-control") ?? "", /private, no-store/);
+          assert.equal(
+            Buffer.from(await previewResponse.arrayBuffer())
+              .subarray(0, 2)
+              .toString("hex"),
+            "ffd8",
+            `Published ${variant} must contain a JPEG derivative.`,
+          );
+        }
+        const captionResponse = await fetch(
+          baseURL + "/api/public/videos/" + videoRow.id + "/captions/" + savedCaptionId,
+        );
+        assert.equal(captionResponse.status, 200);
+        assert.match(captionResponse.headers.get("content-type") ?? "", /^text\/vtt/);
+        assert.match(captionResponse.headers.get("cache-control") ?? "", /private, no-store/);
+        assert.equal(await captionResponse.text(), captionContent);
+
+        step = "anonymous published unit video playback, captions and seek";
+        const publicContext = await browser.newContext({
+          baseURL,
+          viewport: { width: 390, height: 844 },
+          serviceWorkers: "block",
+          hasTouch: true,
+          isMobile: true,
+        });
+        await publicContext.route("**/*", (route) =>
+          [baseURL, API_URL].includes(new URL(route.request().url()).origin)
+            ? route.continue()
+            : route.abort(),
+        );
+        const publicPage = await publicContext.newPage();
+        observeBrowserPage(publicPage, 390);
+        publicPage.setDefaultTimeout(45000);
+        await publicPage.goto("/stays/qa-stay", { waitUntil: "domcontentloaded" });
+        await publicPage.getByRole("button", { name: "Open unit gallery for QA unit" }).click();
+        const publicGallery = publicPage.getByRole("dialog");
+        await publicGallery.getByRole("heading", { name: "QA unit gallery" }).waitFor();
+        await publicGallery.getByRole("button", { name: "Next slide" }).click();
+        await publicGallery.getByRole("button", { name: "Next slide" }).click();
+        const publicVideo = publicGallery.getByLabel("Synthetic silent unit walkthrough");
+        const publicPlayback = await verifyVideoPlaybackAndSeek(publicVideo);
+        assert(
+          publicPlayback.progressed && publicPlayback.seeked && publicPlayback.duration >= 1.5,
+          "The published unit video must play and seek in the responsive public gallery.",
+        );
+        await publicVideo.evaluate((element) => {
+          const track = element.querySelector("track[kind='captions']");
+          if (track) track.track.mode = "showing";
+        });
+        await publicPage.waitForFunction(() => {
+          const element = document.querySelector(
+            'video[aria-label="Synthetic silent unit walkthrough"] track[kind="captions"]',
+          );
+          return element?.readyState === 2 && element.track.cues?.length === 1;
+        });
+        const captionPlayback = await publicVideo.evaluate((element) => {
+          const track = element.querySelector("track[kind='captions']");
+          return {
+            count: track?.track.cues?.length ?? 0,
+            cue: track?.track.cues?.[0]?.text ?? "",
+            default: track?.default ?? false,
+            language: track?.srclang ?? "",
+          };
+        });
+        assert.deepEqual(captionPlayback, {
+          count: 1,
+          cue: "A quiet synthetic room walkthrough.",
+          default: true,
+          language: "en",
+        });
+        await publicContext.close();
+
+        step = "ready unit video replacement intake";
+        await videoFilePicker.setInputFiles({
+          name: "browser-unit-silent-replacement.webm",
+          mimeType: "video/webm",
+          buffer: syntheticVideo,
+        });
+        await videoPanel
+          .getByLabel("Video title for browser-unit-silent-replacement.webm")
+          .fill("Synthetic replacement unit walkthrough");
+        await videoPanel
+          .getByLabel("Video description for browser-unit-silent-replacement.webm")
+          .fill("Second synthetic version for atomic publication replacement.");
+        await reviewUploadButton.click();
+        let replacementVideoRows = [];
+        for (let attempt = 0; attempt < 90; attempt += 1) {
+          replacementVideoRows = await database`
+            select a.id,a.publication_status,a.processing_status,j.status as job_status,a.updated_at,
+              j.safe_error_code as safe_error_code,j.id as job_id
+            from public.media_assets a
+            join public.media_processing_jobs j on j.asset_id=a.id and j.job_type='inspect'
+            where a.title='Synthetic replacement unit walkthrough' and a.property_id=${property}
+              and a.unit_id=${primaryUnit}
+            order by a.created_at desc limit 1`;
+          if (replacementVideoRows.length && replacementVideoRows[0].job_status === "failed") {
+            throw new Error(
+              "The replacement video did not pass isolated processing (safe code: " +
+                (replacementVideoRows[0].safe_error_code ?? "unavailable") +
+                ").",
+            );
+          }
+          if (
+            replacementVideoRows.length &&
+            replacementVideoRows[0].processing_status === "ready" &&
+            replacementVideoRows[0].job_status === "complete"
+          )
+            break;
+          await wait(1000);
+        }
+        assert.equal(replacementVideoRows.length, 1);
+        const replacementVideoRow = replacementVideoRows[0];
+        assert.equal(replacementVideoRow.publication_status, "draft");
+        assert.equal(replacementVideoRow.processing_status, "ready");
+        assert.equal(replacementVideoRow.job_status, "complete");
+
+        step = "central Media Library property and unit video management";
+        const mediaLibraryPage = await manager.context.newPage();
+        observeBrowserPage(mediaLibraryPage, 390);
+        mediaLibraryPage.setDefaultTimeout(45000);
+        await mediaLibraryPage.goto("/admin/media");
+        await mediaLibraryPage
+          .getByRole("heading", { name: "Property and unit video library" })
+          .waitFor();
+        await mediaLibraryPage
+          .getByLabel("Choose property for video management")
+          .selectOption({ label: "QA stay · published" });
+        await mediaLibraryPage
+          .getByLabel("Choose property or unit video location")
+          .selectOption({ label: "QA unit" });
+        const libraryControls = mediaLibraryPage.getByRole("region", {
+          name: "Publication and captions for Synthetic silent unit walkthrough",
+        });
+        await libraryControls.getByText("Publication: published", { exact: true }).waitFor();
+        const replacementControls = mediaLibraryPage.getByRole("region", {
+          name: "Publication and captions for Synthetic replacement unit walkthrough",
+        });
+        await replacementControls.getByText("Publication: draft", { exact: true }).waitFor();
+        await replacementControls
+          .getByLabel("Published video to replace with Synthetic replacement unit walkthrough")
+          .selectOption({ label: "Synthetic silent unit walkthrough" });
+        await replacementControls.getByRole("button", { name: "Replace atomically" }).click();
+        await replacementControls.getByText("Publication: published", { exact: true }).waitFor();
+        await libraryControls.getByText("Publication: draft", { exact: true }).waitFor();
+        assert.equal(
+          (await fetch(baseURL + "/api/public/videos/" + videoRow.id)).status,
+          404,
+          "Atomic replacement must stop new access to the prior published video.",
+        );
+        assert.equal(
+          (
+            await fetch(baseURL + "/api/public/videos/" + replacementVideoRow.id, {
+              headers: { Range: "bytes=0-127" },
+            })
+          ).status,
+          206,
+          "Atomic replacement must publish the ready derivative in the same database transition.",
+        );
+        await replacementControls.getByRole("button", { name: "Unpublish video" }).click();
+        await replacementControls.getByText("Publication: draft", { exact: true }).waitFor();
+        await libraryControls.getByText("Publication: draft", { exact: true }).waitFor();
+        await mediaLibraryPage.close();
+        assert.equal(
+          (
+            await fetch(baseURL + "/api/public/videos/" + videoRow.id, {
+              headers: { Range: "bytes=0-127" },
+            })
+          ).status,
+          404,
+          "Unpublication must revoke all subsequent range requests.",
+        );
+        assert.equal(
+          (
+            await fetch(baseURL + "/api/public/videos/" + replacementVideoRow.id, {
+              headers: { Range: "bytes=0-127" },
+            })
+          ).status,
+          404,
+          "Unpublication must revoke the replacement video too.",
+        );
+        assert.equal(
+          (
+            await database`select count(*)::int as count
+              from public.media_video_public_caption_content(${videoRow.id}::uuid,${savedCaptionId}::uuid)`
+          )[0].count,
           0,
-          "E.2 does not expose a playback control.",
+          "Unpublication must immediately revoke subsequent caption access.",
         );
         log(
-          "browser-uploaded synthetic video was privately decoded, processed, verified, and remained ready after refresh; original and derivative reads stayed private",
+          "watermarked synthetic video was captioned, AAL2-previewed, published, played, seeked, unpublishing revoked range/caption delivery; originals remained private; private preview " +
+            Math.round(privatePlayback.duration * 1000) +
+            " ms and public preview " +
+            Math.round(publicPlayback.duration * 1000) +
+            " ms",
         );
 
         step = "unit gallery cover, ordering, metadata and preview";

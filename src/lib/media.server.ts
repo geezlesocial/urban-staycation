@@ -24,6 +24,7 @@ import {
   videoUploadMetadataError,
   type VideoUploadMimeType,
 } from "./video-media-policy";
+import { maximumWebVttBytes, validateWebVtt } from "./video-captions";
 
 const maxImagePixels = 25_000_000;
 const maxImageDimension = 8192;
@@ -240,9 +241,13 @@ function videoUploadsEnabled() {
 function videoProcessingWorkerAvailable() {
   return (
     process.env["VIDEO_WORKER_ENABLED"] === "true" &&
-    process.env["VIDEO_WORKER_PROFILE"] === "v1" &&
+    process.env["VIDEO_WORKER_PROFILE"] === "v2-watermarked-favicon" &&
     process.env["VIDEO_WORKER_FFMPEG_BUILD"] === "n9.1-69-g8cae55430e"
   );
+}
+
+function videoPublicationEnabled() {
+  return propertyMediaServerReady() && process.env["VIDEO_PUBLICATION_ENABLED"] === "true";
 }
 
 async function videoBucketReady() {
@@ -270,6 +275,7 @@ export async function propertyVideoUploadStatus(caller: Caller, input: unknown) 
   const enabled = storageReady && videoProcessingWorkerAvailable();
   return {
     enabled,
+    publicationEnabled: enabled && videoPublicationEnabled(),
     maxBytes: videoUploadMaxBytes,
     formats: [...videoUploadMimeTypes],
     message: enabled
@@ -458,6 +464,7 @@ export async function confirmPropertyVideoUpload(caller: Caller, input: unknown)
 const propertyVideoItemSchema = z.object({
   asset_id: z.uuid(),
   title: z.string(),
+  description: z.string(),
   mime_type: z.enum(videoUploadMimeTypes),
   file_size_bytes: z.number(),
   processing_status: z.string(),
@@ -471,6 +478,9 @@ const propertyVideoItemSchema = z.object({
   width: z.number().int().positive().nullable(),
   height: z.number().int().positive().nullable(),
   duration_ms: z.number().int().nonnegative().nullable(),
+  updated_at: z.iso.datetime({ offset: true }),
+  muted_autoplay: z.boolean(),
+  watermark_verified: z.boolean(),
   cleanup_status: z.enum(["queued", "running", "complete", "failed"]).nullable(),
   cleanup_error_code: z
     .string()
@@ -478,6 +488,16 @@ const propertyVideoItemSchema = z.object({
     .nullable(),
   retry_available: z.boolean(),
   created_at: z.iso.datetime({ offset: true }),
+  usage_references: z
+    .array(
+      z.object({
+        target_kind: z.enum(["property", "unit"]),
+        unit_id: z.uuid().nullable(),
+        slot_key: z.string().min(1).max(80),
+        position: z.number().int().nonnegative(),
+      }),
+    )
+    .max(32),
 });
 
 export async function listPropertyVideos(caller: Caller, input: unknown) {
@@ -485,12 +505,527 @@ export async function listPropertyVideos(caller: Caller, input: unknown) {
   const request = z.object({ propertyId: z.uuid(), unitId: z.uuid().optional() }).parse(input);
   if (!videoUploadsEnabled() || !(await videoBucketReady()) || !videoProcessingWorkerAvailable())
     return { enabled: false, items: [] as z.infer<typeof propertyVideoItemSchema>[] };
-  const rows = await trustedGalleryRpc("property_video_list", {
+  const args = {
     p_actor: caller.userId,
     p_property: request.propertyId,
     p_unit: request.unitId ?? null,
+  };
+  const client = propertyMediaStorageClient() as unknown as GalleryRpcClient;
+  const current = await client.rpc("media_video_staff_list", args);
+  if (!current.error)
+    return { enabled: true, items: z.array(propertyVideoItemSchema).parse(current.data) };
+  if (current.error.code !== "PGRST202")
+    throw new Error("Saved video status could not be loaded. Refresh and try again.");
+  const legacy = z
+    .array(
+      z.object({
+        asset_id: z.uuid(),
+        title: z.string(),
+        mime_type: z.enum(videoUploadMimeTypes),
+        file_size_bytes: z.number(),
+        processing_status: z.string(),
+        publication_status: z.string(),
+        job_status: z.string().nullable(),
+        created_at: z.iso.datetime({ offset: true }),
+      }),
+    )
+    .parse(await trustedGalleryRpc("property_video_list", args));
+  return {
+    enabled: true,
+    items: legacy.map((item) => ({
+      ...item,
+      description: "",
+      safe_error_code: null,
+      attempts: 0,
+      width: null,
+      height: null,
+      duration_ms: null,
+      updated_at: item.created_at,
+      muted_autoplay: false,
+      watermark_verified: false,
+      cleanup_status: null,
+      cleanup_error_code: null,
+      retry_available: false,
+      usage_references: [],
+    })),
+  };
+}
+
+function requireFreshAal2(caller: Caller) {
+  if (caller.claims?.aal !== "aal2")
+    throw new Error("Fresh authenticator verification is required.");
+}
+
+function videoRpcError(result: { error: GalleryRpcError | null }) {
+  const message = result.error?.message ?? "";
+  const code = /VIDEO_[A-Z0-9_]+/.exec(message)?.[0] ?? "UNAVAILABLE";
+  const safe = new Error(`Video operation failed (${code}).`);
+  safe.name = `VideoRpcError_${code}`;
+  return safe;
+}
+
+async function trustedVideoRpc(name: string, args: Record<string, unknown>) {
+  const client = propertyMediaStorageClient() as unknown as GalleryRpcClient;
+  const result = await client.rpc(name, args);
+  if (result.error) throw videoRpcError(result);
+  return result.data;
+}
+
+const videoCaptionTrackSchema = z.object({
+  track_id: z.uuid(),
+  language_tag: z.string().regex(/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/),
+  label: z.string().min(1).max(80),
+  is_default: z.boolean(),
+  cue_count: z.number().int().min(1).max(2000),
+  version: z.number().int().positive(),
+});
+
+export async function listVideoCaptions(caller: Caller, input: unknown) {
+  await requireStaff(caller, "properties");
+  requireFreshAal2(caller);
+  if (!videoPublicationEnabled()) throw new Error("Video publication controls are not enabled.");
+  const request = z.object({ assetId: z.uuid() }).parse(input);
+  const rows = await trustedVideoRpc("media_video_caption_list", {
+    p_actor: caller.userId,
+    p_asset: request.assetId,
   });
-  return { enabled: true, items: z.array(propertyVideoItemSchema).parse(rows) };
+  return z.array(videoCaptionTrackSchema).max(16).parse(rows);
+}
+
+export async function saveVideoCaption(caller: Caller, input: unknown) {
+  await requireStaff(caller, "properties");
+  requireFreshAal2(caller);
+  if (!videoPublicationEnabled()) throw new Error("Video publication controls are not enabled.");
+  const request = z
+    .object({
+      propertyId: z.uuid(),
+      unitId: z.uuid().optional(),
+      assetId: z.uuid(),
+      trackId: z.uuid().optional(),
+      expectedVersion: z.number().int().nonnegative().default(0),
+      languageTag: z.string().min(2).max(35),
+      label: z.string().min(1).max(80),
+      isDefault: z.boolean(),
+      content: z.string().min(1).max(maximumWebVttBytes),
+    })
+    .parse(input);
+  const listed = z.array(propertyVideoItemSchema).parse(
+    await trustedVideoRpc("media_video_staff_list", {
+      p_actor: caller.userId,
+      p_property: request.propertyId,
+      p_unit: request.unitId ?? null,
+    }),
+  );
+  const asset = listed.find((item) => item.asset_id === request.assetId);
+  if (
+    !asset ||
+    asset.processing_status !== "ready" ||
+    asset.publication_status !== "draft" ||
+    !asset.duration_ms
+  )
+    throw new Error("The selected video is not available for caption editing.");
+  const validated = await validateWebVtt(
+    new TextEncoder().encode(request.content),
+    { languageTag: request.languageTag, label: request.label, isDefault: request.isDefault },
+    asset.duration_ms,
+  );
+  limitActions("mutation", caller.userId, 20, "video-captions");
+  const result = await trustedVideoRpc("media_video_save_caption", {
+    p_actor: caller.userId,
+    p_asset: request.assetId,
+    p_track: request.trackId ?? null,
+    p_expected_version: request.expectedVersion,
+    p_language_tag: validated.languageTag,
+    p_label: validated.label,
+    p_is_default: validated.isDefault,
+    p_webvtt_content: validated.content,
+    p_sha256_hex: validated.sha256Hex,
+    p_cue_count: validated.cueCount,
+  });
+  const saved = z
+    .array(z.object({ track_id: z.uuid(), version: z.number().int().positive() }))
+    .length(1)
+    .parse(result)[0]!;
+  securityEvent("staff_write", "video_caption_saved");
+  return { trackId: saved.track_id, version: saved.version, cueCount: validated.cueCount };
+}
+
+export async function removeVideoCaption(caller: Caller, input: unknown) {
+  await requireStaff(caller, "properties");
+  requireFreshAal2(caller);
+  if (!videoPublicationEnabled()) throw new Error("Video publication controls are not enabled.");
+  const request = z
+    .object({ assetId: z.uuid(), trackId: z.uuid(), expectedVersion: z.number().int().positive() })
+    .parse(input);
+  const removed = await trustedVideoRpc("media_video_remove_caption", {
+    p_actor: caller.userId,
+    p_asset: request.assetId,
+    p_track: request.trackId,
+    p_expected_version: request.expectedVersion,
+  });
+  if (removed !== true) throw new Error("The caption track was not removed.");
+  securityEvent("staff_write", "video_caption_removed");
+  return { removed: true as const };
+}
+
+export async function publishPropertyVideo(caller: Caller, input: unknown) {
+  await requireStaff(caller, "properties");
+  requireFreshAal2(caller);
+  if (!videoPublicationEnabled()) throw new Error("Video publication controls are not enabled.");
+  const request = z
+    .object({
+      assetId: z.uuid(),
+      expectedUpdatedAt: z.iso.datetime({ offset: true }),
+      mutedAutoplay: z.boolean().default(false),
+    })
+    .parse(input);
+  const result = await trustedVideoRpc("media_video_publish", {
+    p_actor: caller.userId,
+    p_asset: request.assetId,
+    p_expected_updated_at: request.expectedUpdatedAt,
+    p_muted_autoplay: request.mutedAutoplay,
+  });
+  const rows = z
+    .array(z.object({ media_video_publish: z.iso.datetime({ offset: true }) }))
+    .max(1)
+    .parse(result);
+  securityEvent("staff_write", "video_published");
+  return { updatedAt: rows[0]?.media_video_publish ?? new Date().toISOString() };
+}
+
+export async function unpublishPropertyVideo(caller: Caller, input: unknown) {
+  await requireStaff(caller, "properties");
+  requireFreshAal2(caller);
+  if (!videoPublicationEnabled()) throw new Error("Video publication controls are not enabled.");
+  const request = z
+    .object({
+      assetId: z.uuid(),
+      expectedUpdatedAt: z.iso.datetime({ offset: true }),
+      archive: z.boolean().default(false),
+    })
+    .parse(input);
+  const result = await trustedVideoRpc("media_video_unpublish", {
+    p_actor: caller.userId,
+    p_asset: request.assetId,
+    p_expected_updated_at: request.expectedUpdatedAt,
+    p_archive: request.archive,
+  });
+  const rows = z
+    .array(z.object({ media_video_unpublish: z.iso.datetime({ offset: true }) }))
+    .max(1)
+    .parse(result);
+  securityEvent("staff_write", request.archive ? "video_archived" : "video_unpublished");
+  return { updatedAt: rows[0]?.media_video_unpublish ?? new Date().toISOString() };
+}
+
+export async function replacePropertyVideo(caller: Caller, input: unknown) {
+  await requireStaff(caller, "properties");
+  requireFreshAal2(caller);
+  if (!videoPublicationEnabled()) throw new Error("Video publication controls are not enabled.");
+  const request = z
+    .object({
+      propertyId: z.uuid(),
+      unitId: z.uuid().optional(),
+      oldAssetId: z.uuid(),
+      newAssetId: z.uuid(),
+      expectedOldUpdatedAt: z.iso.datetime({ offset: true }),
+      expectedNewUpdatedAt: z.iso.datetime({ offset: true }),
+      mutedAutoplay: z.boolean().default(false),
+    })
+    .parse(input);
+  if (request.oldAssetId === request.newAssetId)
+    throw new Error("Choose a different ready draft video for replacement.");
+  const scopedItems = z.array(propertyVideoItemSchema).parse(
+    await trustedVideoRpc("media_video_staff_list", {
+      p_actor: caller.userId,
+      p_property: request.propertyId,
+      p_unit: request.unitId ?? null,
+    }),
+  );
+  const oldItem = scopedItems.find((item) => item.asset_id === request.oldAssetId);
+  const newItem = scopedItems.find((item) => item.asset_id === request.newAssetId);
+  if (
+    oldItem?.publication_status !== "published" ||
+    newItem?.publication_status !== "draft" ||
+    newItem.processing_status !== "ready" ||
+    !newItem.watermark_verified
+  )
+    throw new Error(
+      "Replacement requires a published source and a ready, watermarked draft in the same property or unit.",
+    );
+  limitActions("mutation", caller.userId, 20, "property-video-publication");
+  const result = await trustedVideoRpc("media_video_replace", {
+    p_actor: caller.userId,
+    p_old_asset: request.oldAssetId,
+    p_old_expected_updated_at: request.expectedOldUpdatedAt,
+    p_new_asset: request.newAssetId,
+    p_new_expected_updated_at: request.expectedNewUpdatedAt,
+    p_muted_autoplay: request.mutedAutoplay,
+  });
+  const rows = z
+    .array(
+      z.object({
+        old_updated_at: z.iso.datetime({ offset: true }),
+        new_updated_at: z.iso.datetime({ offset: true }),
+      }),
+    )
+    .length(1)
+    .parse(result);
+  securityEvent("staff_write", "video_replaced");
+  return { oldUpdatedAt: rows[0]!.old_updated_at, newUpdatedAt: rows[0]!.new_updated_at };
+}
+
+const videoDeliverySchema = z.object({
+  bucket: z.literal("property-images"),
+  object_path: z.string().max(512),
+  mime_type: z.enum(["video/webm", "image/jpeg"]),
+  file_size_bytes: z.number().int().positive().max(videoUploadMaxBytes),
+  sha256_hex: z.string().regex(/^[0-9a-f]{64}$/),
+});
+
+function safeVideoDerivativePath(
+  value: string,
+  assetId: string,
+  variant: "video-stream" | "video-poster" | "thumbnail",
+) {
+  const file =
+    variant === "video-stream"
+      ? "video.webm"
+      : variant === "video-poster"
+        ? "poster.jpg"
+        : "thumbnail.jpg";
+  return new RegExp(
+    `^[0-9a-f-]{36}/(?:units/[0-9a-f-]{36}/)?video-derivatives/v2/${assetId}/[0-9a-f]{64}/${file}$`,
+    "i",
+  ).test(value);
+}
+
+async function readVideoDelivery(
+  assetId: string,
+  variant: "video-stream" | "video-poster" | "thumbnail",
+  adminActor?: string,
+) {
+  const functionName = adminActor ? "media_video_admin_delivery" : "media_video_public_delivery";
+  const args = adminActor
+    ? { p_actor: adminActor, p_asset: assetId }
+    : { p_asset: assetId, p_variant: variant };
+  const rows = z
+    .array(videoDeliverySchema)
+    .max(1)
+    .parse(await trustedVideoRpc(functionName, args));
+  const row = rows[0];
+  if (!row || !safeVideoDerivativePath(row.object_path, assetId, variant)) return null;
+  if ((variant === "video-stream") !== (row.mime_type === "video/webm")) return null;
+  return row;
+}
+
+async function streamPrivateVideoDerivative(
+  row: z.infer<typeof videoDeliverySchema>,
+  request: Request,
+) {
+  const range = request.headers.get("range");
+  if (range && !/^bytes=(?:\d+-\d*|-\d+)$/.test(range))
+    return new Response(null, {
+      status: 416,
+      headers: { "Content-Range": `bytes */${row.file_size_bytes}` },
+    });
+  const base = process.env["SUPABASE_URL"];
+  const key = process.env["PROPERTY_MEDIA_SERVICE_ROLE_KEY"];
+  if (!base || !key || !propertyMediaServerReady()) return new Response(null, { status: 404 });
+  const baseUrl = new URL(base);
+  if (
+    baseUrl.protocol !== "https:" &&
+    !(
+      baseUrl.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(baseUrl.hostname)
+    )
+  )
+    return new Response(null, { status: 404 });
+  const objectPath = row.object_path.split("/").map(encodeURIComponent).join("/");
+  const endpoint = `${baseUrl.origin}/storage/v1/object/authenticated/${encodeURIComponent(row.bucket)}/${objectPath}`;
+  const headers = new Headers({ apikey: key, Authorization: `Bearer ${key}` });
+  if (range) headers.set("Range", range);
+  let upstream: Response;
+  try {
+    upstream = await fetch(endpoint, {
+      method: "GET",
+      headers,
+      redirect: "error",
+      cache: "no-store",
+      signal: request.signal,
+    });
+  } catch {
+    return new Response(null, { status: 503, headers: { "Cache-Control": "private, no-store" } });
+  }
+  if (upstream.status === 416) {
+    const contentRange = upstream.headers.get("content-range");
+    return new Response(null, {
+      status: 416,
+      headers: {
+        ...(contentRange && /^bytes \*\/\d+$/.test(contentRange)
+          ? { "Content-Range": contentRange }
+          : {}),
+        "Cache-Control": "private, no-store",
+      },
+    });
+  }
+  if ((upstream.status !== 200 && upstream.status !== 206) || !upstream.body)
+    return new Response(null, { status: 404, headers: { "Cache-Control": "private, no-store" } });
+  const responseHeaders = new Headers({
+    "Content-Type": row.mime_type,
+    "Cache-Control": "private, no-store, max-age=0",
+    Pragma: "no-cache",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "Accept-Ranges": "bytes",
+    "Content-Security-Policy": "default-src 'none'",
+  });
+  const length = upstream.headers.get("content-length");
+  if (length && /^\d{1,9}$/.test(length) && Number(length) <= row.file_size_bytes)
+    responseHeaders.set("Content-Length", length);
+  const contentRange = upstream.headers.get("content-range");
+  if (contentRange && /^bytes \d+-\d+\/\d+$/.test(contentRange))
+    responseHeaders.set("Content-Range", contentRange);
+  return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
+}
+
+export async function publicVideoDerivative(
+  params: unknown,
+  request: Request,
+  forcedVariant?: "video-poster" | "thumbnail",
+) {
+  const parsed = z
+    .object({ assetId: z.uuid(), variant: z.enum(["poster", "thumbnail"]).optional() })
+    .safeParse(params);
+  if (!parsed.success || !videoPublicationEnabled()) return new Response(null, { status: 404 });
+  const variant =
+    forcedVariant ??
+    (parsed.data.variant === "poster"
+      ? "video-poster"
+      : parsed.data.variant === "thumbnail"
+        ? "thumbnail"
+        : "video-stream");
+  try {
+    const delivery = await readVideoDelivery(parsed.data.assetId, variant);
+    return delivery
+      ? await streamPrivateVideoDerivative(delivery, request)
+      : new Response(null, { status: 404 });
+  } catch {
+    return new Response(null, { status: 404, headers: { "Cache-Control": "private, no-store" } });
+  }
+}
+
+export async function publicVideoCaption(params: unknown) {
+  const parsed = z.object({ assetId: z.uuid(), trackId: z.uuid() }).safeParse(params);
+  if (!parsed.success || !videoPublicationEnabled()) return new Response(null, { status: 404 });
+  try {
+    const rows = z
+      .array(
+        z.object({
+          language_tag: z.string().regex(/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/),
+          label: z.string().min(1).max(80),
+          is_default: z.boolean(),
+          webvtt_content: z.string().max(maximumWebVttBytes),
+        }),
+      )
+      .max(1)
+      .parse(
+        await trustedVideoRpc("media_video_public_caption_content", {
+          p_asset: parsed.data.assetId,
+          p_track: parsed.data.trackId,
+        }),
+      );
+    const row = rows[0];
+    if (!row) return new Response(null, { status: 404 });
+    return new Response(row.webvtt_content, {
+      headers: {
+        "Content-Type": "text/vtt; charset=utf-8",
+        "Cache-Control": "private, no-store, max-age=0",
+        "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'",
+      },
+    });
+  } catch {
+    return new Response(null, { status: 404, headers: { "Cache-Control": "private, no-store" } });
+  }
+}
+
+export async function publishedPropertyVideos(propertyId: string) {
+  if (!videoPublicationEnabled()) return [];
+  const property = z.uuid().safeParse(propertyId);
+  if (!property.success) return [];
+  const rows = z
+    .array(
+      z.object({
+        asset_id: z.uuid(),
+        property_id: z.uuid(),
+        unit_id: z.uuid().nullable(),
+        title: z.string().max(180),
+        description: z.string().max(2000),
+        position: z.number().int().nonnegative(),
+        width: z.number().int().positive(),
+        height: z.number().int().positive(),
+        duration_ms: z.number().int().positive(),
+        muted_autoplay: z.boolean(),
+        poster_ready: z.boolean(),
+        caption_tracks: z
+          .array(
+            z.object({
+              track_id: z.uuid(),
+              language_tag: z.string(),
+              label: z.string(),
+              is_default: z.boolean(),
+            }),
+          )
+          .max(16),
+      }),
+    )
+    .max(250)
+    .parse(
+      await trustedVideoRpc("media_video_public_gallery_all", {
+        p_property: propertyId,
+      }),
+    );
+  return rows.map((row) => ({
+    assetId: row.asset_id,
+    propertyId: row.property_id,
+    unitId: row.unit_id,
+    title: row.title,
+    description: row.description,
+    position: row.position,
+    width: row.width,
+    height: row.height,
+    durationMs: row.duration_ms,
+    mutedAutoplay: row.muted_autoplay,
+    src: `/api/public/videos/${row.asset_id}`,
+    poster: row.poster_ready ? `/api/public/videos/${row.asset_id}/poster` : undefined,
+    captions: row.caption_tracks.map((track) => ({
+      id: track.track_id,
+      languageTag: track.language_tag,
+      label: track.label,
+      isDefault: track.is_default,
+      src: `/api/public/videos/${row.asset_id}/captions/${track.track_id}`,
+    })),
+  }));
+}
+
+export async function adminVideoPlaybackUrl(caller: Caller, input: unknown) {
+  await requireStaff(caller, "properties");
+  requireFreshAal2(caller);
+  if (!videoPublicationEnabled()) throw new Error("Video playback is not enabled.");
+  const request = z.object({ assetId: z.uuid() }).parse(input);
+  const row = await readVideoDelivery(request.assetId, "video-stream", caller.userId);
+  if (!row) throw new Error("The private processed video is not available.");
+  const signed = await propertyMediaStorageClient()
+    .storage.from(row.bucket)
+    .createSignedUrl(row.object_path, 60);
+  if (signed.error || !signed.data?.signedUrl)
+    throw new Error("The private video preview is unavailable.");
+  const url = new URL(signed.data.signedUrl);
+  const configured = new URL(process.env["SUPABASE_URL"] ?? "");
+  if (url.origin !== configured.origin)
+    throw new Error("The private video preview endpoint could not be verified.");
+  return { url: signed.data.signedUrl, expiresInSeconds: 60 };
 }
 
 export async function retryPropertyVideoProcessing(caller: Caller, input: unknown) {

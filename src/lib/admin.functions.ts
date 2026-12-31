@@ -21,6 +21,13 @@ import {
   confirmPropertyVideoUpload,
   listPropertyVideos,
   retryPropertyVideoProcessing,
+  listVideoCaptions,
+  saveVideoCaption,
+  removeVideoCaption,
+  publishPropertyVideo,
+  unpublishPropertyVideo,
+  replacePropertyVideo,
+  adminVideoPlaybackUrl,
 } from "./media.server";
 import { reportFilter } from "./reports";
 import { report } from "./reports.server";
@@ -161,6 +168,78 @@ export const retryPropertyVideoProcessingFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(z.object({ assetId: z.uuid() }))
   .handler(({ context, data }) => retryPropertyVideoProcessing(context, data));
+
+export const getVideoCaptionTracksFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(z.object({ assetId: z.uuid() }))
+  .handler(({ context, data }) => listVideoCaptions(context, data));
+export const saveVideoCaptionFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    z.object({
+      propertyId: z.uuid(),
+      unitId: z.uuid().optional(),
+      assetId: z.uuid(),
+      trackId: z.uuid().optional(),
+      expectedVersion: z.number().int().nonnegative().default(0),
+      languageTag: z.string().min(2).max(35),
+      label: z.string().min(1).max(80),
+      isDefault: z.boolean(),
+      content: z
+        .string()
+        .min(1)
+        .max(128 * 1024),
+    }),
+  )
+  .handler(({ context, data }) => saveVideoCaption(context, data));
+export const removeVideoCaptionFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    z.object({
+      assetId: z.uuid(),
+      trackId: z.uuid(),
+      expectedVersion: z.number().int().positive(),
+    }),
+  )
+  .handler(({ context, data }) => removeVideoCaption(context, data));
+export const publishPropertyVideoFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    z.object({
+      assetId: z.uuid(),
+      expectedUpdatedAt: z.iso.datetime({ offset: true }),
+      mutedAutoplay: z.boolean().default(false),
+    }),
+  )
+  .handler(({ context, data }) => publishPropertyVideo(context, data));
+export const unpublishPropertyVideoFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    z.object({
+      assetId: z.uuid(),
+      expectedUpdatedAt: z.iso.datetime({ offset: true }),
+      archive: z.boolean().default(false),
+    }),
+  )
+  .handler(({ context, data }) => unpublishPropertyVideo(context, data));
+export const replacePropertyVideoFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    z.object({
+      propertyId: z.uuid(),
+      unitId: z.uuid().optional(),
+      oldAssetId: z.uuid(),
+      newAssetId: z.uuid(),
+      expectedOldUpdatedAt: z.iso.datetime({ offset: true }),
+      expectedNewUpdatedAt: z.iso.datetime({ offset: true }),
+      mutedAutoplay: z.boolean().optional(),
+    }),
+  )
+  .handler(({ context, data }) => replacePropertyVideo(context, data));
+export const getAdminVideoPlaybackUrlFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(z.object({ assetId: z.uuid() }))
+  .handler(({ context, data }) => adminVideoPlaybackUrl(context, data));
 
 export const getStaff = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants, createReadStream } from "node:fs";
+import sharp from "sharp";
 import {
   access,
   chmod,
@@ -8,6 +9,7 @@ import {
   mkdir,
   mkdtemp,
   open,
+  readFile,
   realpath,
   rename,
   stat,
@@ -15,7 +17,7 @@ import {
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 
 export const videoProcessingProfile = {
-  version: "v1",
+  version: "v2-watermarked-favicon",
   maximumInputBytes: 25 * 1024 * 1024,
   // Proposal 039 fixes the private property-images bucket at the same per-object limit.
   maximumOutputBytes: 25 * 1024 * 1024,
@@ -29,6 +31,16 @@ export const videoProcessingProfile = {
   maximumTemporaryBytes: 128 * 1024 * 1024,
   maximumPosterEdge: 1280,
   maximumThumbnailEdge: 480,
+} as const;
+
+export const videoWatermarkProfile = {
+  version: "my-urban-staycation-favicon-v1",
+  assetSha256Hex: "21b77937db7a1e4ec12a304eb9ad4f748cfb5d8dcba56fb609d054752f8f4a86",
+  opacity: 0.84,
+  sizeRatio: 0.12,
+  minimumSizePixels: 24,
+  maximumSizePixels: 160,
+  safeMarginRatio: 0.035,
 } as const;
 
 const pinnedBuildFragment = "n9.1-69-g8cae55430e";
@@ -102,6 +114,7 @@ export type VideoDerivative = {
 };
 
 export type VideoInspection = {
+  processing_profile: typeof videoProcessingProfile.version;
   container: "mp4" | "mov" | "webm";
   video_codec: string;
   audio_codec: string | null;
@@ -111,6 +124,14 @@ export type VideoInspection = {
   duration_ms: number;
   frame_rate: number;
   rotation_degrees: number;
+  watermark?: {
+    profile: typeof videoWatermarkProfile.version;
+    asset_sha256_hex: typeof videoWatermarkProfile.assetSha256Hex;
+    opacity: typeof videoWatermarkProfile.opacity;
+    size_ratio: typeof videoWatermarkProfile.sizeRatio;
+    safe_margin_ratio: typeof videoWatermarkProfile.safeMarginRatio;
+    position: "bottom-right";
+  };
 };
 
 type ProbeStream = {
@@ -583,8 +604,48 @@ export async function inspectAndGenerateVideo(
   const videoPath = join(realWorkDir, "video.webm.part");
   const posterPath = join(realWorkDir, "poster.jpg.part");
   const thumbnailPath = join(realWorkDir, "thumbnail.jpg.part");
-  const filter =
+  // Bundled worker deployments supply the absolute path explicitly because a
+  // bundled module's import.meta.url no longer points into the source tree.
+  const watermarkAsset =
+    process.env["VIDEO_WATERMARK_ASSET_PATH"] ??
+    new URL("../../public/favicon.svg", import.meta.url);
+  const logoBytes = await readFile(watermarkAsset);
+  const logoSha256 = createHash("sha256").update(logoBytes).digest("hex");
+  if (logoSha256 !== videoWatermarkProfile.assetSha256Hex)
+    throw toolError("watermark_brand_asset_digest_mismatch", false, true);
+  const normalizedShortEdge = Math.min(sourceInspection.width, sourceInspection.height);
+  const watermarkSize = Math.max(
+    videoWatermarkProfile.minimumSizePixels,
+    Math.min(
+      videoWatermarkProfile.maximumSizePixels,
+      Math.round(normalizedShortEdge * videoWatermarkProfile.sizeRatio),
+    ),
+  );
+  const raster = await sharp(logoBytes)
+    .resize(watermarkSize, watermarkSize, {
+      fit: "contain",
+      background: { r: 0, g: 0, b: 0, alpha: 0 },
+    })
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  for (let index = 3; index < raster.data.length; index += 4)
+    raster.data[index] = Math.round(raster.data[index]! * videoWatermarkProfile.opacity);
+  const watermarkPath = join(realWorkDir, "brand-watermark.png");
+  await sharp(raster.data, {
+    raw: { width: raster.info.width, height: raster.info.height, channels: 4 },
+  })
+    .png({ compressionLevel: 9, adaptiveFiltering: false, palette: false })
+    .toFile(watermarkPath);
+  const watermarkBytes = (await stat(watermarkPath)).size;
+  if (
+    watermarkBytes < 32 ||
+    inputInfo.size + watermarkBytes >= videoProcessingProfile.maximumTemporaryBytes
+  )
+    throw toolError("temporary_storage_limit", false, true);
+  const scaleFilter =
     "scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2";
+  const filter = `[0:v:0]${scaleFilter}[base];[1:v:0]format=rgba[mark];[base][mark]overlay=x=W-w-W*${videoWatermarkProfile.safeMarginRatio}:y=H-h-H*${videoWatermarkProfile.safeMarginRatio}:shortest=1,format=yuv420p[outv]`;
   const videoArgs = [
     "-nostdin",
     "-hide_banner",
@@ -602,8 +663,16 @@ export async function inspectAndGenerateVideo(
     "1",
     "-i",
     realInput,
+    "-loop",
+    "1",
+    "-framerate",
+    "1",
+    "-i",
+    watermarkPath,
+    "-filter_complex_threads",
+    "1",
     "-map",
-    "0:v:0",
+    "[outv]",
     "-map",
     "0:a:0?",
     "-sn",
@@ -614,7 +683,7 @@ export async function inspectAndGenerateVideo(
     "-1",
     "-fflags",
     "+bitexact",
-    "-vf",
+    "-filter_complex",
     filter,
     "-c:v",
     "libvpx-vp9",
@@ -644,7 +713,7 @@ export async function inspectAndGenerateVideo(
     String(
       Math.min(
         videoProcessingProfile.maximumOutputBytes,
-        videoProcessingProfile.maximumTemporaryBytes - inputInfo.size,
+        videoProcessingProfile.maximumTemporaryBytes - inputInfo.size - watermarkBytes,
       ),
     ),
     "-f",
@@ -692,7 +761,7 @@ export async function inspectAndGenerateVideo(
   const videoBytes = (await stat(videoPath)).size;
   if (
     videoBytes > videoProcessingProfile.maximumOutputBytes ||
-    inputInfo.size + videoBytes > videoProcessingProfile.maximumTemporaryBytes
+    inputInfo.size + watermarkBytes + videoBytes > videoProcessingProfile.maximumTemporaryBytes
   )
     throw toolError("temporary_storage_limit", false, true);
 
@@ -700,7 +769,8 @@ export async function inspectAndGenerateVideo(
     Math.max(outputDuration * 0.1, 0.05),
     Math.max(0.05, outputDuration - 0.05),
   );
-  const posterBudget = videoProcessingProfile.maximumTemporaryBytes - inputInfo.size - videoBytes;
+  const posterBudget =
+    videoProcessingProfile.maximumTemporaryBytes - inputInfo.size - watermarkBytes - videoBytes;
   if (posterBudget <= 0) throw toolError("temporary_storage_limit", false, true);
   const posterArgs = [
     "-nostdin",
@@ -745,11 +815,16 @@ export async function inspectAndGenerateVideo(
   const posterBytes = (await stat(posterPath)).size;
   if (
     posterBytes > videoProcessingProfile.maximumOutputBytes ||
-    inputInfo.size + videoBytes + posterBytes > videoProcessingProfile.maximumTemporaryBytes
+    inputInfo.size + watermarkBytes + videoBytes + posterBytes >
+      videoProcessingProfile.maximumTemporaryBytes
   )
     throw toolError("temporary_storage_limit", false, true);
   const thumbnailBudget =
-    videoProcessingProfile.maximumTemporaryBytes - inputInfo.size - videoBytes - posterBytes;
+    videoProcessingProfile.maximumTemporaryBytes -
+    inputInfo.size -
+    watermarkBytes -
+    videoBytes -
+    posterBytes;
   if (thumbnailBudget <= 0) throw toolError("temporary_storage_limit", false, true);
   const thumbnailArgs = [
     "-nostdin",
@@ -794,7 +869,8 @@ export async function inspectAndGenerateVideo(
 
   const outputFiles = [videoPath, posterPath, thumbnailPath] as const;
   const outputStats = await Promise.all(outputFiles.map((path) => stat(path)));
-  const totalTemporary = inputInfo.size + outputStats.reduce((sum, item) => sum + item.size, 0);
+  const totalTemporary =
+    inputInfo.size + watermarkBytes + outputStats.reduce((sum, item) => sum + item.size, 0);
   if (totalTemporary > videoProcessingProfile.maximumTemporaryBytes)
     throw toolError("temporary_storage_limit", false, true);
   const videoMetadata = await hashFile(videoPath);
@@ -890,9 +966,18 @@ export async function inspectAndGenerateVideo(
   return {
     inspection: {
       ...sourceInspection,
+      processing_profile: videoProcessingProfile.version,
       width,
       height,
       duration_ms: Math.round(outputDuration * 1000),
+      watermark: {
+        profile: videoWatermarkProfile.version,
+        asset_sha256_hex: videoWatermarkProfile.assetSha256Hex,
+        opacity: videoWatermarkProfile.opacity,
+        size_ratio: videoWatermarkProfile.sizeRatio,
+        safe_margin_ratio: videoWatermarkProfile.safeMarginRatio,
+        position: "bottom-right",
+      },
     } satisfies VideoInspection,
     artifacts,
     temporaryBytes: totalTemporary,

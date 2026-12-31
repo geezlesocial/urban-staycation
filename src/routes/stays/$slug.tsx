@@ -6,6 +6,7 @@ import {
   BedDouble,
   Check,
   Clock,
+  Film,
   Heart,
   MapPin,
   Share2,
@@ -33,6 +34,7 @@ import { compact, parseStaySearch, type StaySearch } from "@/lib/search-params";
 import { DisplayMoney } from "@/components/currency/DisplayMoney";
 import { propertyMedia } from "@/lib/property-media";
 import { PropertyMedia } from "@/components/stays/PropertyMedia";
+import { VideoPlayer } from "@/components/media/VideoPlayer";
 
 export const Route = createFileRoute("/stays/$slug")({
   validateSearch: parseStaySearch,
@@ -78,35 +80,68 @@ export const Route = createFileRoute("/stays/$slug")({
 
 function Gallery({ stay }: { stay: Stay }) {
   const [open, setOpen] = useState<number | null>(null);
-  const images = stay.images;
+  const mediaItems = [
+    ...stay.images.map((image) => ({ kind: "image" as const, url: image.url, alt: image.alt })),
+    ...stay.videos.map((video) => ({
+      kind: "video" as const,
+      assetId: video.assetId,
+      src: video.src,
+      poster: video.poster,
+      alt: video.title || video.description || `${stay.name} property video`,
+      captions: video.captions,
+      mutedAutoplay: video.mutedAutoplay,
+      durationMs: video.durationMs,
+    })),
+  ];
   return (
     <>
       <div
         className="flex snap-x snap-mandatory gap-2 overflow-x-auto rounded-2xl md:grid md:h-[30rem] md:grid-cols-4 md:grid-rows-2 md:overflow-hidden"
         aria-label="Photos and videos"
       >
-        {images.slice(0, 5).map((img, i) =>
-          propertyMedia(img.url).kind === "image" ? (
+        {mediaItems.slice(0, 5).map((item, i) =>
+          item.kind === "image" ? (
             <button
-              key={img.url}
+              key={item.url}
               type="button"
               onClick={() => setOpen(i)}
-              aria-label={`Open photo ${i + 1} of ${images.length}: ${img.alt}`}
+              aria-label={`Open photo ${i + 1} of ${mediaItems.length}: ${item.alt}`}
               className={`relative aspect-[4/3] w-[86%] shrink-0 snap-center overflow-hidden bg-muted md:aspect-auto md:w-auto ${i === 0 ? "md:col-span-2 md:row-span-2" : ""}`}
             >
               <PropertyMedia
-                src={img.url}
-                alt={img.alt}
+                src={item.url}
+                alt={item.alt}
                 loading={i === 0 ? "eager" : "lazy"}
                 className="h-full w-full object-cover transition-transform duration-500 hover:scale-105"
               />
             </button>
           ) : (
             <div
-              key={img.url}
+              key={item.assetId}
               className={`relative aspect-video w-[86%] shrink-0 snap-center overflow-hidden rounded-xl bg-muted md:aspect-auto md:w-auto ${i === 0 ? "md:col-span-2 md:row-span-2" : ""}`}
             >
-              <PropertyMedia src={img.url} alt={img.alt} className="h-full w-full" />
+              <button
+                type="button"
+                onClick={() => setOpen(i)}
+                aria-label={`Play ${item.alt}`}
+                className="relative h-full min-h-32 w-full bg-navy text-left"
+              >
+                {item.poster ? (
+                  <img
+                    src={item.poster}
+                    alt=""
+                    loading="lazy"
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <span className="absolute inset-0 grid place-items-center text-white">
+                    <Film aria-hidden="true" />
+                  </span>
+                )}
+                <span className="absolute bottom-2 left-2 rounded bg-navy/85 px-2 py-1 text-xs text-white">
+                  Video
+                </span>
+              </button>
             </div>
           ),
         )}
@@ -115,22 +150,33 @@ function Gallery({ stay }: { stay: Stay }) {
         <DialogContent className="max-w-5xl border-0 bg-navy p-2 text-navy-foreground sm:p-4">
           <DialogTitle className="sr-only">Photos and videos of {stay.name}</DialogTitle>
           <DialogDescription className="sr-only">
-            Swipe or use the arrows to move between listing media.
+            Use the arrows or keyboard controls to move between listing media.
           </DialogDescription>
           <Carousel opts={{ startIndex: open ?? 0, loop: true }} className="mx-auto w-full">
             <CarouselContent>
-              {images.map((img) => (
-                <CarouselItem key={img.url}>
-                  <figure>
-                    <PropertyMedia
-                      src={img.url}
-                      alt={img.alt}
-                      className="max-h-[78vh] w-full rounded-lg object-contain"
+              {mediaItems.map((item) => (
+                <CarouselItem key={item.kind === "image" ? item.url : item.assetId}>
+                  {item.kind === "image" ? (
+                    <figure>
+                      <PropertyMedia
+                        src={item.url}
+                        alt={item.alt}
+                        className="max-h-[78vh] w-full rounded-lg object-contain"
+                      />
+                      <figcaption className="mt-2 text-center text-sm opacity-80">
+                        {item.alt}
+                      </figcaption>
+                    </figure>
+                  ) : (
+                    <VideoPlayer
+                      src={item.src}
+                      poster={item.poster}
+                      alt={item.alt}
+                      captions={item.captions}
+                      mutedAutoplay={item.mutedAutoplay}
+                      className="max-h-[78vh]"
                     />
-                    <figcaption className="mt-2 text-center text-sm opacity-80">
-                      {img.alt}
-                    </figcaption>
-                  </figure>
+                  )}
                 </CarouselItem>
               ))}
             </CarouselContent>
@@ -151,19 +197,34 @@ function UnitGallery({
   propertyCover: string | null;
 }) {
   const [open, setOpen] = useState(false);
-  const hasUnitPhotos = unit.gallery.length > 0;
-  const images = hasUnitPhotos
-    ? unit.gallery
+  const hasUnitMedia = unit.gallery.length > 0 || unit.videos.length > 0;
+  const images = hasUnitMedia
+    ? unit.gallery.map((image) => ({ kind: "image" as const, ...image }))
     : propertyCover
       ? [
           {
+            kind: "image" as const,
             url: propertyCover,
             alt: `${unit.name} — property-level photo`,
             title: "Property photo",
           },
         ]
       : [];
-  const cover = unit.coverImage ? images.find((image) => image.url === unit.coverImage) : images[0];
+  const mediaItems = [
+    ...images,
+    ...unit.videos.map((video) => ({
+      kind: "video" as const,
+      assetId: video.assetId,
+      src: video.src,
+      poster: video.poster,
+      alt: video.title || video.description || `${unit.name} video`,
+      captions: video.captions,
+      mutedAutoplay: video.mutedAutoplay,
+    })),
+  ];
+  const cover = unit.coverImage
+    ? mediaItems.find((item) => item.kind === "image" && item.url === unit.coverImage)
+    : mediaItems[0];
   if (!cover)
     return (
       <p className="mt-3 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
@@ -176,46 +237,70 @@ function UnitGallery({
         type="button"
         className="mt-3 grid w-full gap-1 text-left"
         onClick={() => setOpen(true)}
-        aria-label={`Open ${hasUnitPhotos ? "unit" : "property-level fallback"} photos for ${unit.name}`}
+        aria-label={`Open ${hasUnitMedia ? "unit gallery" : "property-level fallback photo"} for ${unit.name}`}
       >
-        <PropertyMedia
-          src={cover.url}
-          alt={cover.alt}
-          loading="lazy"
-          className="aspect-[16/9] w-full rounded-xl object-cover"
-        />
+        {cover.kind === "image" ? (
+          <PropertyMedia
+            src={cover.url}
+            alt={cover.alt}
+            loading="lazy"
+            className="aspect-[16/9] w-full rounded-xl object-cover"
+          />
+        ) : (
+          <span className="relative grid aspect-[16/9] w-full place-items-center overflow-hidden rounded-xl bg-navy text-white">
+            {cover.poster && (
+              <img
+                src={cover.poster}
+                alt=""
+                loading="lazy"
+                className="absolute inset-0 h-full w-full object-cover"
+              />
+            )}
+            <Film className="relative z-10 h-8 w-8" aria-hidden="true" />
+          </span>
+        )}
         <span className="text-xs text-muted-foreground">
-          {hasUnitPhotos
-            ? `${unit.gallery.length} unit photo${unit.gallery.length === 1 ? "" : "s"}`
+          {hasUnitMedia
+            ? `${unit.gallery.length} unit photo${unit.gallery.length === 1 ? "" : "s"}${unit.videos.length ? ` · ${unit.videos.length} video${unit.videos.length === 1 ? "" : "s"}` : ""}`
             : "Property-level photo · not a unit-specific image"}
         </span>
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-5xl border-0 bg-navy p-2 text-navy-foreground sm:p-4">
           <DialogTitle>
-            {hasUnitPhotos ? `${unit.name} photos` : `${unit.name} · property-level fallback`}
+            {hasUnitMedia ? `${unit.name} gallery` : `${unit.name} · property-level fallback`}
           </DialogTitle>
           <DialogDescription>
-            {hasUnitPhotos
-              ? "Published images attached to this unit."
+            {hasUnitMedia
+              ? "Published images and videos attached to this active unit."
               : "This image belongs to the property, not specifically to this unit."}
           </DialogDescription>
-          <Carousel opts={{ loop: images.length > 1 }} className="mx-auto w-full">
+          <Carousel opts={{ loop: mediaItems.length > 1 }} className="mx-auto w-full">
             <CarouselContent>
-              {images.map((image) => (
-                <CarouselItem key={image.url}>
-                  <figure>
-                    <PropertyMedia
-                      src={image.url}
-                      alt={image.alt}
-                      className="max-h-[75vh] w-full rounded-lg object-contain"
+              {mediaItems.map((item) => (
+                <CarouselItem key={item.kind === "image" ? item.url : item.assetId}>
+                  {item.kind === "image" ? (
+                    <figure>
+                      <PropertyMedia
+                        src={item.url}
+                        alt={item.alt}
+                        className="max-h-[75vh] w-full rounded-lg object-contain"
+                      />
+                      <figcaption className="mt-2 text-center text-sm">{item.alt}</figcaption>
+                    </figure>
+                  ) : (
+                    <VideoPlayer
+                      src={item.src}
+                      poster={item.poster}
+                      alt={item.alt}
+                      captions={item.captions}
+                      mutedAutoplay={item.mutedAutoplay}
                     />
-                    <figcaption className="mt-2 text-center text-sm">{image.alt}</figcaption>
-                  </figure>
+                  )}
                 </CarouselItem>
               ))}
             </CarouselContent>
-            {images.length > 1 && (
+            {mediaItems.length > 1 && (
               <>
                 <CarouselPrevious className="left-2 text-foreground" />
                 <CarouselNext className="right-2 text-foreground" />
