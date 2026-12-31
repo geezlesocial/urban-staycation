@@ -413,7 +413,10 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
               if (moduleIndex >= 0) return "<node_modules>/" + path.slice(moduleIndex + 14);
               return "<path>/" + path.split(/[\\/]/).at(-1);
             })
-            .replace(/(password|secret|token|authorization|key)\s*[:=]\s*[^\s,;]+/gi, "$1=<redacted>")
+            .replace(
+              /(password|secret|token|authorization|key)\s*[:=]\s*[^\s,;]+/gi,
+              "$1=<redacted>",
+            )
             .replace(/\s+/g, " ")
             .slice(0, 180);
         }
