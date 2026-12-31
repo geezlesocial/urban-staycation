@@ -1,9 +1,11 @@
 import { strict as assert } from "node:assert";
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID, createHmac, randomBytes, createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { setTimeout as wait } from "node:timers/promises";
 import postgres from "postgres";
@@ -162,16 +164,52 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
   const workerUser = process.env.VIDEO_WORKER_TEST_USER?.trim();
   // The browser and asynchronous worker share a per-UID RLIMIT_NPROC on Linux.
   // CI supplies a dedicated non-root identity, matching the deployed systemd unit.
-  const command = workerUser ? "sudo" : "bun";
   const bunExecutable = workerUser
     ? execFileSync("which", ["bun"], { encoding: "utf8" }).trim()
     : "bun";
+  let workerEnvironmentDirectory;
+  let workerEnvironmentFile;
+  if (workerUser) {
+    workerEnvironmentDirectory = mkdtempSync(join(tmpdir(), "urban-video-worker-env-"));
+    chmodSync(workerEnvironmentDirectory, 0o711);
+    workerEnvironmentFile = join(workerEnvironmentDirectory, "worker-env.json");
+    writeFileSync(workerEnvironmentFile, JSON.stringify(workerEnvironment), {
+      encoding: "utf8",
+      flag: "wx",
+      mode: 0o600,
+    });
+    try {
+      execFileSync("sudo", ["-n", "chown", workerUser, workerEnvironmentFile], {
+        stdio: "ignore",
+      });
+    } catch (error) {
+      rmSync(workerEnvironmentDirectory, { force: true, recursive: true });
+      throw error;
+    }
+  }
+  const workerLauncher =
+    "import json,os,sys; env=json.load(open(sys.argv[1], encoding='utf-8')); " +
+    "os.execve(sys.argv[2], [sys.argv[2], *sys.argv[3:]], env)";
+  const command = workerUser ? "sudo" : "bun";
   const args = workerUser
-    ? ["-n", "-E", "--user", workerUser, "--", bunExecutable, "scripts/video-processing-worker.ts"]
+    ? [
+        "-n",
+        "--user",
+        workerUser,
+        "--",
+        "python3",
+        "-c",
+        workerLauncher,
+        workerEnvironmentFile,
+        bunExecutable,
+        "scripts/video-processing-worker.ts",
+      ]
     : ["scripts/video-processing-worker.ts"];
   const child = spawn(command, args, {
     cwd: new URL("../", import.meta.url),
-    env: workerEnvironment,
+    env: workerUser
+      ? { PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin" }
+      : workerEnvironment,
     stdio: ["ignore", "pipe", "pipe"],
   });
   return await new Promise((resolve, reject) => {
@@ -234,6 +272,8 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (workerEnvironmentDirectory)
+        rmSync(workerEnvironmentDirectory, { force: true, recursive: true });
       if (error) {
         if (child.exitCode === null) child.kill("SIGKILL");
         reject(error);
