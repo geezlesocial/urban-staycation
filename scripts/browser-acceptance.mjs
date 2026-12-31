@@ -1499,49 +1499,38 @@ try {
           "Select unit video files",
           "The video file picker must be reachable by keyboard focus.",
         );
-        const silentVideoBytes = await panel.evaluate(async () => {
-          if (!globalThis.MediaRecorder || !HTMLCanvasElement.prototype.captureStream)
-            throw new Error("This browser does not support the synthetic silent-video fixture.");
-          const canvas = document.createElement("canvas");
-          canvas.width = 64;
-          canvas.height = 64;
-          const context = canvas.getContext("2d");
-          if (!context) throw new Error("Could not initialize the synthetic video canvas.");
-          const stream = canvas.captureStream(8);
-          const mimeType = "video/webm;codecs=vp8";
-          if (!MediaRecorder.isTypeSupported(mimeType)) {
-            for (const track of stream.getTracks()) track.stop();
-            throw new Error("The browser does not support synthetic VP8/WebM recording.");
-          }
-          const recorder = new MediaRecorder(stream, { mimeType });
-          const chunks = [];
-          recorder.addEventListener("dataavailable", (event) => {
-            if (event.data.size > 0) chunks.push(event.data);
-          });
-          const stopped = new Promise((resolve, reject) => {
-            recorder.addEventListener("stop", resolve, { once: true });
-            recorder.addEventListener("error", reject, { once: true });
-          });
-          recorder.start(100);
-          const start = performance.now();
-          while (performance.now() - start < 900) {
-            context.fillStyle = "#050505";
-            context.fillRect(0, 0, canvas.width, canvas.height);
-            context.fillStyle = "#007d77";
-            context.fillRect(Math.floor((performance.now() - start) % 48), 20, 16, 16);
-            await new Promise((resolve) => requestAnimationFrame(resolve));
-          }
-          recorder.stop();
-          await stopped;
-          for (const track of stream.getTracks()) track.stop();
-          const blob = new Blob(chunks, { type: "video/webm" });
-          const bytes = new Uint8Array(await blob.arrayBuffer());
-          let binary = "";
-          for (let offset = 0; offset < bytes.length; offset += 8192)
-            binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
-          return btoa(binary);
-        });
-        const syntheticVideo = Buffer.from(silentVideoBytes, "base64");
+        assert(
+          process.env.FFMPEG_BIN,
+          "The pinned FFmpeg binary is required for the browser fixture.",
+        );
+        const syntheticVideo = execFileSync(
+          process.env.FFMPEG_BIN,
+          [
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=64x64:rate=8",
+            "-t",
+            "1.5",
+            "-an",
+            "-c:v",
+            "libvpx-vp9",
+            "-deadline",
+            "realtime",
+            "-cpu-used",
+            "8",
+            "-threads",
+            "1",
+            "-f",
+            "webm",
+            "pipe:1",
+          ],
+          { timeout: 90_000, maxBuffer: 25 * 1024 * 1024, windowsHide: true },
+        );
         assert(syntheticVideo.length > 16 && syntheticVideo.length <= 25 * 1024 * 1024);
         await videoFilePicker.setInputFiles({
           name: "browser-unit-silent-walkthrough.webm",
