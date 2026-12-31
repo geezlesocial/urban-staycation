@@ -145,19 +145,44 @@ let diagnostic = "";
 async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
   if (!hardenedContract) return null;
   assert(process.env.FFMPEG_BIN && process.env.FFPROBE_BIN, "Pinned media tools are required.");
-  const child = spawn("bun", ["scripts/video-processing-worker.ts"], {
+  const workerEnvironment = {
+    PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin",
+    HOME: "/tmp",
+    TMPDIR: "/tmp",
+    LANG: "C",
+    LC_ALL: "C",
+    URBAN_ENV: "test",
+    SUPABASE_URL: apiUrl,
+    PROPERTY_MEDIA_SERVICE_ROLE_KEY: serviceRoleKey,
+    PROPERTY_MEDIA_CREDENTIAL_APPROVED: "true",
+    VIDEO_WORKER_ENABLED: "true",
+    VIDEO_WORKER_PROFILE: "v1",
+    VIDEO_WORKER_FFMPEG_BUILD: "n9.1-69-g8cae55430e",
+    VIDEO_WORKER_ID: "ci-synthetic-video-worker",
+    FFMPEG_BIN: process.env.FFMPEG_BIN,
+    FFPROBE_BIN: process.env.FFPROBE_BIN,
+    FFMPEG_SHA256: process.env.FFMPEG_SHA256,
+    FFPROBE_SHA256: process.env.FFPROBE_SHA256,
+    PRLIMIT_BIN: "/usr/bin/prlimit",
+  };
+  const workerUser = process.env.VIDEO_WORKER_TEST_USER?.trim();
+  // The browser and asynchronous worker share a per-UID RLIMIT_NPROC on Linux.
+  // CI supplies a dedicated non-root identity, matching the deployed systemd unit.
+  const command = workerUser ? "sudo" : "bun";
+  const args = workerUser
+    ? [
+        "-n",
+        "--user",
+        workerUser,
+        `--preserve-env=${Object.keys(workerEnvironment).join(",")}`,
+        "--",
+        "bun",
+        "scripts/video-processing-worker.ts",
+      ]
+    : ["scripts/video-processing-worker.ts"];
+  const child = spawn(command, args, {
     cwd: new URL("../", import.meta.url),
-    env: {
-      ...process.env,
-      URBAN_ENV: "test",
-      SUPABASE_URL: apiUrl,
-      PROPERTY_MEDIA_SERVICE_ROLE_KEY: serviceRoleKey,
-      PROPERTY_MEDIA_CREDENTIAL_APPROVED: "true",
-      VIDEO_WORKER_ENABLED: "true",
-      VIDEO_WORKER_PROFILE: "v1",
-      VIDEO_WORKER_FFMPEG_BUILD: "n9.1-69-g8cae55430e",
-      VIDEO_WORKER_ID: "ci-synthetic-video-worker",
-    },
+    env: workerEnvironment,
     stdio: ["ignore", "pipe", "pipe"],
   });
   return await new Promise((resolve, reject) => {

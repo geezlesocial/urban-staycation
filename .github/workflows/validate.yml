@@ -95,8 +95,12 @@ jobs:
           bun run --cwd apps/mobile typecheck
           bun run --cwd apps/mobile test
           bun run --cwd apps/mobile config:check
+      - name: Prepare isolated synthetic video worker account
+        run: sudo -n useradd --system --no-create-home --shell /usr/sbin/nologin myurban-video-ci
       - name: Isolated browser acceptance
         timeout-minutes: 20
+        env:
+          VIDEO_WORKER_TEST_USER: myurban-video-ci
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/urban-stage"
