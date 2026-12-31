@@ -224,17 +224,31 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
       copyFileSync(bunExecutable, accessibleBunExecutable, constants.COPYFILE_EXCL);
       chmodSync(accessibleBunExecutable, 0o755);
       lifecycle.bundle = join(lifecycle.directory, "video-processing-worker.js");
-      execFileSync(
-        bunExecutable,
-        [
-          "build",
-          "scripts/video-processing-worker.ts",
-          "--target=bun",
-          "--outfile",
-          lifecycle.bundle,
-        ],
-        { cwd: process.cwd(), stdio: "ignore" },
-      );
+      try {
+        execFileSync(
+          bunExecutable,
+          [
+            "build",
+            "scripts/video-processing-worker.ts",
+            "--target=bun",
+            "--outfile",
+            lifecycle.bundle,
+          ],
+          { cwd: process.cwd(), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+        );
+      } catch (error) {
+        const output = [error?.stderr, error?.stdout]
+          .map((value) => (Buffer.isBuffer(value) ? value.toString("utf8") : String(value ?? "")))
+          .join("\n");
+        const diagnostic = output
+          .split(/\r?\n/)
+          .filter((line) => /^\s*error:/i.test(line))
+          .map((line) => line.replace(/(?:[A-Za-z]:\\|\/)[^\s:]+/g, "<path>").trim())
+          .join(" ")
+          .slice(0, 500);
+        const failure = diagnostic || `exit_${error?.status ?? "unknown"}`;
+        throw new Error(`Synthetic video worker bundling failed (${failure}).`);
+      }
       chmodSync(lifecycle.bundle, 0o644);
       bunExecutable = accessibleBunExecutable;
       workerEnvironment.HOME = lifecycle.home;
