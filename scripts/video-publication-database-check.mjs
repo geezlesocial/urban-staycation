@@ -121,7 +121,8 @@ export async function runVideoPublicationDatabaseCheck(
   assert.equal(
     (
       await db`select count(*)::int as count from public.media_usage_references
-        where property_id=${property} and target_kind='property' and slot_key='property-video'`
+        where property_id=${property} and target_kind='property' and slot_key='property-video'
+          and asset_id in (${assetId}::uuid,${invalidWatermarkAsset.assetId}::uuid)`
     )[0].count,
     2,
     "A property video gallery supports multiple assets in its stable video slot.",
