@@ -209,6 +209,7 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
     directory: undefined,
     home: undefined,
     cache: undefined,
+    bundle: undefined,
     environmentFile: undefined,
   };
   if (workerUser) {
@@ -222,6 +223,19 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
       const accessibleBunExecutable = join(lifecycle.directory, "bun");
       copyFileSync(bunExecutable, accessibleBunExecutable, constants.COPYFILE_EXCL);
       chmodSync(accessibleBunExecutable, 0o755);
+      lifecycle.bundle = join(lifecycle.directory, "video-processing-worker.js");
+      execFileSync(
+        bunExecutable,
+        [
+          "build",
+          "scripts/video-processing-worker.ts",
+          "--target=bun",
+          "--outfile",
+          lifecycle.bundle,
+        ],
+        { cwd: process.cwd(), stdio: "ignore" },
+      );
+      chmodSync(lifecycle.bundle, 0o644);
       bunExecutable = accessibleBunExecutable;
       workerEnvironment.HOME = lifecycle.home;
       workerEnvironment.XDG_CACHE_HOME = lifecycle.cache;
@@ -247,10 +261,9 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
         "except Exception:",
         "    code='worker_environment_file_invalid'",
         "else:",
-        "    root,script,bun=sys.argv[2:]",
-        "    if not os.access(root, os.R_OK|os.X_OK): code='worker_workspace_access_denied'",
-        "    elif not os.access(script, os.R_OK): code='worker_source_read_denied'",
-        "    elif not os.access(os.path.join(root,'node_modules'), os.R_OK|os.X_OK): code='worker_dependencies_access_denied'",
+        "    root,bundle,bun=sys.argv[2:]",
+        "    if not os.access(root, os.R_OK|os.X_OK): code='worker_runtime_directory_access_denied'",
+        "    elif not os.access(bundle, os.R_OK): code='worker_bundle_read_denied'",
         "    else:",
         "        try:",
         "            result=subprocess.run([bun,'--version'], cwd=root, env=env, capture_output=True, timeout=10)",
@@ -271,8 +284,8 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
           "-c",
           workerPreflight,
           lifecycle.environmentFile,
-          process.cwd(),
-          join(process.cwd(), "scripts", "video-processing-worker.ts"),
+          lifecycle.directory,
+          lifecycle.bundle,
           bunExecutable,
         ],
         { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
@@ -321,11 +334,11 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
         workerLauncher,
         lifecycle.environmentFile,
         bunExecutable,
-        "scripts/video-processing-worker.ts",
+        lifecycle.bundle,
       ]
     : ["scripts/video-processing-worker.ts"];
   const child = spawn(command, args, {
-    cwd: new URL("../", import.meta.url),
+    cwd: workerUser ? lifecycle.directory : new URL("../", import.meta.url),
     env: workerUser
       ? { PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin" }
       : workerEnvironment,
