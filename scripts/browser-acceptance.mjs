@@ -139,6 +139,7 @@ async function waitForConfirmationLink(email) {
   throw new Error("Synthetic registration confirmation email did not arrive in Mailpit.");
 }
 let browser, server, videoWorker, database, rateServer;
+const videoWorkerFailureCategories = new Map();
 let step = "isolation checks";
 let diagnostic = "";
 async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
@@ -162,6 +163,7 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
   return await new Promise((resolve, reject) => {
     let settled = false;
     let pending = "";
+    let logBuffer = "";
     const timer = setTimeout(
       () => finish(new Error("Synthetic video worker readiness timed out.")),
       30_000,
@@ -176,7 +178,33 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
       } else resolve(child);
     };
     child.stdout.on("data", (chunk) => {
-      pending = (pending + chunk.toString("utf8")).slice(-4096);
+      const text = chunk.toString("utf8");
+      pending = (pending + text).slice(-4096);
+      logBuffer = (logBuffer + text).slice(-8192);
+      const lines = logBuffer.split(/\r?\n/);
+      logBuffer = lines.pop() ?? "";
+      for (const line of lines) {
+        try {
+          const event = JSON.parse(line);
+          if (
+            event.event === "video_job_failed" &&
+            typeof event.job_id === "string" &&
+            [
+              "resource_limit",
+              "decoder_failure",
+              "encoder_failure",
+              "filesystem_failure",
+              "other_tool_failure",
+            ].includes(event.diagnostic_category)
+          ) {
+            videoWorkerFailureCategories.set(event.job_id, event.diagnostic_category);
+            while (videoWorkerFailureCategories.size > 16)
+              videoWorkerFailureCategories.delete(videoWorkerFailureCategories.keys().next().value);
+          }
+        } catch {
+          // Worker output is not surfaced unless it matches the fixed diagnostic event schema.
+        }
+      }
       if (pending.includes('"event":"video_worker_ready"')) finish(null);
     });
     child.stderr.on("data", () => {});
@@ -1555,6 +1583,7 @@ try {
           videoRows = await database`
             select a.id,a.object_path,a.file_size_bytes::int as file_size_bytes,a.sha256_hex,a.visibility,
               a.publication_status,a.processing_status,j.status as job_status,
+              j.id as job_id,
               j.safe_error_code as safe_error_code,
               r.target_kind,r.unit_id,r.slot_key,
               (select count(*)::int from public.media_derivatives d where d.asset_id=a.id) as derivative_count
@@ -1565,12 +1594,17 @@ try {
               and a.unit_id=${primaryUnit}
             order by a.created_at desc limit 1
           `;
-          if (videoRows.length && videoRows[0].job_status === "failed")
+          if (videoRows.length && videoRows[0].job_status === "failed") {
+            await wait(100);
+            const diagnosticCategory = videoWorkerFailureCategories.get(videoRows[0].job_id);
             throw new Error(
               "The real synthetic video worker rejected the generated browser fixture (safe code: " +
                 (videoRows[0].safe_error_code ?? "unavailable") +
+                "; diagnostic category: " +
+                (diagnosticCategory ?? "unavailable") +
                 ").",
             );
+          }
           if (
             videoRows.length &&
             videoRows[0].processing_status === "ready" &&

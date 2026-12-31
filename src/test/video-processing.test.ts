@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseVideoFrameRate } from "@/lib/video-processing";
+import { classifyVideoToolDiagnostic, parseVideoFrameRate } from "@/lib/video-processing";
 
 describe("video frame-rate parsing", () => {
   it("parses valid rational frame rates", () => {
@@ -13,4 +13,20 @@ describe("video frame-rate parsing", () => {
       expect(Number.isNaN(parseVideoFrameRate(value))).toBe(true);
     },
   );
+});
+
+describe("video tool diagnostic redaction", () => {
+  it.each([
+    ["pthread_create failed: Resource temporarily unavailable", "resource_limit"],
+    ["Error while decoding stream #0:0: Invalid data found", "decoder_failure"],
+    ["Unknown encoder 'libvpx-vp9'", "encoder_failure"],
+    ["No space left on device: /private/job/source.upload", "filesystem_failure"],
+    ["unrecognized output from tool /private/job/source.upload", "other_tool_failure"],
+  ] as const)("classifies bounded tool diagnostics without returning content", (input, expected) => {
+    expect(classifyVideoToolDiagnostic(input)).toBe(expected);
+  });
+
+  it("returns no category when a tool failure has no diagnostic", () => {
+    expect(classifyVideoToolDiagnostic(undefined)).toBeNull();
+  });
 });

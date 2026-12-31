@@ -49,6 +49,37 @@ export class VideoProcessingError extends Error {
   }
 }
 
+export type VideoToolDiagnosticCategory =
+  | "resource_limit"
+  | "decoder_failure"
+  | "encoder_failure"
+  | "filesystem_failure"
+  | "other_tool_failure";
+
+/**
+ * Reduce bounded FFmpeg/FFprobe stderr to a fixed operational category. Raw tool
+ * output can contain paths or media-controlled text and must not enter worker logs.
+ */
+export function classifyVideoToolDiagnostic(
+  diagnostic: string | undefined,
+): VideoToolDiagnosticCategory | null {
+  if (!diagnostic) return null;
+  const value = diagnostic.toLowerCase();
+  if (
+    /resource temporarily unavailable|cannot allocate memory|failed to create thread|pthread_create|out of memory/.test(
+      value,
+    )
+  )
+    return "resource_limit";
+  if (/error while decoding|failed to decode|invalid data found|ebml header parsing failed/.test(value))
+    return "decoder_failure";
+  if (/unknown encoder|encoder .* not found|error initializing output stream/.test(value))
+    return "encoder_failure";
+  if (/no space left on device|permission denied|error opening output|read-only file system/.test(value))
+    return "filesystem_failure";
+  return "other_tool_failure";
+}
+
 export type VideoDerivative = {
   variant: "video-stream" | "video-poster" | "thumbnail";
   filename: "video.webm" | "poster.jpg" | "thumbnail.jpg";

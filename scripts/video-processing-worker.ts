@@ -15,6 +15,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   createVideoJobDirectory,
+  classifyVideoToolDiagnostic,
   inspectAndGenerateVideo,
   sha256File,
   verifyVideoToolchain,
@@ -131,16 +132,46 @@ function derivativePath(job: ClaimedVideoJob, derivative: VideoDerivative) {
 
 function safeFailure(error: unknown) {
   if (error instanceof VideoProcessingError)
-    return { code: error.code, retryable: error.retryable, rejected: error.rejected };
+    return {
+      code: error.code,
+      retryable: error.retryable,
+      rejected: error.rejected,
+      diagnostic_category: classifyVideoToolDiagnostic(error.diagnostic),
+    };
   if (error instanceof Error && error.message === "video_storage_download_failed")
-    return { code: "storage_download_failed", retryable: true, rejected: false };
+    return {
+      code: "storage_download_failed",
+      retryable: true,
+      rejected: false,
+      diagnostic_category: null,
+    };
   if (error instanceof Error && error.message === "video_storage_write_failed")
-    return { code: "storage_write_failed", retryable: true, rejected: false };
+    return {
+      code: "storage_write_failed",
+      retryable: true,
+      rejected: false,
+      diagnostic_category: null,
+    };
   if (error instanceof Error && error.message === "video_storage_write_verification_failed")
-    return { code: "storage_write_verification_failed", retryable: true, rejected: false };
+    return {
+      code: "storage_write_verification_failed",
+      retryable: true,
+      rejected: false,
+      diagnostic_category: null,
+    };
   if (error instanceof Error && error.message === "video_storage_object_conflict")
-    return { code: "storage_object_conflict", retryable: false, rejected: true };
-  return { code: "worker_processing_failed", retryable: true, rejected: false };
+    return {
+      code: "storage_object_conflict",
+      retryable: false,
+      rejected: true,
+      diagnostic_category: null,
+    };
+  return {
+    code: "worker_processing_failed",
+    retryable: true,
+    rejected: false,
+    diagnostic_category: null,
+  };
 }
 
 async function verifiedDownload(client: WorkerRpcClient, job: ClaimedVideoJob, path: string) {
@@ -410,7 +441,12 @@ async function processClaim(
       console.warn(JSON.stringify({ event: "video_failure_report_deferred", job_id: job.job_id }));
     }
     console.warn(
-      JSON.stringify({ event: "video_job_failed", job_id: job.job_id, code: failure.code }),
+      JSON.stringify({
+        event: "video_job_failed",
+        job_id: job.job_id,
+        code: failure.code,
+        diagnostic_category: failure.diagnostic_category ?? null,
+      }),
     );
   } finally {
     await rm(directory.path, { recursive: true, force: true });
