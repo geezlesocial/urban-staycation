@@ -165,11 +165,11 @@ export async function runVideoPublicationDatabaseCheck(
   const [{ updated_at: firstPropertyVideoAt }] = await db`select public.media_video_publish(
     ${manager}::uuid,${assetId}::uuid,
     (select updated_at from public.media_assets where id=${assetId}),false
-  ) as updated_at`;
+  )::text as updated_at`;
   const [{ updated_at: secondPropertyVideoAt }] = await db`select public.media_video_publish(
     ${manager}::uuid,${invalidWatermarkAsset.assetId}::uuid,
     (select updated_at from public.media_assets where id=${invalidWatermarkAsset.assetId}),false
-  ) as updated_at`;
+  )::text as updated_at`;
   const multiplePropertyVideos = await db`select asset_id,"position"
     from public.media_video_public_gallery(${property}::uuid,null::uuid)`;
   assert.deepEqual(
@@ -273,7 +273,7 @@ export async function runVideoPublicationDatabaseCheck(
 
   const [{ updated_at: publishedAt }] = await db`select public.media_video_publish(
     ${manager}::uuid,${assetId}::uuid,
-    (select updated_at from public.media_assets where id=${assetId}),true) as updated_at`;
+    (select updated_at from public.media_assets where id=${assetId}),true)::text as updated_at`;
   const publicDelivery = await db`select bucket,object_path,mime_type
     from public.media_video_public_delivery(${assetId}::uuid,'video-stream')`;
   assert.equal(publicDelivery.length, 1);
@@ -285,7 +285,7 @@ export async function runVideoPublicationDatabaseCheck(
   const [{ updated_at: unitPublishedAt }] = await db`select public.media_video_publish(
     ${manager}::uuid,${unitAsset.assetId}::uuid,
     (select updated_at from public.media_assets where id=${unitAsset.assetId}),false
-  ) as updated_at`;
+  )::text as updated_at`;
   const allPublicVideos = await db`select asset_id,property_id,unit_id
     from public.media_video_public_gallery_all(${property}::uuid)`;
   assert.deepEqual(
@@ -358,7 +358,7 @@ export async function runVideoPublicationDatabaseCheck(
     "An incorrect expected version cannot replace the published video.",
   );
   const replacementResult = (
-    await db`select old_updated_at,new_updated_at from public.media_video_replace(
+    await db`select old_updated_at::text,new_updated_at::text from public.media_video_replace(
       ${manager}::uuid,${assetId}::uuid,${publishedAt},${replacementAsset.assetId}::uuid,
       (select updated_at from public.media_assets where id=${replacementAsset.assetId}),true)`
   )[0];
@@ -414,7 +414,8 @@ export async function runVideoPublicationDatabaseCheck(
     "An unrelated authenticated identity cannot revoke or mutate another property's publication.",
   );
   const [{ updated_at: unpublishedAt }] = await db`select public.media_video_unpublish(
-    ${manager}::uuid,${replacementAsset.assetId}::uuid,${replacementResult.new_updated_at},false) as updated_at`;
+    ${manager}::uuid,${replacementAsset.assetId}::uuid,${replacementResult.new_updated_at},false
+  )::text as updated_at`;
   assert.equal(
     (
       await db`select count(*)::int as count from public.media_video_public_delivery(
