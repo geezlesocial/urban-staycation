@@ -134,7 +134,7 @@ async function boundedChild(
       // RLIMIT_NPROC is per real UID and counts threads across that UID. Keep
       // bounded headroom for shared CI accounts; the deployed systemd unit has
       // the stricter cgroup TasksMax=40 limit for the dedicated worker user.
-      "--nproc=1024",
+      "--nproc=128",
       "--",
       executable,
       ...args,
@@ -545,8 +545,6 @@ export async function inspectAndGenerateVideo(
     "explode",
     "-threads:v",
     "1",
-    "-threads:a",
-    "1",
     "-filter_threads",
     "1",
     "-i",
@@ -583,8 +581,6 @@ export async function inspectAndGenerateVideo(
     "35",
     "-c:a",
     "libopus",
-    "-threads:a",
-    "1",
     "-flags:a",
     "+bitexact",
     "-b:a",
