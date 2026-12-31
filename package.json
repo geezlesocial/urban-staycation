@@ -21,7 +21,25 @@
     "rolldown": "1.2.1",
     "shell-quote": ">=1.11.0",
     "cross-spawn": "7.1.2",
-    "plist": "5.2.2"
+    "plist": "5.2.2",
+    "@eslint/eslintrc": {
+      "js-yaml": "4.3.3"
+    },
+    "@expo/xcpretty": {
+      "js-yaml": "4.3.3"
+    },
+    "xmlbuilder2": {
+      "js-yaml": "4.3.3"
+    },
+    "@expo/cli": {
+      "ws": "8.23.2"
+    },
+    "@tanstack/devtools-event-bus": {
+      "ws": "8.23.2"
+    },
+    "metro": {
+      "ws": "8.23.2"
+    }
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",
