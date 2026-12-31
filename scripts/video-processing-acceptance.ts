@@ -598,7 +598,7 @@ try {
   );
   await rejectInput(extremeAspect, "video_aspect_ratio_rejected");
 
-  const rotated = join(root, "rotated.mp4");
+  const rotatedBase = join(root, "rotated-base.mp4");
   await encode(
     [
       "-f",
@@ -609,14 +609,36 @@ try {
       "1",
       "-c:v",
       "mpeg4",
-      "-metadata:s:v:0",
-      "rotate=90",
       "-movflags",
       "+faststart",
       "-f",
       "mp4",
     ],
-    rotated,
+    rotatedBase,
+  );
+  const rotated = join(root, "rotated.mp4");
+  await execFileAsync(
+    ffmpeg!,
+    [
+      "-nostdin",
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-y",
+      "-display_rotation:v:0",
+      "90",
+      "-i",
+      rotatedBase,
+      "-map",
+      "0:v:0",
+      "-c:v",
+      "copy",
+      "-an",
+      "-f",
+      "mp4",
+      rotated,
+    ],
+    { timeout: 90_000, maxBuffer: 128 * 1024, windowsHide: true },
   );
   const rotatedWork = await createVideoJobDirectory(root);
   const rotatedInput = join(rotatedWork.path, "source.upload");
