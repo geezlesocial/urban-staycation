@@ -238,6 +238,50 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
           stdio: "ignore",
         },
       );
+      const workerPreflight = [
+        "import errno,json,os,subprocess,sys",
+        "try:",
+        "    with open(sys.argv[1], encoding='utf-8') as source: env=json.load(source)",
+        "except OSError as error:",
+        "    code='worker_environment_file_permission_denied' if error.errno==errno.EACCES else 'worker_environment_file_unavailable'",
+        "except Exception:",
+        "    code='worker_environment_file_invalid'",
+        "else:",
+        "    root,script,bun=sys.argv[2:]",
+        "    if not os.access(root, os.R_OK|os.X_OK): code='worker_workspace_access_denied'",
+        "    elif not os.access(script, os.R_OK): code='worker_source_read_denied'",
+        "    elif not os.access(os.path.join(root,'node_modules'), os.R_OK|os.X_OK): code='worker_dependencies_access_denied'",
+        "    else:",
+        "        try:",
+        "            result=subprocess.run([bun,'--version'], cwd=root, env=env, capture_output=True, timeout=10)",
+        "            code='worker_preflight_ready' if result.returncode==0 else 'worker_bun_runtime_check_failed'",
+        "        except PermissionError: code='worker_bun_runtime_permission_denied'",
+        "        except FileNotFoundError: code='worker_bun_runtime_path_missing'",
+        "        except Exception: code='worker_bun_runtime_check_failed'",
+        "print(json.dumps({'event':'video_worker_preflight','code':code}))",
+      ].join("\n");
+      const preflightOutput = execFileSync(
+        "sudo",
+        [
+          "-n",
+          "--user",
+          workerUser,
+          "--",
+          "python3",
+          "-c",
+          workerPreflight,
+          lifecycle.environmentFile,
+          process.cwd(),
+          join(process.cwd(), "scripts", "video-processing-worker.ts"),
+          bunExecutable,
+        ],
+        { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+      );
+      const preflight = JSON.parse(preflightOutput.trim());
+      assert(
+        preflight.event === "video_worker_preflight" && preflight.code === "worker_preflight_ready",
+        `Synthetic video worker preflight failed (${preflight.code ?? "invalid_result"}).`,
+      );
     } catch (error) {
       try {
         cleanupWorkerEnvironment(lifecycle);
