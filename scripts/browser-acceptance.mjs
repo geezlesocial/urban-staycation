@@ -289,7 +289,8 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
       stderrLogBuffer = captureFailureEvents(stderrLogBuffer, chunk.toString("utf8"));
     });
     child.once("error", () => finish(new Error("Synthetic video worker could not start.")));
-    child.once("exit", (code) => {
+    // Wait for stdio to drain before reading the worker's safe structured stop code.
+    child.once("close", (code) => {
       if (!settled)
         finish(
           new Error(
