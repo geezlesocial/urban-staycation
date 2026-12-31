@@ -343,8 +343,16 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
           startupFailureCode = "video_worker_account_missing";
         else if (lowerText.includes("command not found"))
           startupFailureCode = "worker_launcher_not_found";
-        else if (lowerText.includes("permission denied") || lowerText.includes("eacces"))
-          startupFailureCode = "worker_startup_permission_denied";
+        else if (lowerText.includes("unable to execute") && lowerText.includes("permission denied"))
+          startupFailureCode = "worker_launcher_exec_permission_denied";
+        else if (lowerText.includes("permission denied") || lowerText.includes("eacces")) {
+          const deniedOperation = lowerText.match(
+            /eacces:\s*permission denied,\s*(open|mkdir|scandir|spawn|access|rename|unlink|chdir|execve)\b/,
+          );
+          startupFailureCode = deniedOperation
+            ? `worker_${deniedOperation[1]}_permission_denied`
+            : "worker_startup_permission_denied";
+        }
         else if (lowerText.includes("no such file or directory") || lowerText.includes("enoent"))
           startupFailureCode = "worker_startup_path_missing";
         else if (
