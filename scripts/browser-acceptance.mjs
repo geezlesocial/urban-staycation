@@ -1428,9 +1428,6 @@ try {
 
         step = "synthetic silent unit video upload and private inspection queue";
         const videoPanel = unitGallery.getByRole("region", { name: "Private video intake" });
-        await videoPanel
-          .getByRole("button", { name: "Upload reviewed videos" })
-          .waitFor({ state: "visible" });
         const silentVideoBytes = await panel.evaluate(async () => {
           if (!globalThis.MediaRecorder || !HTMLCanvasElement.prototype.captureStream)
             throw new Error("This browser does not support the synthetic silent-video fixture.");
@@ -1486,7 +1483,11 @@ try {
         await videoPanel
           .getByLabel("Video description for browser-unit-silent-walkthrough.webm")
           .fill("Generated in isolated disposable browser acceptance.");
-        await videoPanel.getByRole("button", { name: "Upload reviewed videos" }).click();
+        const reviewUploadButton = videoPanel.getByRole("button", {
+          name: "Upload reviewed videos",
+        });
+        await reviewUploadButton.waitFor({ state: "visible" });
+        await reviewUploadButton.click();
         let videoRows = [];
         for (let attempt = 0; attempt < 45; attempt += 1) {
           videoRows = await database`
