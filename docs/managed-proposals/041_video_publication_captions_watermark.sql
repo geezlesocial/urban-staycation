@@ -124,7 +124,7 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
       AND job.result_metadata #>> '{processing_profile}'='v2-watermarked-favicon'
       AND job.result_metadata #>> '{watermark,profile}'='my-urban-staycation-favicon-v1'
       AND job.result_metadata #>> '{watermark,asset_sha256_hex}'=
-        '21b77937db7a1e4ec12a304eb9ad4f748cfb5d8dcba56fb609d054752f8f4a86'
+        '65b2deabc2027c3f5c6e95c64c43ef3b712174ffeb7829197c3a0e4c75dd701c'
       AND job.result_metadata #>> '{watermark,position}'='bottom-right'
       AND job.result_metadata #>> '{watermark,opacity}'='0.84'
       AND job.result_metadata #>> '{watermark,size_ratio}'='0.12'

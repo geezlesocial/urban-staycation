@@ -2046,7 +2046,7 @@ try {
         assert.equal(videoRow.result_metadata.processing_profile, "v2-watermarked-favicon");
         assert.deepEqual(videoRow.result_metadata.watermark, {
           profile: "my-urban-staycation-favicon-v1",
-          asset_sha256_hex: "21b77937db7a1e4ec12a304eb9ad4f748cfb5d8dcba56fb609d054752f8f4a86",
+          asset_sha256_hex: "65b2deabc2027c3f5c6e95c64c43ef3b712174ffeb7829197c3a0e4c75dd701c",
           opacity: 0.84,
           size_ratio: 0.12,
           safe_margin_ratio: 0.035,

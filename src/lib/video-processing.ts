@@ -35,7 +35,7 @@ export const videoProcessingProfile = {
 
 export const videoWatermarkProfile = {
   version: "my-urban-staycation-favicon-v1",
-  assetSha256Hex: "21b77937db7a1e4ec12a304eb9ad4f748cfb5d8dcba56fb609d054752f8f4a86",
+  assetSha256Hex: "65b2deabc2027c3f5c6e95c64c43ef3b712174ffeb7829197c3a0e4c75dd701c",
   opacity: 0.84,
   sizeRatio: 0.12,
   minimumSizePixels: 24,
@@ -610,7 +610,10 @@ export async function inspectAndGenerateVideo(
   const watermarkAsset =
     process.env["VIDEO_WATERMARK_ASSET_PATH"] ??
     new URL("../../public/favicon.svg", import.meta.url);
-  const logoBytes = await readFile(watermarkAsset);
+  const logoBytes = Buffer.from(
+    (await readFile(watermarkAsset)).toString("utf8").replace(/\r\n/g, "\n"),
+    "utf8",
+  );
   const logoSha256 = createHash("sha256").update(logoBytes).digest("hex");
   if (logoSha256 !== videoWatermarkProfile.assetSha256Hex)
     throw toolError("watermark_brand_asset_digest_mismatch", false, true);

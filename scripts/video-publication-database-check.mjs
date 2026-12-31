@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 
-const watermarkSha = "21b77937db7a1e4ec12a304eb9ad4f748cfb5d8dcba56fb609d054752f8f4a86";
+const watermarkSha = "65b2deabc2027c3f5c6e95c64c43ef3b712174ffeb7829197c3a0e4c75dd701c";
 const caption = "WEBVTT\n\n00:00:00.000 --> 00:00:01.500\nA quiet synthetic room tour.\n";
 
 export async function runVideoPublicationDatabaseCheck(

@@ -269,7 +269,9 @@ try {
   });
   assert.equal(
     await readFile(new URL("../public/favicon.svg", import.meta.url)).then((bytes) =>
-      createHash("sha256").update(bytes).digest("hex"),
+      createHash("sha256")
+        .update(Buffer.from(bytes.toString("utf8").replace(/\r\n/g, "\n"), "utf8"))
+        .digest("hex"),
     ),
     videoWatermarkProfile.assetSha256Hex,
     "The watermark profile pins the exact approved brand asset bytes.",
