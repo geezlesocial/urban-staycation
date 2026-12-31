@@ -970,8 +970,9 @@ try {
     160,
   );
   const portraitStream = rotatedResult.artifacts.find((asset) => asset.variant === "video-stream")!;
+  const portraitSampleTimes = [0.25, (rotatedResult.inspection.duration_ms / 1000) * 0.75];
   const portraitGoldPixels = await Promise.all(
-    [0.25, 1.5].map((timeSeconds) =>
+    portraitSampleTimes.map((timeSeconds) =>
       countVisibleWatermarkGoldPixels(
         portraitStream.localPath,
         rotatedWork.path,
