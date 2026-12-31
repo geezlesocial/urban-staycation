@@ -131,6 +131,10 @@ async function boundedChild(
       "--as=536870912",
       "--cpu=120",
       "--fsize=134217728",
+      // FFmpeg libraries otherwise inherit an 8 MiB pthread stack on many
+      // Linux runners. A 4 MiB child stack keeps thread creation inside the
+      // existing address-space ceiling without raising any resource limit.
+      "--stack=4194304",
       // RLIMIT_NPROC is per real UID and counts threads across that UID. Keep
       // bounded headroom for shared CI accounts; the deployed systemd unit has
       // the stricter cgroup TasksMax=40 limit for the dedicated worker user.

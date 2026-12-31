@@ -100,6 +100,8 @@ async function logLinuxProcessBudget(fixture: string) {
       acceptance_process_threads: ownThreads,
       parent_process_limit_soft_hard: processLimit ?? "unavailable",
       ffmpeg_child_nproc_soft_hard: "128/128",
+      ffmpeg_child_stack_soft_hard_bytes: "4194304/4194304",
+      ffmpeg_child_address_space_soft_hard_bytes: "536870912/536870912",
       cgroup_pids_current: pidsCurrent.trim(),
       cgroup_pids_maximum: pidsMaximum.trim(),
     }),
