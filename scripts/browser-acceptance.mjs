@@ -2068,8 +2068,7 @@ try {
           "Browser roles cannot enumerate derivative catalog rows.",
         );
         await videoPanel.getByText("Private · queued for inspection").waitFor();
-        await videoPanel.getByText(/^Ready for publication review\b/)
-          .waitFor({ timeout: 15_000 });
+        await videoPanel.getByText(/^Ready for publication review\b/).waitFor({ timeout: 15_000 });
         await panel.reload({ waitUntil: "domcontentloaded" });
         const refreshedPropertyPanel = panel
           .locator("details")
@@ -2084,7 +2083,8 @@ try {
         const refreshedVideoPanel = refreshedUnitEditor.getByRole("region", {
           name: "Private video intake",
         });
-        await refreshedVideoPanel.getByText(/^Ready for publication review\b/)
+        await refreshedVideoPanel
+          .getByText(/^Ready for publication review\b/)
           .waitFor({ timeout: 15_000 });
         assert.equal(
           await refreshedVideoPanel.locator("video").count(),
