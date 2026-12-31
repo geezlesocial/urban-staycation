@@ -64,7 +64,8 @@ BEGIN
       AND pg_catalog.pg_get_expr(i.indpred,i.indrelid)=
         '((target_kind = ''property''::text) AND (slot_key = ''property-video''::text))'
   ) THEN
-    RAISE EXCEPTION 'VIDEO_PUBLICATION_PROPERTY_GALLERY_INDEX_MISMATCH';
+    RAISE EXCEPTION 'VIDEO_PUBLICATION_PROPERTY_GALLERY_INDEX_MISMATCH: %',
+      pg_catalog.pg_get_indexdef('public.media_usage_property_video_gallery_idx'::regclass);
   END IF;
   IF to_regclass('public.media_usage_unit_video_gallery_idx') IS NULL THEN
     EXECUTE 'CREATE INDEX media_usage_unit_video_gallery_idx
@@ -82,7 +83,8 @@ BEGIN
       AND pg_catalog.pg_get_expr(i.indpred,i.indrelid)=
         '((target_kind = ''unit''::text) AND (slot_key = ''unit-video''::text))'
   ) THEN
-    RAISE EXCEPTION 'VIDEO_PUBLICATION_UNIT_GALLERY_INDEX_MISMATCH';
+    RAISE EXCEPTION 'VIDEO_PUBLICATION_UNIT_GALLERY_INDEX_MISMATCH: %',
+      pg_catalog.pg_get_indexdef('public.media_usage_unit_video_gallery_idx'::regclass);
   END IF;
 END
 $video_gallery_slots$;
