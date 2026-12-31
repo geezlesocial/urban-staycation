@@ -670,8 +670,7 @@ export async function inspectAndGenerateVideo(
   const thumbnailProbe = await probeDerivative(tools.ffprobePath, thumbnailPath, realWorkDir);
   const posterStream = posterProbe.streams?.find((stream) => stream.codec_type === "video");
   const thumbnailStream = thumbnailProbe.streams?.find((stream) => stream.codec_type === "video");
-  const posterFormatValid =
-    posterProbe.format?.format_name?.split(",").includes("image2") === true;
+  const posterFormatValid = posterProbe.format?.format_name?.split(",").includes("image2") === true;
   const thumbnailFormatValid =
     thumbnailProbe.format?.format_name?.split(",").includes("image2") === true;
   const posterCodecValid = posterStream?.codec_name === "mjpeg";
@@ -682,12 +681,7 @@ export async function inspectAndGenerateVideo(
     `poster_codec_mjpeg=${posterCodecValid}`,
     `thumbnail_codec_mjpeg=${thumbnailCodecValid}`,
   ].join(";");
-  if (
-    !posterFormatValid ||
-    !thumbnailFormatValid ||
-    !posterCodecValid ||
-    !thumbnailCodecValid
-  ) {
+  if (!posterFormatValid || !thumbnailFormatValid || !posterCodecValid || !thumbnailCodecValid) {
     throw new VideoProcessingError(
       "video_poster_verification_failed",
       false,
