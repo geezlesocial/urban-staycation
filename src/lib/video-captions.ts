@@ -19,6 +19,10 @@ function timestampMilliseconds(value: string) {
   return ((hours * 60 + minutes) * 60 + seconds) * 1000 + milliseconds;
 }
 
+function containsMarkupOrLink(value: string) {
+  return /[<>]/.test(value) || /(?:https?:|javascript:|data:|vbscript:)/i.test(value);
+}
+
 export function validateCaptionMetadata(input: {
   languageTag: string;
   label: string;
@@ -63,7 +67,8 @@ export async function validateWebVtt(
   const content = decoded.replace(/\r\n/g, "\n");
   if (content.includes("\r") || content.includes("\0") || !/^WEBVTT\n/.test(content))
     throw new Error("The file must be a valid UTF-8 WebVTT document.");
-  if (/[<>]/.test(content) || /(?:https?:|javascript:|data:|vbscript:)/i.test(content))
+  const header = content.split(/\n[ \t]*\n/, 1)[0] ?? "";
+  if (containsMarkupOrLink(header))
     throw new Error("Caption markup and links are not accepted; use plain-text cues.");
   const blocks = content
     .split(/\n[ \t]*\n/)
@@ -88,6 +93,10 @@ export async function validateWebVtt(
       lines.slice(timingIndex + 1).some((line) => !line.trim())
     )
       throw new Error("Each caption cue needs valid timing and nonempty plain-text content.");
+    const identifier = timingIndex === 1 ? (lines[0] ?? "") : "";
+    const cueText = lines.slice(timingIndex + 1).join("\n");
+    if (containsMarkupOrLink(`${identifier}\n${cueText}`))
+      throw new Error("Caption markup and links are not accepted; use plain-text cues.");
     const [startRaw, endRaw] = (lines[timingIndex] ?? "").split(" --> ");
     const start = timestampMilliseconds(startRaw ?? "");
     const end = timestampMilliseconds((endRaw ?? "").split(/[ \t]/, 1)[0] ?? "");
