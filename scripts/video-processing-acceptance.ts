@@ -62,6 +62,7 @@ async function encode(args: string[], output: string) {
 
 type WatermarkPixelSample = {
   frameSize: [number, number];
+  frameChannels: number;
   expectedWatermarkBox: { left: number; top: number; size: number };
   regionGold: number;
   frameGold: number;
@@ -119,7 +120,11 @@ async function countVisibleWatermarkGoldPixels(
   const watermarkTop = Math.round(height - size - height * videoWatermarkProfile.safeMarginRatio);
   const left = Math.max(0, width - size - marginX - 2);
   const top = Math.max(0, height - size - marginY - 2);
-  const frame = await sharp(framePath).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const frame = await sharp(framePath)
+    .toColourspace("srgb")
+    .removeAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
   const region = await sharp(framePath)
     .extract({
       left,
@@ -127,9 +132,11 @@ async function countVisibleWatermarkGoldPixels(
       width: Math.min(size + 4, width - left),
       height: Math.min(size + 4, height - top),
     })
+    .toColourspace("srgb")
     .removeAlpha()
     .raw()
     .toBuffer();
+  assert.equal(frame.info.channels, 3, "Decoded watermark verification pixels must be RGB.");
   const isBrandGold = (red: number, green: number, blue: number) =>
     red >= 135 &&
     red <= 245 &&
@@ -183,6 +190,7 @@ async function countVisibleWatermarkGoldPixels(
   };
   return {
     frameSize: [frame.info.width, frame.info.height],
+    frameChannels: frame.info.channels,
     expectedWatermarkBox: { left: watermarkLeft, top: watermarkTop, size },
     regionGold: goldPixels,
     frameGold,
