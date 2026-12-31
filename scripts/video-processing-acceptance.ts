@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -55,6 +55,54 @@ async function encode(args: string[], output: string) {
       maxBuffer: 128 * 1024,
       windowsHide: true,
     },
+  );
+}
+
+async function logLinuxProcessBudget(fixture: string) {
+  if (process.platform !== "linux" || typeof process.getuid !== "function") return;
+  const procEntries = await readdir("/proc").catch(() => []);
+  let sameUidProcesses = 0;
+  let sameUidThreads = 0;
+  for (const pid of procEntries) {
+    if (!/^\d+$/.test(pid)) continue;
+    const status = await readFile(`/proc/${pid}/status`, "utf8").catch(() => "");
+    const uid = status.match(/^Uid:\s+(\d+)/m)?.[1];
+    const threads = status.match(/^Threads:\s+(\d+)/m)?.[1];
+    if (Number(uid) !== process.getuid() || !threads) continue;
+    sameUidProcesses += 1;
+    sameUidThreads += Number(threads);
+  }
+  const cgroup = (await readFile("/proc/self/cgroup", "utf8").catch(() => ""))
+    .split("\n")
+    .find((line) => line.startsWith("0::"))
+    ?.slice(3);
+  const cgroupDir = cgroup ? join("/sys/fs/cgroup", cgroup) : "/sys/fs/cgroup";
+  const [pidsCurrent, pidsMaximum, limits, ownStatus] = await Promise.all([
+    readFile(join(cgroupDir, "pids.current"), "utf8").catch(() => "unavailable"),
+    readFile(join(cgroupDir, "pids.max"), "utf8").catch(() => "unavailable"),
+    readFile("/proc/self/limits", "utf8").catch(() => ""),
+    readFile("/proc/self/status", "utf8").catch(() => ""),
+  ]);
+  const processLimit = limits
+    .split("\n")
+    .find((line) => line.startsWith("Max processes"))
+    ?.trim()
+    .split(/\s+/)
+    .slice(2, 4)
+    .join("/");
+  const ownThreads = ownStatus.match(/^Threads:\s+(\d+)/m)?.[1] ?? "unavailable";
+  console.info(
+    JSON.stringify({
+      event: "synthetic_video_process_budget",
+      fixture,
+      same_uid_visible_processes: sameUidProcesses,
+      same_uid_visible_threads: sameUidThreads,
+      acceptance_process_threads: ownThreads,
+      parent_process_limit_soft_hard: processLimit ?? "unavailable",
+      ffmpeg_child_nproc_soft_hard: "128/128",
+      cgroup_pids_current: pidsCurrent.trim(),
+      cgroup_pids_maximum: pidsMaximum.trim(),
+    }),
   );
 }
 
@@ -123,6 +171,7 @@ try {
   );
   const silentInput = join(silentWork.path, "source.upload");
   await copyFile(silent, silentInput);
+  await logLinuxProcessBudget("synthetic_silent_webm");
   let silentResult: Awaited<ReturnType<typeof inspectAndGenerateVideo>>;
   try {
     silentResult = await inspectAndGenerateVideo(silentInput, silentWork.path, {
@@ -420,6 +469,7 @@ try {
   const audioWork = await createVideoJobDirectory(root);
   const audioInput = join(audioWork.path, "source.upload");
   await copyFile(audio, audioInput);
+  await logLinuxProcessBudget("synthetic_audio_webm");
   const audioResult = await inspectAndGenerateVideo(audioInput, audioWork.path, {
     ffmpegPath: toolchain.ffmpegPath,
     ffprobePath: toolchain.ffprobePath,
