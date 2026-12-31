@@ -281,7 +281,7 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
         },
       );
       const workerPreflight = [
-        "import errno,json,os,re,subprocess,sys",
+        "import errno,json,os,pathlib,re,subprocess,sys",
         "try:",
         "    with open(sys.argv[1], encoding='utf-8') as source: env=json.load(source)",
         "except OSError as error:",
@@ -306,7 +306,8 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
         "        except Exception: code='worker_temp_root_check_failed'",
         "        else:",
         "          try:",
-        "            result=subprocess.run([bun,'--eval','await import(process.argv[2])','worker-preflight',bundle], cwd=root, env=env, capture_output=True, timeout=10)",
+        "            bundle_url=pathlib.Path(bundle).as_uri()",
+        "            result=subprocess.run([bun,'--eval','await import(process.argv[2])','worker-preflight',bundle_url], cwd=root, env=env, capture_output=True, timeout=10)",
         "            if result.returncode==0: code='worker_preflight_ready'",
         "            else:",
         "              output=(result.stderr or result.stdout).decode('utf-8','replace').lower()",
