@@ -1,7 +1,17 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants, createReadStream } from "node:fs";
-import { access, chmod, lstat, mkdir, mkdtemp, realpath, rename, stat } from "node:fs/promises";
+import {
+  access,
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  open,
+  realpath,
+  rename,
+  stat,
+} from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 
 export const videoProcessingProfile = {
@@ -24,7 +34,7 @@ export const videoProcessingProfile = {
 const pinnedBuildFragment = "n9.1-69-g8cae55430e";
 const videoCodecAllowlist = new Set(["av1", "h264", "hevc", "mpeg4", "vp8", "vp9"]);
 const audioCodecAllowlist = new Set(["aac", "mp3", "opus", "vorbis"]);
-const allowedContainerNames = new Set(["mov", "mp4", "matroska", "webm"]);
+const allowedContainerNames = new Set(["mov", "mp4"]);
 const allowedJpegDemuxerNames = new Set(["image2", "image2pipe", "jpeg_pipe"]);
 
 export class VideoProcessingError extends Error {
@@ -277,6 +287,69 @@ function safeRotation(stream: ProbeStream) {
   return (((quarterTurns * 90) % 360) + 360) % 360;
 }
 
+function readEbmlVint(
+  data: Buffer,
+  offset: number,
+  maximumLength: number,
+  preserveMarker: boolean,
+) {
+  const first = data[offset];
+  if (first === undefined) return null;
+  let marker = 0x80;
+  let length = 1;
+  while ((first & marker) === 0) {
+    marker >>>= 1;
+    length += 1;
+    if (marker === 0 || length > maximumLength) return null;
+  }
+  if (offset + length > data.length) return null;
+  let value = BigInt(preserveMarker ? first : first & (marker - 1));
+  for (let index = 1; index < length; index += 1)
+    value = (value << 8n) | BigInt(data[offset + index]!);
+  return { length, value };
+}
+
+async function readEbmlDocType(path: string): Promise<"webm" | "matroska" | null> {
+  const file = await open(path, "r");
+  try {
+    const prefix = Buffer.alloc(16 * 1024);
+    const { bytesRead } = await file.read(prefix, 0, prefix.length, 0);
+    const data = prefix.subarray(0, bytesRead);
+    const headerId = readEbmlVint(data, 0, 4, true);
+    const headerSize = headerId && readEbmlVint(data, headerId.length, 8, false);
+    if (!headerId || headerId.value !== 0x1a45dfa3n || !headerSize) return null;
+    const unknownSize = (1n << BigInt(headerSize.length * 7)) - 1n;
+    if (headerSize.value === unknownSize || headerSize.value > BigInt(data.length)) return null;
+    const payloadStart = headerId.length + headerSize.length;
+    const payloadEnd = payloadStart + Number(headerSize.value);
+    if (payloadEnd > data.length) return null;
+    let cursor = payloadStart;
+    while (cursor < payloadEnd) {
+      const elementId = readEbmlVint(data, cursor, 4, true);
+      const elementSize = elementId && readEbmlVint(data, cursor + elementId.length, 8, false);
+      if (!elementId || !elementSize) return null;
+      const unknownElementSize = (1n << BigInt(elementSize.length * 7)) - 1n;
+      if (
+        elementSize.value === unknownElementSize ||
+        elementSize.value > BigInt(Number.MAX_SAFE_INTEGER)
+      )
+        return null;
+      const contentStart = cursor + elementId.length + elementSize.length;
+      const contentEnd = contentStart + Number(elementSize.value);
+      if (contentEnd > payloadEnd) return null;
+      if (elementId.value === 0x4282n) {
+        if (elementSize.value < 1n || elementSize.value > 16n) return null;
+        const value = data.toString("ascii", contentStart, contentEnd);
+        return value === "webm" || value === "matroska" ? value : null;
+      }
+      cursor = contentEnd;
+    }
+    return null;
+  } finally {
+    await file.close();
+  }
+}
+
 async function inspectInput(
   ffprobePath: string,
   inputPath: string,
@@ -360,15 +433,22 @@ async function inspectInput(
     throw toolError("video_aspect_ratio_rejected", false, true);
   const formatNames = (result.format?.format_name ?? "").split(",");
   const majorBrand = result.format?.tags?.["major_brand"]?.trim().toLowerCase();
-  const container = formatNames.includes("webm")
-    ? "webm"
-    : formatNames.includes("mov") || formatNames.includes("mp4")
-      ? majorBrand === "qt" || majorBrand?.startsWith("qt ")
-        ? "mov"
-        : "mp4"
-      : null;
-  if (!container || !formatNames.some((name) => allowedContainerNames.has(name)))
-    throw toolError("video_container_unsupported", false, true);
+  const ebmlDocType = formatNames.some((name) => name === "matroska" || name === "webm")
+    ? await readEbmlDocType(inputPath)
+    : null;
+  const container =
+    ebmlDocType === "webm"
+      ? "webm"
+      : formatNames.includes("mov") || formatNames.includes("mp4")
+        ? majorBrand === "qt" || majorBrand?.startsWith("qt ")
+          ? "mov"
+          : "mp4"
+        : null;
+  const allowedFormat =
+    container === "webm"
+      ? ebmlDocType === "webm"
+      : formatNames.some((name) => allowedContainerNames.has(name));
+  if (!container || !allowedFormat) throw toolError("video_container_unsupported", false, true);
   return {
     probe: result,
     audioIndex: audio ? streams.indexOf(audio) : null,
