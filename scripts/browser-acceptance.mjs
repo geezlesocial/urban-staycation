@@ -169,9 +169,9 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
   const args = workerUser
     ? [
         "-n",
+        "-E",
         "--user",
         workerUser,
-        `--preserve-env=${Object.keys(workerEnvironment).join(",")}`,
         "--",
         bunExecutable,
         "scripts/video-processing-worker.ts",
@@ -231,6 +231,7 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
         startupFailureCode = "video_worker_account_missing";
       else if (lowerText.includes("command not found"))
         startupFailureCode = "worker_launcher_not_found";
+      else if (lowerText.includes("sudo:")) startupFailureCode = "sudo_startup_failed";
       return remainder;
     };
     const timer = setTimeout(
