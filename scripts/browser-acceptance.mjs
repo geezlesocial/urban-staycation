@@ -390,7 +390,7 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
         bunExecutable,
         lifecycle.bundle,
       ]
-      : ["scripts/video-processing-worker.ts"];
+    : ["scripts/video-processing-worker.ts"];
   const child = spawn(command, args, {
     cwd: workerUser ? lifecycle.runtime : new URL("../", import.meta.url),
     env: workerUser
