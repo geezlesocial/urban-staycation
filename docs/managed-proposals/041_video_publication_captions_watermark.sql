@@ -374,7 +374,7 @@ GRANT EXECUTE ON FUNCTION public.media_video_caption_list(uuid,uuid) TO service_
 
 CREATE OR REPLACE FUNCTION public.media_video_public_gallery(p_property uuid,p_unit uuid DEFAULT NULL)
 RETURNS TABLE(
-  asset_id uuid,title text,description text,position integer,width integer,height integer,
+  asset_id uuid,title text,description text,"position" integer,width integer,height integer,
   duration_ms bigint,muted_autoplay boolean,poster_ready boolean,caption_tracks jsonb
 ) LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
   SELECT a.id,a.title,a.caption,r.position,a.width,a.height,a.duration_ms,
@@ -400,7 +400,7 @@ GRANT EXECUTE ON FUNCTION public.media_video_public_gallery(uuid,uuid) TO anon,a
 -- This keeps a listing with many units from issuing an N+1 RPC fan-out.
 CREATE OR REPLACE FUNCTION public.media_video_public_gallery_all(p_property uuid)
 RETURNS TABLE(
-  asset_id uuid,property_id uuid,unit_id uuid,title text,description text,position integer,
+  asset_id uuid,property_id uuid,unit_id uuid,title text,description text,"position" integer,
   width integer,height integer,duration_ms bigint,muted_autoplay boolean,poster_ready boolean,
   caption_tracks jsonb
 ) LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
