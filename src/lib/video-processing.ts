@@ -73,7 +73,12 @@ type ProbeStream = {
 };
 type ProbeResult = {
   streams?: ProbeStream[];
-  format?: { format_name?: string; duration?: string; size?: string; tags?: Record<string, string> };
+  format?: {
+    format_name?: string;
+    duration?: string;
+    size?: string;
+    tags?: Record<string, string>;
+  };
 };
 
 function toolError(code: string, retryable = false, rejected = false): VideoProcessingError {
@@ -91,7 +96,11 @@ async function ensureWorkerPaths(inputPath: string, workDir: string) {
   const realInput = await realpath(inputPath);
   if (!inputInfo.isFile() || inputInfo.isSymbolicLink() || !isInside(realWorkDir, realInput))
     throw toolError("input_path_rejected", false, true);
-  if (process.platform === "linux" && typeof process.getuid === "function" && process.getuid() === 0)
+  if (
+    process.platform === "linux" &&
+    typeof process.getuid === "function" &&
+    process.getuid() === 0
+  )
     throw toolError("worker_must_not_run_as_root");
   return { realWorkDir, realInput };
 }
@@ -213,7 +222,10 @@ export async function verifyVideoToolchain(ffmpegPath: string, ffprobePath: stri
   ]);
   if (!ffmpeg.stdout.startsWith("ffmpeg version ") || !ffmpeg.stdout.includes(pinnedBuildFragment))
     throw toolError("ffmpeg_build_mismatch");
-  if (!ffprobe.stdout.startsWith("ffprobe version ") || !ffprobe.stdout.includes(pinnedBuildFragment))
+  if (
+    !ffprobe.stdout.startsWith("ffprobe version ") ||
+    !ffprobe.stdout.includes(pinnedBuildFragment)
+  )
     throw toolError("ffprobe_build_mismatch");
   const encoders = await boundedChild(ffmpegReal, ["-hide_banner", "-encoders"], {
     timeoutMs: 10_000,
@@ -244,7 +256,7 @@ function safeRotation(stream: ProbeStream) {
   if (!Number.isFinite(raw)) return null;
   const quarterTurns = Math.round(raw / 90);
   if (Math.abs(raw - quarterTurns * 90) > 0.01) return null;
-  return ((quarterTurns * 90) % 360 + 360) % 360;
+  return (((quarterTurns * 90) % 360) + 360) % 360;
 }
 
 async function inspectInput(
@@ -276,7 +288,8 @@ async function inspectInput(
     result = JSON.parse(probe.stdout) as ProbeResult;
   } catch (error) {
     if (error instanceof VideoProcessingError) {
-      if (error.code === "media_tool_rejected_input") throw toolError("video_corrupt_or_unsupported", false, true);
+      if (error.code === "media_tool_rejected_input")
+        throw toolError("video_corrupt_or_unsupported", false, true);
       throw error;
     }
     throw toolError("video_probe_invalid", false, true);
@@ -304,15 +317,20 @@ async function inspectInput(
   const rates = [
     parseVideoFrameRate(video.avg_frame_rate),
     parseVideoFrameRate(video.r_frame_rate),
-  ].filter(
-    (candidate) => Number.isFinite(candidate) && candidate > 0,
-  );
+  ].filter((candidate) => Number.isFinite(candidate) && candidate > 0);
   const rate = rates.length ? Math.max(...rates) : Number.NaN;
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 16 || height < 16)
     throw toolError("video_dimensions_invalid", false, true);
-  if (width > videoProcessingProfile.maximumInputWidth || height > videoProcessingProfile.maximumInputHeight)
+  if (
+    width > videoProcessingProfile.maximumInputWidth ||
+    height > videoProcessingProfile.maximumInputHeight
+  )
     throw toolError("video_resolution_limit", false, true);
-  if (!Number.isFinite(duration) || duration < 0.25 || duration > videoProcessingProfile.maximumDurationSeconds)
+  if (
+    !Number.isFinite(duration) ||
+    duration < 0.25 ||
+    duration > videoProcessingProfile.maximumDurationSeconds
+  )
     throw toolError("video_duration_limit", false, true);
   if (!Number.isFinite(rate) || rate <= 0 || rate > videoProcessingProfile.maximumFrameRate)
     throw toolError("video_frame_rate_limit", false, true);
@@ -369,19 +387,38 @@ async function hashExecutable(path: string) {
   return hash.digest("hex");
 }
 
-async function probeDerivative(ffprobePath: string, path: string, cwd: string): Promise<ProbeResult> {
+async function probeDerivative(
+  ffprobePath: string,
+  path: string,
+  cwd: string,
+): Promise<ProbeResult> {
   const { stdout } = await boundedChild(
     ffprobePath,
-    ["-v", "error", "-protocol_whitelist", "file,pipe", "-show_format", "-show_streams", "-of", "json", "-i", path],
+    [
+      "-v",
+      "error",
+      "-protocol_whitelist",
+      "file,pipe",
+      "-show_format",
+      "-show_streams",
+      "-of",
+      "json",
+      "-i",
+      path,
+    ],
     { timeoutMs: 20_000, maxOutputBytes: 1024 * 1024, cwd },
   );
   return JSON.parse(stdout) as ProbeResult;
 }
 
-export async function inspectAndGenerateVideo(inputPath: string, workDir: string, tools: {
-  ffmpegPath: string;
-  ffprobePath: string;
-}) {
+export async function inspectAndGenerateVideo(
+  inputPath: string,
+  workDir: string,
+  tools: {
+    ffmpegPath: string;
+    ffprobePath: string;
+  },
+) {
   const { realWorkDir, realInput } = await ensureWorkerPaths(inputPath, workDir);
   const inputInfo = await stat(realInput);
   if (inputInfo.size > videoProcessingProfile.maximumInputBytes)
@@ -395,19 +432,69 @@ export async function inspectAndGenerateVideo(inputPath: string, workDir: string
   const videoPath = join(realWorkDir, "video.webm.part");
   const posterPath = join(realWorkDir, "poster.jpg.part");
   const thumbnailPath = join(realWorkDir, "thumbnail.jpg.part");
-  const filter = "scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2";
+  const filter =
+    "scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2";
   const videoArgs = [
-    "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
-    "-xerror", "-protocol_whitelist", "file,pipe", "-err_detect", "explode", "-i", realInput,
-    "-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1",
-    "-fflags", "+bitexact",
-    "-vf", filter, "-c:v", "libvpx-vp9", "-deadline", "good", "-cpu-used", "6",
-    "-threads", "1", "-row-mt", "1", "-flags:v", "+bitexact", "-b:v", "0", "-crf", "35",
-    "-c:a", "libopus", "-flags:a", "+bitexact", "-b:a", "96k",
-    "-metadata", "creation_time=1970-01-01T00:00:00Z", "-fs",
-    String(Math.min(videoProcessingProfile.maximumOutputBytes,
-      videoProcessingProfile.maximumTemporaryBytes - inputInfo.size)),
-    "-f", "webm", videoPath,
+    "-nostdin",
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-y",
+    "-xerror",
+    "-protocol_whitelist",
+    "file,pipe",
+    "-err_detect",
+    "explode",
+    "-i",
+    realInput,
+    "-map",
+    "0:v:0",
+    "-map",
+    "0:a:0?",
+    "-sn",
+    "-dn",
+    "-map_metadata",
+    "-1",
+    "-map_chapters",
+    "-1",
+    "-fflags",
+    "+bitexact",
+    "-vf",
+    filter,
+    "-c:v",
+    "libvpx-vp9",
+    "-deadline",
+    "good",
+    "-cpu-used",
+    "6",
+    "-threads",
+    "1",
+    "-row-mt",
+    "1",
+    "-flags:v",
+    "+bitexact",
+    "-b:v",
+    "0",
+    "-crf",
+    "35",
+    "-c:a",
+    "libopus",
+    "-flags:a",
+    "+bitexact",
+    "-b:a",
+    "96k",
+    "-metadata",
+    "creation_time=1970-01-01T00:00:00Z",
+    "-fs",
+    String(
+      Math.min(
+        videoProcessingProfile.maximumOutputBytes,
+        videoProcessingProfile.maximumTemporaryBytes - inputInfo.size,
+      ),
+    ),
+    "-f",
+    "webm",
+    videoPath,
   ];
   try {
     await boundedChild(tools.ffmpegPath, videoArgs, {
@@ -431,26 +518,62 @@ export async function inspectAndGenerateVideo(inputPath: string, workDir: string
     outputVideo?.codec_name !== "vp9" ||
     outputAudio.length !== (sourceInspection.has_audio ? 1 : 0) ||
     (outputAudio.length === 1 && outputAudio[0]?.codec_name !== "opus") ||
-    !Number.isInteger(width) || width < 16 || width > 1920 ||
-    !Number.isInteger(height) || height < 16 || height > 1080 ||
-    !Number.isFinite(outputDuration) || outputDuration <= 0 ||
+    !Number.isInteger(width) ||
+    width < 16 ||
+    width > 1920 ||
+    !Number.isInteger(height) ||
+    height < 16 ||
+    height > 1080 ||
+    !Number.isFinite(outputDuration) ||
+    outputDuration <= 0 ||
     Math.abs(outputDuration - sourceInspection.duration_ms / 1000) > 0.5
-  ) throw toolError("video_derivative_verification_failed", false, true);
+  )
+    throw toolError("video_derivative_verification_failed", false, true);
   const videoBytes = (await stat(videoPath)).size;
-  if (videoBytes > videoProcessingProfile.maximumOutputBytes ||
-      inputInfo.size + videoBytes > videoProcessingProfile.maximumTemporaryBytes)
+  if (
+    videoBytes > videoProcessingProfile.maximumOutputBytes ||
+    inputInfo.size + videoBytes > videoProcessingProfile.maximumTemporaryBytes
+  )
     throw toolError("temporary_storage_limit", false, true);
 
-  const posterTime = Math.min(Math.max(outputDuration * 0.1, 0.05), Math.max(0.05, outputDuration - 0.05));
+  const posterTime = Math.min(
+    Math.max(outputDuration * 0.1, 0.05),
+    Math.max(0.05, outputDuration - 0.05),
+  );
   const posterBudget = videoProcessingProfile.maximumTemporaryBytes - inputInfo.size - videoBytes;
   if (posterBudget <= 0) throw toolError("temporary_storage_limit", false, true);
   const posterArgs = [
-    "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
-    "-protocol_whitelist", "file,pipe", "-ss", posterTime.toFixed(3), "-i", videoPath,
-    "-frames:v", "1", "-an", "-vf", "scale=w='min(1280,iw)':h='min(720,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
-    "-q:v", "3", "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:v", "+bitexact", "-threads", "1", "-fs",
+    "-nostdin",
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-y",
+    "-protocol_whitelist",
+    "file,pipe",
+    "-ss",
+    posterTime.toFixed(3),
+    "-i",
+    videoPath,
+    "-frames:v",
+    "1",
+    "-an",
+    "-vf",
+    "scale=w='min(1280,iw)':h='min(720,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+    "-q:v",
+    "3",
+    "-map_metadata",
+    "-1",
+    "-fflags",
+    "+bitexact",
+    "-flags:v",
+    "+bitexact",
+    "-threads",
+    "1",
+    "-fs",
     String(Math.min(videoProcessingProfile.maximumOutputBytes, posterBudget)),
-    "-f", "image2", posterPath,
+    "-f",
+    "image2",
+    posterPath,
   ];
   await boundedChild(tools.ffmpegPath, posterArgs, {
     timeoutMs: 30_000,
@@ -458,18 +581,46 @@ export async function inspectAndGenerateVideo(inputPath: string, workDir: string
     cwd: realWorkDir,
   });
   const posterBytes = (await stat(posterPath)).size;
-  if (posterBytes > videoProcessingProfile.maximumOutputBytes ||
-      inputInfo.size + videoBytes + posterBytes > videoProcessingProfile.maximumTemporaryBytes)
+  if (
+    posterBytes > videoProcessingProfile.maximumOutputBytes ||
+    inputInfo.size + videoBytes + posterBytes > videoProcessingProfile.maximumTemporaryBytes
+  )
     throw toolError("temporary_storage_limit", false, true);
-  const thumbnailBudget = videoProcessingProfile.maximumTemporaryBytes - inputInfo.size - videoBytes - posterBytes;
+  const thumbnailBudget =
+    videoProcessingProfile.maximumTemporaryBytes - inputInfo.size - videoBytes - posterBytes;
   if (thumbnailBudget <= 0) throw toolError("temporary_storage_limit", false, true);
   const thumbnailArgs = [
-    "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
-    "-protocol_whitelist", "file,pipe", "-ss", posterTime.toFixed(3), "-i", videoPath,
-    "-frames:v", "1", "-an", "-vf", "scale=w='min(480,iw)':h='min(270,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
-    "-q:v", "4", "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:v", "+bitexact", "-threads", "1", "-fs",
+    "-nostdin",
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-y",
+    "-protocol_whitelist",
+    "file,pipe",
+    "-ss",
+    posterTime.toFixed(3),
+    "-i",
+    videoPath,
+    "-frames:v",
+    "1",
+    "-an",
+    "-vf",
+    "scale=w='min(480,iw)':h='min(270,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+    "-q:v",
+    "4",
+    "-map_metadata",
+    "-1",
+    "-fflags",
+    "+bitexact",
+    "-flags:v",
+    "+bitexact",
+    "-threads",
+    "1",
+    "-fs",
     String(Math.min(videoProcessingProfile.maximumOutputBytes, thumbnailBudget)),
-    "-f", "image2", thumbnailPath,
+    "-f",
+    "image2",
+    thumbnailPath,
   ];
   await boundedChild(tools.ffmpegPath, thumbnailArgs, {
     timeoutMs: 30_000,
@@ -492,19 +643,53 @@ export async function inspectAndGenerateVideo(inputPath: string, workDir: string
   if (
     posterProbe.format?.format_name?.split(",").includes("image2") !== true ||
     thumbnailProbe.format?.format_name?.split(",").includes("image2") !== true ||
-    posterStream?.codec_name !== "mjpeg" || thumbnailStream?.codec_name !== "mjpeg"
-  ) throw toolError("video_poster_verification_failed", false, true);
+    posterStream?.codec_name !== "mjpeg" ||
+    thumbnailStream?.codec_name !== "mjpeg"
+  )
+    throw toolError("video_poster_verification_failed", false, true);
 
   // Rename only inside the private job directory after full decode/probe/hash verification.
   const artifacts: VideoDerivative[] = [];
   const descriptors = [
-    { temp: videoPath, final: join(realWorkDir, "video.webm"), variant: "video-stream" as const, mimeType: "video/webm" as const, metadata: videoMetadata, w: width, h: height, duration: Math.round(outputDuration * 1000) },
-    { temp: posterPath, final: join(realWorkDir, "poster.jpg"), variant: "video-poster" as const, mimeType: "image/jpeg" as const, metadata: posterMetadata, w: Number(posterStream.width), h: Number(posterStream.height), duration: null },
-    { temp: thumbnailPath, final: join(realWorkDir, "thumbnail.jpg"), variant: "thumbnail" as const, mimeType: "image/jpeg" as const, metadata: thumbnailMetadata, w: Number(thumbnailStream.width), h: Number(thumbnailStream.height), duration: null },
+    {
+      temp: videoPath,
+      final: join(realWorkDir, "video.webm"),
+      variant: "video-stream" as const,
+      mimeType: "video/webm" as const,
+      metadata: videoMetadata,
+      w: width,
+      h: height,
+      duration: Math.round(outputDuration * 1000),
+    },
+    {
+      temp: posterPath,
+      final: join(realWorkDir, "poster.jpg"),
+      variant: "video-poster" as const,
+      mimeType: "image/jpeg" as const,
+      metadata: posterMetadata,
+      w: Number(posterStream.width),
+      h: Number(posterStream.height),
+      duration: null,
+    },
+    {
+      temp: thumbnailPath,
+      final: join(realWorkDir, "thumbnail.jpg"),
+      variant: "thumbnail" as const,
+      mimeType: "image/jpeg" as const,
+      metadata: thumbnailMetadata,
+      w: Number(thumbnailStream.width),
+      h: Number(thumbnailStream.height),
+      duration: null,
+    },
   ];
   for (const item of descriptors) {
-    if (item.metadata.size > videoProcessingProfile.maximumOutputBytes ||
-        item.w < 1 || item.h < 1 || item.w > 1920 || item.h > 1080)
+    if (
+      item.metadata.size > videoProcessingProfile.maximumOutputBytes ||
+      item.w < 1 ||
+      item.h < 1 ||
+      item.w > 1920 ||
+      item.h > 1080
+    )
       throw toolError("video_derivative_bounds_invalid", false, true);
     const within = relative(realWorkDir, item.final);
     if (within.startsWith("..") || resolve(within).startsWith(sep))
@@ -537,7 +722,8 @@ export async function inspectAndGenerateVideo(inputPath: string, workDir: string
 export async function createVideoJobDirectory(root: string) {
   await mkdir(root, { recursive: true, mode: 0o700 });
   const rootInfo = await lstat(root);
-  if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) throw toolError("worker_temp_root_invalid");
+  if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink())
+    throw toolError("worker_temp_root_invalid");
   await chmod(root, 0o700);
   const realRoot = await realpath(root);
   const jobDir = await mkdtemp(join(realRoot, "video-job-"));
@@ -551,5 +737,7 @@ export async function sha256File(path: string) {
 
 export async function makeVideoJobKey(sourceSha256: string, variant: VideoDerivative["variant"]) {
   if (!/^[0-9a-f]{64}$/.test(sourceSha256)) throw toolError("source_hash_invalid", false, true);
-  return createHash("sha256").update(`${videoProcessingProfile.version}:${sourceSha256}:${variant}`).digest("hex");
+  return createHash("sha256")
+    .update(`${videoProcessingProfile.version}:${sourceSha256}:${variant}`)
+    .digest("hex");
 }

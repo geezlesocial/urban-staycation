@@ -162,7 +162,10 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
   return await new Promise((resolve, reject) => {
     let settled = false;
     let pending = "";
-    const timer = setTimeout(() => finish(new Error("Synthetic video worker readiness timed out.")), 30_000);
+    const timer = setTimeout(
+      () => finish(new Error("Synthetic video worker readiness timed out.")),
+      30_000,
+    );
     const finish = (error) => {
       if (settled) return;
       settled = true;
@@ -170,8 +173,7 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
       if (error) {
         if (child.exitCode === null) child.kill("SIGKILL");
         reject(error);
-      }
-      else resolve(child);
+      } else resolve(child);
     };
     child.stdout.on("data", (chunk) => {
       pending = (pending + chunk.toString("utf8")).slice(-4096);
@@ -427,7 +429,9 @@ try {
   if (hardenedContract) {
     step = "synthetic isolated video worker startup";
     videoWorker = await startSyntheticVideoWorker(API_URL, SERVICE_ROLE_KEY);
-    log("isolated video worker ready with pinned FFmpeg/FFprobe and disposable service credentials");
+    log(
+      "isolated video worker ready with pinned FFmpeg/FFprobe and disposable service credentials",
+    );
   }
   step = "Chrome launch";
   browser = await chromium.launch({ channel: "chrome", headless: true });
@@ -1570,9 +1574,16 @@ try {
             order by a.created_at desc limit 1
           `;
           if (videoRows.length && videoRows[0].job_status === "failed")
-            throw new Error("The real synthetic video worker rejected the generated browser fixture.");
-          if (videoRows.length && videoRows[0].processing_status === "ready" &&
-              videoRows[0].job_status === "complete" && videoRows[0].derivative_count === 3) break;
+            throw new Error(
+              "The real synthetic video worker rejected the generated browser fixture.",
+            );
+          if (
+            videoRows.length &&
+            videoRows[0].processing_status === "ready" &&
+            videoRows[0].job_status === "complete" &&
+            videoRows[0].derivative_count === 3
+          )
+            break;
           await wait(1000);
         }
         assert.equal(
@@ -1608,22 +1619,42 @@ try {
             sha256_hex,width,height,duration_ms
           from public.media_derivatives where asset_id=${videoRow.id} order by variant
         `;
-        assert.deepEqual(derivativeRows.map((row) => row.variant), ["thumbnail", "video-poster", "video-stream"]);
+        assert.deepEqual(
+          derivativeRows.map((row) => row.variant),
+          ["thumbnail", "video-poster", "video-stream"],
+        );
         const derivativePrefix = `${property}/units/${primaryUnit}/video-derivatives/v1/${videoRow.id}/${videoRow.sha256_hex}/`;
         for (const derivative of derivativeRows) {
           assert.equal(derivative.bucket, "property-images");
           assert(derivative.object_path.startsWith(derivativePrefix));
-          assert.equal(derivative.mime_type, derivative.variant === "video-stream" ? "video/webm" : "image/jpeg");
-          const stored = await auth.storage.from("property-images").download(derivative.object_path);
-          assert.equal(stored.error, null, "A verified private derivative must be present in storage.");
+          assert.equal(
+            derivative.mime_type,
+            derivative.variant === "video-stream" ? "video/webm" : "image/jpeg",
+          );
+          const stored = await auth.storage
+            .from("property-images")
+            .download(derivative.object_path);
+          assert.equal(
+            stored.error,
+            null,
+            "A verified private derivative must be present in storage.",
+          );
           const bytes = Buffer.from(await stored.data.arrayBuffer());
           assert.equal(bytes.length, derivative.file_size_bytes);
           assert.equal(createHash("sha256").update(bytes).digest("hex"), derivative.sha256_hex);
           if (derivative.variant === "video-stream") {
-            assert.equal(bytes.subarray(0, 4).toString("hex"), "1a45dfa3", "The stream must be a real WebM container.");
+            assert.equal(
+              bytes.subarray(0, 4).toString("hex"),
+              "1a45dfa3",
+              "The stream must be a real WebM container.",
+            );
             assert(derivative.duration_ms >= 250 && derivative.duration_ms <= 300000);
           } else {
-            assert.equal(bytes.subarray(0, 2).toString("hex"), "ffd8", "Poster and thumbnail must be real JPEG bytes.");
+            assert.equal(
+              bytes.subarray(0, 2).toString("hex"),
+              "ffd8",
+              "Poster and thumbnail must be real JPEG bytes.",
+            );
             assert.equal(derivative.duration_ms, null);
           }
           assert(derivative.width > 0 && derivative.width <= 1920);
@@ -1637,22 +1668,48 @@ try {
           .download(videoRow.object_path);
         assert(deniedOriginal.error, "Anonymous callers must not read the private original video.");
         for (const derivative of derivativeRows) {
-          const denied = await unauthenticatedStorage.storage.from("property-images").download(derivative.object_path);
+          const denied = await unauthenticatedStorage.storage
+            .from("property-images")
+            .download(derivative.object_path);
           assert(denied.error, "Anonymous callers must not read private video derivatives.");
         }
-        const directDerivativeRead = await unauthenticatedStorage.from("media_derivatives").select("object_path").eq("asset_id", videoRow.id);
-        assert(directDerivativeRead.error || directDerivativeRead.data?.length === 0, "Browser roles cannot enumerate derivative catalog rows.");
+        const directDerivativeRead = await unauthenticatedStorage
+          .from("media_derivatives")
+          .select("object_path")
+          .eq("asset_id", videoRow.id);
+        assert(
+          directDerivativeRead.error || directDerivativeRead.data?.length === 0,
+          "Browser roles cannot enumerate derivative catalog rows.",
+        );
         await videoPanel.getByText("Private · queued for inspection").waitFor();
-        await videoPanel.getByText("Ready for publication review", { exact: true }).waitFor({ timeout: 15_000 });
+        await videoPanel
+          .getByText("Ready for publication review", { exact: true })
+          .waitFor({ timeout: 15_000 });
         await panel.reload({ waitUntil: "domcontentloaded" });
-        const refreshedPropertyPanel = panel.locator("details").filter({ hasText: "QA stay" }).first();
+        const refreshedPropertyPanel = panel
+          .locator("details")
+          .filter({ hasText: "QA stay" })
+          .first();
         await refreshedPropertyPanel.locator("summary").first().click();
-        const refreshedUnitEditor = refreshedPropertyPanel.locator("details").filter({ hasText: "QA unit" }).last();
+        const refreshedUnitEditor = refreshedPropertyPanel
+          .locator("details")
+          .filter({ hasText: "QA unit" })
+          .last();
         await refreshedUnitEditor.locator("summary").first().click();
-        const refreshedVideoPanel = refreshedUnitEditor.getByRole("region", { name: "Private video intake" });
-        await refreshedVideoPanel.getByText("Ready for publication review", { exact: true }).waitFor({ timeout: 15_000 });
-        assert.equal(await refreshedVideoPanel.locator("video").count(), 0, "E.2 does not expose a playback control.");
-        log("browser-uploaded synthetic video was privately decoded, processed, verified, and remained ready after refresh; original and derivative reads stayed private");
+        const refreshedVideoPanel = refreshedUnitEditor.getByRole("region", {
+          name: "Private video intake",
+        });
+        await refreshedVideoPanel
+          .getByText("Ready for publication review", { exact: true })
+          .waitFor({ timeout: 15_000 });
+        assert.equal(
+          await refreshedVideoPanel.locator("video").count(),
+          0,
+          "E.2 does not expose a playback control.",
+        );
+        log(
+          "browser-uploaded synthetic video was privately decoded, processed, verified, and remained ready after refresh; original and derivative reads stayed private",
+        );
 
         step = "unit gallery cover, ordering, metadata and preview";
         const unitImageCard = (alt) =>

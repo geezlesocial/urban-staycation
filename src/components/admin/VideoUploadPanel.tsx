@@ -45,9 +45,12 @@ const safeProcessingMessages: Record<string, string> = {
   video_container_unsupported: "The video container is not supported.",
   derivative_manifest_conflict: "A derivative identity conflict needs administrator review.",
   cleanup_storage_failed: "Private derivative cleanup is queued for a bounded retry.",
-  storage_write_verification_failed: "Stored video output could not be verified. A bounded retry will be attempted.",
-  object_integrity_conflict: "A private derivative did not match its recorded digest and needs operator review.",
-  worker_processing_failed: "The private processing attempt failed. Review the job before retrying.",
+  storage_write_verification_failed:
+    "Stored video output could not be verified. A bounded retry will be attempted.",
+  object_integrity_conflict:
+    "A private derivative did not match its recorded digest and needs operator review.",
+  worker_processing_failed:
+    "The private processing attempt failed. Review the job before retrying.",
 };
 
 export function VideoUploadPanel({ propertyId, unitId }: { propertyId: string; unitId?: string }) {
@@ -62,7 +65,7 @@ export function VideoUploadPanel({ propertyId, unitId }: { propertyId: string; u
     queryKey: ["property-videos", propertyId, unitId],
     queryFn: () => getPropertyVideosFn({ data: { propertyId, ...(unitId ? { unitId } : {}) } }),
     enabled: status.data?.enabled === true,
-    refetchInterval: (query) => query.state.data?.enabled ? 5_000 : false,
+    refetchInterval: (query) => (query.state.data?.enabled ? 5_000 : false),
     retry: false,
   });
   const [queue, setQueue] = useState<VideoQueueItem[]>([]);
@@ -373,31 +376,39 @@ export function VideoUploadPanel({ propertyId, unitId }: { propertyId: string; u
                           ? "Rejected during secure inspection"
                           : item.processing_status === "failed"
                             ? "Processing failed"
-                            : item.processing_status === "processing" || item.job_status === "running"
+                            : item.processing_status === "processing" ||
+                                item.job_status === "running"
                               ? "Inspecting and processing privately"
                               : "Awaiting private inspection"}
                       {` · ${Math.ceil(item.file_size_bytes / (1024 * 1024))} MiB`}
                     </p>
-                    {item.processing_status === "ready" && item.width && item.height && item.duration_ms !== null && (
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        {item.width} × {item.height} · {Math.round(item.duration_ms / 1000)} sec
-                      </p>
-                    )}
+                    {item.processing_status === "ready" &&
+                      item.width &&
+                      item.height &&
+                      item.duration_ms !== null && (
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {item.width} × {item.height} · {Math.round(item.duration_ms / 1000)} sec
+                        </p>
+                      )}
                     {item.processing_status === "failed" && (
                       <p className="mt-1 text-xs text-muted-foreground" role="status">
                         {safeProcessingMessages[item.safe_error_code ?? ""] ??
                           "The private original remains unpublished. Processing needs review."}
-                        {item.retry_available ? " You can request an authorized retry." : " Cleanup or retry review is still required."}
+                        {item.retry_available
+                          ? " You can request an authorized retry."
+                          : " Cleanup or retry review is still required."}
                       </p>
                     )}
                     {item.cleanup_status === "failed" && (
                       <p role="alert" className="mt-1 text-xs text-destructive">
-                        Derivative cleanup exhausted its safe retries. The original is still private; an operator must review cleanup before another processing attempt.
+                        Derivative cleanup exhausted its safe retries. The original is still
+                        private; an operator must review cleanup before another processing attempt.
                       </p>
                     )}
                     {item.cleanup_status === "queued" || item.cleanup_status === "running" ? (
                       <p role="status" className="mt-1 text-xs text-muted-foreground">
-                        Failed derivative objects are being reconciled privately. Retry remains disabled until cleanup is complete.
+                        Failed derivative objects are being reconciled privately. Retry remains
+                        disabled until cleanup is complete.
                       </p>
                     ) : null}
                   </div>
@@ -429,7 +440,8 @@ export function VideoUploadPanel({ propertyId, unitId }: { propertyId: string; u
         </>
       )}
       <p className="text-xs text-muted-foreground">
-        Originals remain private and drafts. Public playback and publication controls require a separate acceptance milestone.
+        Originals remain private and drafts. Public playback and publication controls require a
+        separate acceptance milestone.
       </p>
       <span className="sr-only">Video scope {scope}</span>
     </section>

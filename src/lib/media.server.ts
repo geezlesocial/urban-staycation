@@ -298,7 +298,9 @@ const videoFinalizeSchema = z.object({
 export async function createPropertyVideoUpload(caller: Caller, input: unknown) {
   await requireStaff(caller, "properties");
   if (!videoUploadsEnabled() || !(await videoBucketReady()) || !videoProcessingWorkerAvailable())
-    throw new Error("Private video uploads are paused until the approved processing worker is available.");
+    throw new Error(
+      "Private video uploads are paused until the approved processing worker is available.",
+    );
   limitActions("mutation", caller.userId, 10, "property-video-media");
   const request = videoUploadRequestSchema.parse(input);
   const metadataError = videoUploadMetadataError(request);
@@ -417,7 +419,9 @@ const confirmPropertyVideoSchema = z.object({
 export async function confirmPropertyVideoUpload(caller: Caller, input: unknown) {
   await requireStaff(caller, "properties");
   if (!videoUploadsEnabled() || !(await videoBucketReady()) || !videoProcessingWorkerAvailable())
-    throw new Error("Private video uploads are paused until the approved processing worker is available.");
+    throw new Error(
+      "Private video uploads are paused until the approved processing worker is available.",
+    );
   limitActions("mutation", caller.userId, 10, "property-video-media");
   const request = confirmPropertyVideoSchema.parse(input);
   const purpose = request.unitId ? "unit-video" : "property-video";
@@ -459,13 +463,19 @@ const propertyVideoItemSchema = z.object({
   processing_status: z.string(),
   publication_status: z.string(),
   job_status: z.string().nullable(),
-  safe_error_code: z.string().regex(/^[a-z0-9_-]{1,80}$/).nullable(),
+  safe_error_code: z
+    .string()
+    .regex(/^[a-z0-9_-]{1,80}$/)
+    .nullable(),
   attempts: z.number().int().min(0).max(20),
   width: z.number().int().positive().nullable(),
   height: z.number().int().positive().nullable(),
   duration_ms: z.number().int().nonnegative().nullable(),
   cleanup_status: z.enum(["queued", "running", "complete", "failed"]).nullable(),
-  cleanup_error_code: z.string().regex(/^[a-z0-9_-]{1,80}$/).nullable(),
+  cleanup_error_code: z
+    .string()
+    .regex(/^[a-z0-9_-]{1,80}$/)
+    .nullable(),
   retry_available: z.boolean(),
   created_at: z.iso.datetime({ offset: true }),
 });
