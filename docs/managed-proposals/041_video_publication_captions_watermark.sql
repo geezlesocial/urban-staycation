@@ -586,8 +586,8 @@ BEGIN
     IF p_expected_version<>0 THEN RAISE EXCEPTION 'VIDEO_CAPTION_STALE_VERSION'; END IF;
     INSERT INTO public.media_video_caption_tracks(
       id,asset_id,language_tag,label,is_default,webvtt_content,sha256_hex,cue_count,created_by
-    ) VALUES(v_id,v_asset.id,p_language_tag,p_label,false,p_webvtt_content,p_sha256_hex,p_cue_count,p_actor);
-    v_track.version:=1;
+    ) VALUES(v_id,v_asset.id,p_language_tag,p_label,false,p_webvtt_content,p_sha256_hex,p_cue_count,p_actor)
+      RETURNING * INTO v_track;
   ELSE
     SELECT * INTO v_track FROM public.media_video_caption_tracks
       WHERE id=p_track AND asset_id=v_asset.id FOR UPDATE;
