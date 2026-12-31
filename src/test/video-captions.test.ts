@@ -61,6 +61,12 @@ describe("video caption validation", () => {
   it("enforces metadata and duration bounds", async () => {
     expect(() => validateCaptionMetadata({ ...metadata, languageTag: "en_US" })).toThrow(/BCP 47/);
     expect(() => validateCaptionMetadata({ ...metadata, label: "<img>" })).toThrow(/plain-text/);
+    expect(() => validateCaptionMetadata({ ...metadata, label: "English\u0001" })).toThrow(
+      /plain-text/,
+    );
+    expect(() => validateCaptionMetadata({ ...metadata, label: "English\u007f" })).toThrow(
+      /plain-text/,
+    );
     await expect(validate(valid, 200)).rejects.toThrow(/duration/);
   });
 });

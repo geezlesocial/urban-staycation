@@ -26,9 +26,13 @@ export function validateCaptionMetadata(input: {
 }) {
   const languageTag = input.languageTag.trim();
   const label = input.label.trim();
+  const hasControlCharacter = Array.from(label).some((character) => {
+    const codePoint = character.codePointAt(0)!;
+    return codePoint <= 0x1f || codePoint === 0x7f;
+  });
   if (!/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/.test(languageTag))
     throw new Error("Choose a valid BCP 47 language tag.");
-  if (label.length < 1 || label.length > 80 || /[\u0000-\u001f<>]/.test(label))
+  if (label.length < 1 || label.length > 80 || hasControlCharacter || /[<>]/.test(label))
     throw new Error("Caption labels must contain 1 to 80 plain-text characters.");
   return {
     languageTag: languageTag.toLowerCase(),
