@@ -649,7 +649,7 @@ export async function inspectAndGenerateVideo(
     throw toolError("temporary_storage_limit", false, true);
   const scaleFilter =
     "scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2";
-  const filter = `[0:v:0]${scaleFilter}[base];[1:v:0]format=rgba[mark];[base][mark]overlay=x=W-w-W*${videoWatermarkProfile.safeMarginRatio}:y=H-h-H*${videoWatermarkProfile.safeMarginRatio}:shortest=1,format=yuv420p[outv]`;
+  const filter = `[0:v:0]${scaleFilter}[base];[1:v:0]format=rgba[mark];[base][mark]overlay=x='main_w-overlay_w-main_w*${videoWatermarkProfile.safeMarginRatio}':y='main_h-overlay_h-main_h*${videoWatermarkProfile.safeMarginRatio}':format=auto:shortest=1,format=yuv420p[outv]`;
   const videoArgs = [
     "-nostdin",
     "-hide_banner",
