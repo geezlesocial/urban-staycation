@@ -1503,7 +1503,8 @@ try {
           process.env.FFMPEG_BIN,
           "The pinned FFmpeg binary is required for the browser fixture.",
         );
-        const syntheticVideo = execFileSync(
+        const syntheticVideoPath = root + "/browser-unit-silent-walkthrough.webm";
+        execFileSync(
           process.env.FFMPEG_BIN,
           [
             "-nostdin",
@@ -1513,9 +1514,9 @@ try {
             "-f",
             "lavfi",
             "-i",
-            "testsrc2=size=64x64:rate=8",
+            "testsrc2=size=320x180:rate=15",
             "-t",
-            "1.5",
+            "2",
             "-an",
             "-c:v",
             "libvpx-vp9",
@@ -1527,10 +1528,11 @@ try {
             "1",
             "-f",
             "webm",
-            "pipe:1",
+            syntheticVideoPath,
           ],
           { timeout: 90_000, maxBuffer: 25 * 1024 * 1024, windowsHide: true },
         );
+        const syntheticVideo = readFileSync(syntheticVideoPath);
         assert(syntheticVideo.length > 16 && syntheticVideo.length <= 25 * 1024 * 1024);
         await videoFilePicker.setInputFiles({
           name: "browser-unit-silent-walkthrough.webm",
