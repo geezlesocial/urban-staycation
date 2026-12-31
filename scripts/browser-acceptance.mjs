@@ -281,7 +281,7 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
         },
       );
       const workerPreflight = [
-        "import errno,json,os,subprocess,sys",
+        "import errno,json,os,re,subprocess,sys",
         "try:",
         "    with open(sys.argv[1], encoding='utf-8') as source: env=json.load(source)",
         "except OSError as error:",
@@ -310,7 +310,9 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
         "            if result.returncode==0: code='worker_preflight_ready'",
         "            else:",
         "              output=(result.stderr or result.stdout).decode('utf-8','replace').lower()",
-        "              if 'eacces' in output or 'permission denied' in output: code='worker_bundle_runtime_permission_denied'",
+        "              if 'eacces' in output or 'permission denied' in output:",
+        "                operation=re.search(r'eacces:\\s*permission denied,\\s*(open|scandir|read|execve|access|chdir|spawn)\\b',output)",
+        "                code='worker_bundle_dependency_permission_denied' if 'node_modules' in output else ('worker_bundle_'+operation.group(1)+'_permission_denied' if operation else 'worker_bundle_runtime_permission_denied')",
         "              elif 'cannot find module' in output or 'module not found' in output or 'could not resolve' in output: code='worker_bundle_dependency_resolution_failed'",
         "              else: code='worker_bundle_runtime_import_failed'",
         "          except PermissionError: code='worker_bun_runtime_permission_denied'",
