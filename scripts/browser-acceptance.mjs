@@ -220,6 +220,7 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
       lifecycle.cache = join(lifecycle.home, ".cache");
       mkdirSync(lifecycle.home, { mode: 0o700 });
       mkdirSync(lifecycle.cache, { mode: 0o700 });
+      workerEnvironment.VIDEO_WORKER_TEMP_DIR = join(lifecycle.home, "video-jobs");
       const accessibleBunExecutable = join(lifecycle.directory, "bun");
       copyFileSync(bunExecutable, accessibleBunExecutable, constants.COPYFILE_EXCL);
       chmodSync(accessibleBunExecutable, 0o755);
