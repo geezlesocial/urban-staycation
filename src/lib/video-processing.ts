@@ -524,6 +524,7 @@ async function inspectInput(
     probe: result,
     audioIndex: audio ? streams.indexOf(audio) : null,
     inspection: {
+      processing_profile: videoProcessingProfile.version,
       container,
       video_codec: codec,
       audio_codec: audio?.codec_name ?? null,
