@@ -241,9 +241,24 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
       throw error;
     }
   }
-  const workerLauncher =
-    "import json,os,sys; env=json.load(open(sys.argv[1], encoding='utf-8')); " +
-    "os.execve(sys.argv[2], [sys.argv[2], *sys.argv[3:]], env)";
+  const workerLauncher = [
+    "import errno,json,os,sys",
+    "try:",
+    "    with open(sys.argv[1], encoding='utf-8') as source: env=json.load(source)",
+    "except OSError as error:",
+    "    code='worker_environment_file_permission_denied' if error.errno==errno.EACCES else ('worker_environment_file_missing' if error.errno==errno.ENOENT else 'worker_environment_file_os_error')",
+    "    print(json.dumps({'event':'video_worker_launcher_failed','code':code}), file=sys.stderr)",
+    "    sys.exit(126)",
+    "except Exception:",
+    "    print(json.dumps({'event':'video_worker_launcher_failed','code':'worker_environment_file_invalid'}), file=sys.stderr)",
+    "    sys.exit(126)",
+    "try:",
+    "    os.execve(sys.argv[2], [sys.argv[2], *sys.argv[3:]], env)",
+    "except OSError as error:",
+    "    code='worker_executable_permission_denied' if error.errno==errno.EACCES else ('worker_executable_path_missing' if error.errno==errno.ENOENT else 'worker_exec_os_error')",
+    "    print(json.dumps({'event':'video_worker_launcher_failed','code':code}), file=sys.stderr)",
+    "    sys.exit(126)",
+  ].join("\n");
   const command = workerUser ? "sudo" : "bun";
   const args = workerUser
     ? [
@@ -275,6 +290,7 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
     let stdoutLogBuffer = "";
     let stderrLogBuffer = "";
     let startupFailureCode = null;
+    let structuredStartupFailureCode = false;
     const captureFailureEvents = (buffer, text) => {
       const combined = (buffer + text).slice(-8192);
       const lines = combined.split(/\r?\n/);
@@ -283,11 +299,13 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
         try {
           const event = JSON.parse(line);
           if (
-            event.event === "video_worker_stopped" &&
+            ["video_worker_stopped", "video_worker_launcher_failed"].includes(event.event) &&
             typeof event.code === "string" &&
             /^[a-z0-9_-]{1,80}$/.test(event.code)
-          )
+          ) {
             startupFailureCode = event.code;
+            structuredStartupFailureCode = true;
+          }
           if (
             event.event === "video_job_failed" &&
             typeof event.job_id === "string" &&
@@ -310,27 +328,29 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
         }
       }
       const lowerText = combined.toLowerCase();
-      if (lowerText.includes("not allowed to preserve the following environment variables"))
-        startupFailureCode = "sudo_environment_preservation_denied";
-      else if (lowerText.includes("a password is required"))
-        startupFailureCode = "sudo_noninteractive_authentication_failed";
-      else if (lowerText.includes("unknown user") || lowerText.includes("user does not exist"))
-        startupFailureCode = "video_worker_account_missing";
-      else if (lowerText.includes("command not found"))
-        startupFailureCode = "worker_launcher_not_found";
-      else if (lowerText.includes("permission denied") || lowerText.includes("eacces"))
-        startupFailureCode = "worker_startup_permission_denied";
-      else if (lowerText.includes("no such file or directory") || lowerText.includes("enoent"))
-        startupFailureCode = "worker_startup_path_missing";
-      else if (
-        lowerText.includes("cannot find module") ||
-        lowerText.includes("failed to resolve") ||
-        lowerText.includes("module not found")
-      )
-        startupFailureCode = "worker_runtime_module_load_failed";
-      else if (lowerText.includes("sudo:")) startupFailureCode = "sudo_startup_failed";
-      else if (!startupFailureCode && combined.trim())
-        startupFailureCode = "worker_startup_stderr_unclassified";
+      if (!structuredStartupFailureCode) {
+        if (lowerText.includes("not allowed to preserve the following environment variables"))
+          startupFailureCode = "sudo_environment_preservation_denied";
+        else if (lowerText.includes("a password is required"))
+          startupFailureCode = "sudo_noninteractive_authentication_failed";
+        else if (lowerText.includes("unknown user") || lowerText.includes("user does not exist"))
+          startupFailureCode = "video_worker_account_missing";
+        else if (lowerText.includes("command not found"))
+          startupFailureCode = "worker_launcher_not_found";
+        else if (lowerText.includes("permission denied") || lowerText.includes("eacces"))
+          startupFailureCode = "worker_startup_permission_denied";
+        else if (lowerText.includes("no such file or directory") || lowerText.includes("enoent"))
+          startupFailureCode = "worker_startup_path_missing";
+        else if (
+          lowerText.includes("cannot find module") ||
+          lowerText.includes("failed to resolve") ||
+          lowerText.includes("module not found")
+        )
+          startupFailureCode = "worker_runtime_module_load_failed";
+        else if (lowerText.includes("sudo:")) startupFailureCode = "sudo_startup_failed";
+        else if (!startupFailureCode && combined.trim())
+          startupFailureCode = "worker_startup_stderr_unclassified";
+      }
       return remainder;
     };
     const finish = (error) => {

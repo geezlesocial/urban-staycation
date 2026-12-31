@@ -524,12 +524,17 @@ export async function runVideoWorker(env: NodeJS.ProcessEnv = process.env) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   runVideoWorker().catch((error: unknown) => {
+    const systemError = error instanceof Error ? (error as NodeJS.ErrnoException) : undefined;
     const code =
       error instanceof VideoProcessingError
         ? error.code
         : error instanceof Error && /^[a-z0-9_-]{1,80}$/.test(error.message)
           ? error.message
-          : "worker_start_failed";
+          : systemError?.code === "EACCES"
+            ? "worker_filesystem_permission_denied"
+            : systemError?.code === "ENOENT"
+              ? "worker_runtime_path_missing"
+              : "worker_start_failed";
     console.error(JSON.stringify({ event: "video_worker_stopped", code }));
     process.exitCode = 1;
   });
