@@ -131,12 +131,7 @@ CREATE TABLE IF NOT EXISTS public.media_video_caption_tracks (
   language_tag text NOT NULL CHECK (language_tag ~ '^[a-z]{2,3}(-[a-z0-9]{2,8})*$'),
   label text NOT NULL CHECK (length(label) BETWEEN 1 AND 80 AND label !~ '[<>]'),
   is_default boolean NOT NULL DEFAULT false,
-  webvtt_content text NOT NULL CHECK (
-    octet_length(webvtt_content) BETWEEN 10 AND 131072
-    AND left(webvtt_content,7)=('WEBVTT' || E'\n')
-    AND webvtt_content !~ '[<>]'
-    AND webvtt_content !~* '(https?:|javascript:|data:|vbscript:)'
-  ),
+  webvtt_content text NOT NULL,
   sha256_hex text NOT NULL CHECK (sha256_hex ~ '^[0-9a-f]{64}$'),
   cue_count integer NOT NULL CHECK (cue_count BETWEEN 1 AND 2000),
   version integer NOT NULL DEFAULT 1 CHECK (version > 0),
@@ -144,6 +139,19 @@ CREATE TABLE IF NOT EXISTS public.media_video_caption_tracks (
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+-- WebVTT cue timing uses the literal --> delimiter. Reject markup delimiters
+-- and unsafe URI schemes while allowing that required timing token.
+ALTER TABLE public.media_video_caption_tracks
+  DROP CONSTRAINT IF EXISTS media_video_caption_tracks_webvtt_content_check,
+  DROP CONSTRAINT IF EXISTS media_video_caption_content_ck;
+ALTER TABLE public.media_video_caption_tracks
+  ADD CONSTRAINT media_video_caption_content_ck CHECK (
+    octet_length(webvtt_content) BETWEEN 10 AND 131072
+    AND left(webvtt_content,7)=('WEBVTT' || E'\n')
+    AND webvtt_content !~ '<'
+    AND replace(webvtt_content,'-->','') !~ '>'
+    AND webvtt_content !~* '(https?:|javascript:|data:|vbscript:)'
+  );
 CREATE UNIQUE INDEX IF NOT EXISTS media_video_caption_language_uq
   ON public.media_video_caption_tracks(asset_id,language_tag);
 CREATE UNIQUE INDEX IF NOT EXISTS media_video_caption_default_uq
@@ -567,7 +575,8 @@ BEGIN
      OR p_is_default IS NULL OR p_webvtt_content IS NULL
      OR octet_length(p_webvtt_content) NOT BETWEEN 10 AND 131072
      OR left(p_webvtt_content,7) <> ('WEBVTT'||E'\n')
-     OR p_webvtt_content ~ '[<>]'
+     OR p_webvtt_content ~ '<'
+     OR replace(p_webvtt_content,'-->','') ~ '>'
      OR p_webvtt_content ~* '(https?:|javascript:|data:|vbscript:)'
      OR p_sha256_hex IS NULL OR p_sha256_hex !~ '^[0-9a-f]{64}$'
      OR p_cue_count NOT BETWEEN 1 AND 2000 THEN

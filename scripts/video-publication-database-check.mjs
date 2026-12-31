@@ -259,6 +259,14 @@ export async function runVideoPublicationDatabaseCheck(
     /check constraint/i,
     "Caption table checks reject unsupported WebVTT blocks even on direct inserts.",
   );
+  const unsafeAngleCaption = "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nRaw > marker.\n";
+  await assert.rejects(
+    db`select public.media_video_save_caption(
+      ${manager}::uuid,${assetId}::uuid,null::uuid,0,'de','Deutsch',false,
+      ${unsafeAngleCaption},${createHash("sha256").update(unsafeAngleCaption).digest("hex")},1)`,
+    /VIDEO_CAPTION_CONTENT_INVALID/,
+    "Caption RPC rejects a raw angle bracket while accepting the WebVTT timing delimiter.",
+  );
   const removedTrack = await db`select public.media_video_remove_caption(
     ${manager}::uuid,${assetId}::uuid,${secondaryTrack.track_id}::uuid,1) as removed`;
   assert.equal(removedTrack[0].removed, true);
