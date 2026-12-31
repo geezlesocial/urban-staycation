@@ -146,11 +146,6 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
   if (!hardenedContract) return null;
   assert(process.env.FFMPEG_BIN && process.env.FFPROBE_BIN, "Pinned media tools are required.");
   const workerEnvironment = {
-    PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin",
-    HOME: "/tmp",
-    TMPDIR: "/tmp",
-    LANG: "C",
-    LC_ALL: "C",
     URBAN_ENV: "test",
     SUPABASE_URL: apiUrl,
     PROPERTY_MEDIA_SERVICE_ROLE_KEY: serviceRoleKey,
@@ -163,12 +158,14 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
     FFPROBE_BIN: process.env.FFPROBE_BIN,
     FFMPEG_SHA256: process.env.FFMPEG_SHA256,
     FFPROBE_SHA256: process.env.FFPROBE_SHA256,
-    PRLIMIT_BIN: "/usr/bin/prlimit",
   };
   const workerUser = process.env.VIDEO_WORKER_TEST_USER?.trim();
   // The browser and asynchronous worker share a per-UID RLIMIT_NPROC on Linux.
   // CI supplies a dedicated non-root identity, matching the deployed systemd unit.
   const command = workerUser ? "sudo" : "bun";
+  const bunExecutable = workerUser
+    ? execFileSync("which", ["bun"], { encoding: "utf8" }).trim()
+    : "bun";
   const args = workerUser
     ? [
         "-n",
@@ -176,7 +173,7 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
         workerUser,
         `--preserve-env=${Object.keys(workerEnvironment).join(",")}`,
         "--",
-        "bun",
+        bunExecutable,
         "scripts/video-processing-worker.ts",
       ]
     : ["scripts/video-processing-worker.ts"];
@@ -190,6 +187,7 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
     let pending = "";
     let stdoutLogBuffer = "";
     let stderrLogBuffer = "";
+    let startupFailureCode = null;
     const captureFailureEvents = (buffer, text) => {
       const combined = (buffer + text).slice(-8192);
       const lines = combined.split(/\r?\n/);
@@ -197,6 +195,12 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
       for (const line of lines) {
         try {
           const event = JSON.parse(line);
+          if (
+            event.event === "video_worker_stopped" &&
+            typeof event.code === "string" &&
+            /^[a-z0-9_-]{1,80}$/.test(event.code)
+          )
+            startupFailureCode = event.code;
           if (
             event.event === "video_job_failed" &&
             typeof event.job_id === "string" &&
@@ -218,6 +222,15 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
           // Worker output is not surfaced unless it matches the fixed diagnostic event schema.
         }
       }
+      const lowerText = combined.toLowerCase();
+      if (lowerText.includes("not allowed to preserve the following environment variables"))
+        startupFailureCode = "sudo_environment_preservation_denied";
+      else if (lowerText.includes("a password is required"))
+        startupFailureCode = "sudo_noninteractive_authentication_failed";
+      else if (lowerText.includes("unknown user") || lowerText.includes("user does not exist"))
+        startupFailureCode = "video_worker_account_missing";
+      else if (lowerText.includes("command not found"))
+        startupFailureCode = "worker_launcher_not_found";
       return remainder;
     };
     const timer = setTimeout(
@@ -244,7 +257,14 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
     });
     child.once("error", () => finish(new Error("Synthetic video worker could not start.")));
     child.once("exit", (code) => {
-      if (!settled) finish(new Error(`Synthetic video worker exited before readiness (${code}).`));
+      if (!settled)
+        finish(
+          new Error(
+            `Synthetic video worker exited before readiness (${code}` +
+              (startupFailureCode ? `; safe diagnostic: ${startupFailureCode}` : "") +
+              ").",
+          ),
+        );
     });
   });
 }
