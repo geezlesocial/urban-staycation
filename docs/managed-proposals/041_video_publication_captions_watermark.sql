@@ -59,7 +59,7 @@ BEGIN
       AND i.indrelid='public.media_usage_references'::regclass
       AND i.indisvalid AND i.indisready AND NOT i.indisunique AND i.indnkeyatts=3
       AND pg_catalog.pg_get_indexdef(i.indexrelid,1,true)='property_id'
-      AND pg_catalog.pg_get_indexdef(i.indexrelid,2,true)='position'
+      AND pg_catalog.pg_get_indexdef(i.indexrelid,2,true)='"position"'
       AND pg_catalog.pg_get_indexdef(i.indexrelid,3,true)='asset_id'
       AND pg_catalog.pg_get_expr(i.indpred,i.indrelid)=
         '((target_kind = ''property''::text) AND (slot_key = ''property-video''::text))'
@@ -78,7 +78,7 @@ BEGIN
       AND i.indisvalid AND i.indisready AND NOT i.indisunique AND i.indnkeyatts=4
       AND pg_catalog.pg_get_indexdef(i.indexrelid,1,true)='property_id'
       AND pg_catalog.pg_get_indexdef(i.indexrelid,2,true)='unit_id'
-      AND pg_catalog.pg_get_indexdef(i.indexrelid,3,true)='position'
+      AND pg_catalog.pg_get_indexdef(i.indexrelid,3,true)='"position"'
       AND pg_catalog.pg_get_indexdef(i.indexrelid,4,true)='asset_id'
       AND pg_catalog.pg_get_expr(i.indpred,i.indrelid)=
         '((target_kind = ''unit''::text) AND (slot_key = ''unit-video''::text))'

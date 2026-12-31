@@ -156,6 +156,24 @@ export async function runVideoPublicationDatabaseCheck(
     /VIDEO_PUBLICATION_WATERMARKED_DERIVATIVE_REQUIRED/,
     "Publication rejects a ready asset when the persisted watermark verification metadata is invalid.",
   );
+  await db`update public.media_processing_jobs set result_metadata=jsonb_set(
+      result_metadata,'{watermark,asset_sha256_hex}',${db.json(watermarkSha)}::jsonb)
+    where asset_id=${invalidWatermarkAsset.assetId} and job_type='inspect'`;
+  await db`update public.media_usage_references set position=1
+    where asset_id=${invalidWatermarkAsset.assetId} and slot_key='property-video'`;
+  const [{ updated_at: secondPropertyVideoAt }] = await db`select public.media_video_publish(
+    ${manager}::uuid,${invalidWatermarkAsset.assetId}::uuid,
+    (select updated_at from public.media_assets where id=${invalidWatermarkAsset.assetId}),false
+  ) as updated_at`;
+  const multiplePropertyVideos = await db`select asset_id,"position"
+    from public.media_video_public_gallery(${property}::uuid,null::uuid)`;
+  assert.deepEqual(
+    multiplePropertyVideos.map((row) => [row.asset_id, row.position]),
+    [[assetId, 0], [invalidWatermarkAsset.assetId, 1]],
+    "The published property video gallery returns multiple assets in saved order.",
+  );
+  await db`select public.media_video_unpublish(
+    ${manager}::uuid,${invalidWatermarkAsset.assetId}::uuid,${secondPropertyVideoAt},false)`;
   assert.equal(
     (
       await db`select count(*)::int as count from public.media_video_public_delivery(
