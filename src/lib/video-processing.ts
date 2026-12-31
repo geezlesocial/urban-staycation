@@ -25,6 +25,7 @@ const pinnedBuildFragment = "n9.1-69-g8cae55430e";
 const videoCodecAllowlist = new Set(["av1", "h264", "hevc", "mpeg4", "vp8", "vp9"]);
 const audioCodecAllowlist = new Set(["aac", "mp3", "opus", "vorbis"]);
 const allowedContainerNames = new Set(["mov", "mp4", "matroska", "webm"]);
+const allowedJpegDemuxerNames = new Set(["image2", "image2pipe", "jpeg_pipe"]);
 
 export class VideoProcessingError extends Error {
   constructor(
@@ -670,14 +671,19 @@ export async function inspectAndGenerateVideo(
   const thumbnailProbe = await probeDerivative(tools.ffprobePath, thumbnailPath, realWorkDir);
   const posterStream = posterProbe.streams?.find((stream) => stream.codec_type === "video");
   const thumbnailStream = thumbnailProbe.streams?.find((stream) => stream.codec_type === "video");
-  const posterFormatValid = posterProbe.format?.format_name?.split(",").includes("image2") === true;
+  const posterFormatValid =
+    posterProbe.format?.format_name
+      ?.split(",")
+      .some((formatName) => allowedJpegDemuxerNames.has(formatName)) === true;
   const thumbnailFormatValid =
-    thumbnailProbe.format?.format_name?.split(",").includes("image2") === true;
+    thumbnailProbe.format?.format_name
+      ?.split(",")
+      .some((formatName) => allowedJpegDemuxerNames.has(formatName)) === true;
   const posterCodecValid = posterStream?.codec_name === "mjpeg";
   const thumbnailCodecValid = thumbnailStream?.codec_name === "mjpeg";
   const posterDiagnostic = [
-    `poster_format_image2=${posterFormatValid}`,
-    `thumbnail_format_image2=${thumbnailFormatValid}`,
+    `poster_jpeg_demuxer=${posterFormatValid}`,
+    `thumbnail_jpeg_demuxer=${thumbnailFormatValid}`,
     `poster_codec_mjpeg=${posterCodecValid}`,
     `thumbnail_codec_mjpeg=${thumbnailCodecValid}`,
   ].join(";");
