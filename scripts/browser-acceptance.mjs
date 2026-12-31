@@ -224,6 +224,14 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
       const accessibleBunExecutable = join(lifecycle.directory, "bun");
       copyFileSync(bunExecutable, accessibleBunExecutable, constants.COPYFILE_EXCL);
       chmodSync(accessibleBunExecutable, 0o755);
+      const accessibleFfmpeg = join(lifecycle.directory, "ffmpeg");
+      copyFileSync(workerEnvironment.FFMPEG_BIN, accessibleFfmpeg, constants.COPYFILE_EXCL);
+      chmodSync(accessibleFfmpeg, 0o755);
+      workerEnvironment.FFMPEG_BIN = accessibleFfmpeg;
+      const accessibleFfprobe = join(lifecycle.directory, "ffprobe");
+      copyFileSync(workerEnvironment.FFPROBE_BIN, accessibleFfprobe, constants.COPYFILE_EXCL);
+      chmodSync(accessibleFfprobe, 0o755);
+      workerEnvironment.FFPROBE_BIN = accessibleFfprobe;
       lifecycle.bundle = join(lifecycle.directory, "video-processing-worker.js");
       try {
         execFileSync(
@@ -280,10 +288,11 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
         "except Exception:",
         "    code='worker_environment_file_invalid'",
         "else:",
-        "    root,bundle,bun=sys.argv[2:]",
+        "    root,bundle,bun,ffmpeg,ffprobe=sys.argv[2:]",
         "    if not os.access(root, os.X_OK): code='worker_runtime_directory_traverse_denied'",
         "    elif os.access(root, os.R_OK): code='worker_runtime_directory_listing_allowed'",
         "    elif not os.access(bundle, os.R_OK): code='worker_bundle_read_denied'",
+        "    elif not os.access(ffmpeg, os.R_OK|os.X_OK) or not os.access(ffprobe, os.R_OK|os.X_OK): code='worker_media_tool_access_denied'",
         "    else:",
         "        try:",
         "            result=subprocess.run([bun,'--version'], cwd=root, env=env, capture_output=True, timeout=10)",
@@ -307,6 +316,8 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
           lifecycle.directory,
           lifecycle.bundle,
           bunExecutable,
+          accessibleFfmpeg,
+          accessibleFfprobe,
         ],
         { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
       );
