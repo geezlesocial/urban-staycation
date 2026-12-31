@@ -281,7 +281,7 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
         },
       );
       const workerPreflight = [
-        "import errno,json,os,pathlib,re,subprocess,sys",
+        "import errno,json,os,subprocess,sys",
         "try:",
         "    with open(sys.argv[1], encoding='utf-8') as source: env=json.load(source)",
         "except OSError as error:",
@@ -306,24 +306,12 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
         "        except Exception: code='worker_temp_root_check_failed'",
         "        else:",
         "          try:",
-        "            bundle_url=pathlib.Path(bundle).as_uri()",
-        "            result=subprocess.run([bun,'--eval','await import(process.argv[2])','worker-preflight',bundle_url], cwd=root, env=env, capture_output=True, timeout=10)",
-        "            if result.returncode==0: code='worker_preflight_ready'",
-        "            else:",
-        "              output=(result.stderr or result.stdout).decode('utf-8','replace').lower()",
-        "              if 'cannot find module' in output or 'module not found' in output or 'could not resolve' in output: code='worker_bundle_dependency_resolution_failed'",
-        "              elif 'eacces' in output or 'permission denied' in output:",
-        "                operation=re.search(r'eacces:\\s*permission denied,\\s*(open|scandir|read|execve|access|chdir|spawn)\\b',output)",
-        "                code='worker_bundle_dependency_permission_denied' if 'node_modules' in output else ('worker_bundle_'+operation.group(1)+'_permission_denied' if operation else 'worker_bundle_runtime_permission_denied')",
-        "              else: code='worker_bundle_runtime_import_failed'",
-        "              detail=next((line.strip() for line in output.splitlines() if 'permission denied' in line or 'eacces' in line or line.startswith('error:')),'')",
-        "              detail=re.sub(r'(?<![a-z0-9])/(?:[^\\s:]+)',lambda match:'<node_modules>/'+match.group(0).split('/node_modules/',1)[1] if '/node_modules/' in match.group(0) else '<path>/'+match.group(0).rsplit('/',1)[-1],detail)",
-        "              detail=re.sub(r'(?i)(password|secret|token|authorization|key)\\s*[:=]\\s*[^\\s,;]+',r'\\1=<redacted>',detail)",
-        "              detail=' '.join(detail.split())[:160]",
+        "            result=subprocess.run([bun,'--eval','process.exit(0)'], cwd=root, env=env, capture_output=True, timeout=10)",
+        "            code='worker_preflight_ready' if result.returncode==0 else 'worker_bun_runtime_check_failed'",
         "          except PermissionError: code='worker_bun_runtime_permission_denied'",
         "          except FileNotFoundError: code='worker_runtime_path_missing'",
         "          except Exception: code='worker_runtime_preflight_failed'",
-        "print(json.dumps({'event':'video_worker_preflight','code':code,'detail':locals().get('detail','')}))",
+        "print(json.dumps({'event':'video_worker_preflight','code':code}))",
       ].join("\n");
       const preflightOutput = execFileSync(
         "sudo",
@@ -346,15 +334,9 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
         { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
       );
       const preflight = JSON.parse(preflightOutput.trim());
-      const preflightDetail =
-        typeof preflight.detail === "string"
-          ? preflight.detail.replace(/[^a-z0-9 _.:=@()<>/\-]/gi, "").slice(0, 160)
-          : "";
       assert(
         preflight.event === "video_worker_preflight" && preflight.code === "worker_preflight_ready",
-        `Synthetic video worker preflight failed (${preflight.code ?? "invalid_result"}` +
-          (preflightDetail ? `: ${preflightDetail}` : "") +
-          ").",
+        `Synthetic video worker preflight failed (${preflight.code ?? "invalid_result"}).`,
       );
     } catch (error) {
       try {
@@ -414,11 +396,28 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
     let stdoutLogBuffer = "";
     let stderrLogBuffer = "";
     let startupFailureCode = null;
+    let startupFailureDetail = null;
     let structuredStartupFailureCode = false;
     const captureFailureEvents = (buffer, text) => {
       const combined = (buffer + text).slice(-8192);
       const lines = combined.split(/\r?\n/);
       const remainder = lines.pop() ?? "";
+      if (!startupFailureDetail) {
+        const detail = [...lines, remainder].find((line) =>
+          /eacces|permission denied|cannot find module|module not found/i.test(line),
+        );
+        if (detail) {
+          startupFailureDetail = detail
+            .replace(/(?:[A-Za-z]:\\|\/)[^\s:]+/g, (path) => {
+              const moduleIndex = path.indexOf("/node_modules/");
+              if (moduleIndex >= 0) return "<node_modules>/" + path.slice(moduleIndex + 14);
+              return "<path>/" + path.split(/[\\/]/).at(-1);
+            })
+            .replace(/(password|secret|token|authorization|key)\s*[:=]\s*[^\s,;]+/gi, "$1=<redacted>")
+            .replace(/\s+/g, " ")
+            .slice(0, 180);
+        }
+      }
       for (const line of lines) {
         try {
           const event = JSON.parse(line);
@@ -528,6 +527,7 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
         new Error(
           `Synthetic video worker exited before readiness (${code}` +
             (startupFailureCode ? `; safe diagnostic: ${startupFailureCode}` : "") +
+            (startupFailureDetail ? `; detail: ${startupFailureDetail}` : "") +
             ").",
         ),
       );
