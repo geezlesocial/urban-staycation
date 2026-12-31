@@ -162,6 +162,10 @@ export async function runVideoPublicationDatabaseCheck(
     where asset_id=${invalidWatermarkAsset.assetId} and job_type='inspect'`;
   await db`update public.media_usage_references set position=1
     where asset_id=${invalidWatermarkAsset.assetId} and slot_key='property-video'`;
+  const [{ updated_at: firstPropertyVideoAt }] = await db`select public.media_video_publish(
+    ${manager}::uuid,${assetId}::uuid,
+    (select updated_at from public.media_assets where id=${assetId}),false
+  ) as updated_at`;
   const [{ updated_at: secondPropertyVideoAt }] = await db`select public.media_video_publish(
     ${manager}::uuid,${invalidWatermarkAsset.assetId}::uuid,
     (select updated_at from public.media_assets where id=${invalidWatermarkAsset.assetId}),false
@@ -178,6 +182,8 @@ export async function runVideoPublicationDatabaseCheck(
   );
   await db`select public.media_video_unpublish(
     ${manager}::uuid,${invalidWatermarkAsset.assetId}::uuid,${secondPropertyVideoAt},false)`;
+  await db`select public.media_video_unpublish(
+    ${manager}::uuid,${assetId}::uuid,${firstPropertyVideoAt},false)`;
   assert.equal(
     (
       await db`select count(*)::int as count from public.media_video_public_delivery(
