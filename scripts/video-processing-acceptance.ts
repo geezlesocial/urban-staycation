@@ -244,6 +244,10 @@ try {
       },
     }),
   };
+  const localStorageClient = {
+    storage: localStorage,
+    rpc: async () => ({ data: null, error: null }),
+  } as unknown as WorkerRpcClient;
   const storagePropertyId = crypto.randomUUID();
   const storageJob: ClaimedVideoJob = {
     job_id: crypto.randomUUID(),
@@ -272,7 +276,7 @@ try {
   ambiguousWritePath = outputs[0]!.object_path;
   for (const asset of silentResult.artifacts) {
     assert.equal(
-      await uploadVerifiedDerivative(localStorage as unknown as WorkerRpcClient, storageJob, asset),
+      await uploadVerifiedDerivative(localStorageClient, storageJob, asset),
       outputs.find((output) => output.variant === asset.variant)!.object_path,
     );
   }
@@ -301,7 +305,7 @@ try {
     outputs: outputs.map((output) => ({ ...output })),
   };
   const cleanupClient = {
-    ...localStorage,
+    storage: localStorage,
     rpc: async (name: string, args: Record<string, unknown>) => {
       assert.equal(name, "media_complete_video_cleanup_job");
       cleanupPaths.push(...(args["p_object_paths"] as string[]));
@@ -349,7 +353,7 @@ try {
   await writeFile(collisionPath, collisionBytes, { flag: "wx", mode: 0o600 });
   await assert.rejects(
     uploadVerifiedDerivative(
-      collisionStorage as unknown as WorkerRpcClient,
+      { storage: collisionStorage } as unknown as WorkerRpcClient,
       storageJob,
       collisionDerivative,
     ),
@@ -365,7 +369,7 @@ try {
   };
   await assert.rejects(
     uploadVerifiedDerivative(
-      acknowledgedButCorruptStorage as unknown as WorkerRpcClient,
+      { storage: acknowledgedButCorruptStorage } as unknown as WorkerRpcClient,
       storageJob,
       collisionDerivative,
     ),
