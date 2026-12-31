@@ -169,7 +169,10 @@ export async function runVideoPublicationDatabaseCheck(
     from public.media_video_public_gallery(${property}::uuid,null::uuid)`;
   assert.deepEqual(
     multiplePropertyVideos.map((row) => [row.asset_id, row.position]),
-    [[assetId, 0], [invalidWatermarkAsset.assetId, 1]],
+    [
+      [assetId, 0],
+      [invalidWatermarkAsset.assetId, 1],
+    ],
     "The published property video gallery returns multiple assets in saved order.",
   );
   await db`select public.media_video_unpublish(
