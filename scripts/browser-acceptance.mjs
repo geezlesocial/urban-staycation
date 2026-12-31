@@ -315,10 +315,14 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
         "                code='worker_bundle_dependency_permission_denied' if 'node_modules' in output else ('worker_bundle_'+operation.group(1)+'_permission_denied' if operation else 'worker_bundle_runtime_permission_denied')",
         "              elif 'cannot find module' in output or 'module not found' in output or 'could not resolve' in output: code='worker_bundle_dependency_resolution_failed'",
         "              else: code='worker_bundle_runtime_import_failed'",
+        "              detail=next((line.strip() for line in output.splitlines() if 'permission denied' in line or 'eacces' in line or line.startswith('error:')),'')",
+        "              detail=re.sub(r'(?<![a-z0-9])/(?:[^\\s:]+)','<path>',detail)",
+        "              detail=re.sub(r'(?i)(password|secret|token|authorization|key)\\s*[:=]\\s*[^\\s,;]+',r'\\1=<redacted>',detail)",
+        "              detail=' '.join(detail.split())[:160]",
         "          except PermissionError: code='worker_bun_runtime_permission_denied'",
         "          except FileNotFoundError: code='worker_runtime_path_missing'",
         "          except Exception: code='worker_runtime_preflight_failed'",
-        "print(json.dumps({'event':'video_worker_preflight','code':code}))",
+        "print(json.dumps({'event':'video_worker_preflight','code':code,'detail':locals().get('detail','')}))",
       ].join("\n");
       const preflightOutput = execFileSync(
         "sudo",
@@ -341,9 +345,15 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
         { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
       );
       const preflight = JSON.parse(preflightOutput.trim());
+      const preflightDetail =
+        typeof preflight.detail === "string"
+          ? preflight.detail.replace(/[^a-z0-9 _.:=@()<>/\-]/gi, "").slice(0, 160)
+          : "";
       assert(
         preflight.event === "video_worker_preflight" && preflight.code === "worker_preflight_ready",
-        `Synthetic video worker preflight failed (${preflight.code ?? "invalid_result"}).`,
+        `Synthetic video worker preflight failed (${preflight.code ?? "invalid_result"}` +
+          (preflightDetail ? `: ${preflightDetail}` : "") +
+          ").",
       );
     } catch (error) {
       try {
