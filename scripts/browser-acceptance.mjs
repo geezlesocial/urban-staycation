@@ -167,15 +167,7 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
     ? execFileSync("which", ["bun"], { encoding: "utf8" }).trim()
     : "bun";
   const args = workerUser
-    ? [
-        "-n",
-        "-E",
-        "--user",
-        workerUser,
-        "--",
-        bunExecutable,
-        "scripts/video-processing-worker.ts",
-      ]
+    ? ["-n", "-E", "--user", workerUser, "--", bunExecutable, "scripts/video-processing-worker.ts"]
     : ["scripts/video-processing-worker.ts"];
   const child = spawn(command, args, {
     cwd: new URL("../", import.meta.url),
