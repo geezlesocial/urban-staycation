@@ -60,13 +60,24 @@ async function encode(args: string[], output: string) {
   );
 }
 
+type WatermarkPixelSample = {
+  regionGold: number;
+  frameGold: number;
+  regionRange: {
+    red: [number, number];
+    green: [number, number];
+    blue: [number, number];
+  };
+  frameGoldBounds: { left: number; top: number; right: number; bottom: number } | null;
+};
+
 async function countVisibleWatermarkGoldPixels(
   videoPath: string,
   workPath: string,
   width: number,
   height: number,
   timeSeconds = 0.8,
-) {
+): Promise<WatermarkPixelSample> {
   const framePath = join(workPath, `watermark-verification-frame-${timeSeconds.toFixed(2)}.png`);
   await execFileAsync(
     ffmpeg!,
@@ -99,6 +110,7 @@ async function countVisibleWatermarkGoldPixels(
   const marginY = Math.round(height * videoWatermarkProfile.safeMarginRatio);
   const left = Math.max(0, width - size - marginX - 2);
   const top = Math.max(0, height - size - marginY - 2);
+  const frame = await sharp(framePath).removeAlpha().raw().toBuffer({ resolveWithObject: true });
   const region = await sharp(framePath)
     .extract({
       left,
@@ -109,24 +121,61 @@ async function countVisibleWatermarkGoldPixels(
     .removeAlpha()
     .raw()
     .toBuffer();
+  const isBrandGold = (red: number, green: number, blue: number) =>
+    red >= 135 &&
+    red <= 245 &&
+    green >= 95 &&
+    green <= 205 &&
+    blue >= 45 &&
+    blue <= 155 &&
+    red > green + 12 &&
+    green > blue + 18;
   let goldPixels = 0;
   for (let index = 0; index < region.length; index += 3) {
     const red = region[index]!;
     const green = region[index + 1]!;
     const blue = region[index + 2]!;
-    if (
-      red >= 135 &&
-      red <= 245 &&
-      green >= 95 &&
-      green <= 205 &&
-      blue >= 45 &&
-      blue <= 155 &&
-      red > green + 12 &&
-      green > blue + 18
-    )
-      goldPixels += 1;
+    if (isBrandGold(red, green, blue)) goldPixels += 1;
   }
-  return goldPixels;
+  let frameGold = 0;
+  let frameGoldBounds: WatermarkPixelSample["frameGoldBounds"] = null;
+  for (let index = 0; index < frame.data.length; index += 3) {
+    const red = frame.data[index]!;
+    const green = frame.data[index + 1]!;
+    const blue = frame.data[index + 2]!;
+    if (isBrandGold(red, green, blue)) {
+      frameGold += 1;
+      const pixel = index / 3;
+      const pixelX = pixel % frame.info.width;
+      const pixelY = Math.floor(pixel / frame.info.width);
+      frameGoldBounds = frameGoldBounds
+        ? {
+            left: Math.min(frameGoldBounds.left, pixelX),
+            top: Math.min(frameGoldBounds.top, pixelY),
+            right: Math.max(frameGoldBounds.right, pixelX),
+            bottom: Math.max(frameGoldBounds.bottom, pixelY),
+          }
+        : { left: pixelX, top: pixelY, right: pixelX, bottom: pixelY };
+    }
+  }
+  const regionMin: [number, number, number] = [255, 255, 255];
+  const regionMax: [number, number, number] = [0, 0, 0];
+  for (let index = 0; index < region.length; index += 3) {
+    for (let channel = 0; channel < 3; channel += 1) {
+      regionMin[channel] = Math.min(regionMin[channel]!, region[index + channel]!);
+      regionMax[channel] = Math.max(regionMax[channel]!, region[index + channel]!);
+    }
+  }
+  return {
+    regionGold: goldPixels,
+    frameGold,
+    regionRange: {
+      red: [regionMin[0], regionMax[0]],
+      green: [regionMin[1], regionMax[1]],
+      blue: [regionMin[2], regionMax[2]],
+    },
+    frameGoldBounds,
+  };
 }
 
 async function logLinuxProcessBudget(fixture: string) {
@@ -304,8 +353,8 @@ try {
     ),
   );
   assert.ok(
-    landscapeGoldPixels.every((count) => count >= 3),
-    `Landscape derivative must contain encoded brand pixels in both sampled frames; found ${landscapeGoldPixels.join(", ")}.`,
+    landscapeGoldPixels.every((sample) => sample.regionGold >= 3),
+    `Landscape derivative must contain encoded brand pixels in both sampled frames; samples=${JSON.stringify(landscapeGoldPixels)}.`,
   );
   const derivativeBytes = silentResult.artifacts.reduce(
     (sum, asset) => sum + asset.fileSizeBytes,
@@ -840,8 +889,8 @@ try {
     ),
   );
   assert.ok(
-    portraitGoldPixels.every((count) => count >= 3),
-    `Portrait derivative must contain encoded brand pixels in both sampled frames; found ${portraitGoldPixels.join(", ")}.`,
+    portraitGoldPixels.every((sample) => sample.regionGold >= 3),
+    `Portrait derivative must contain encoded brand pixels in both sampled frames; samples=${JSON.stringify(portraitGoldPixels)}.`,
   );
   await rm(rotatedWork.path, { recursive: true, force: true });
   console.info("PASS MP4 rotation metadata inspection and normalized derivative orientation");
