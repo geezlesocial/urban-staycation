@@ -234,7 +234,11 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
             "--outfile",
             lifecycle.bundle,
           ],
-          { cwd: process.cwd(), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+          {
+            cwd: new URL("../", import.meta.url),
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "pipe"],
+          },
         );
       } catch (error) {
         const output = [error?.stderr, error?.stdout]
