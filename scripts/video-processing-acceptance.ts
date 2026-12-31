@@ -123,10 +123,17 @@ try {
   );
   const silentInput = join(silentWork.path, "source.upload");
   await copyFile(silent, silentInput);
-  const silentResult = await inspectAndGenerateVideo(silentInput, silentWork.path, {
-    ffmpegPath: toolchain.ffmpegPath,
-    ffprobePath: toolchain.ffprobePath,
-  });
+  let silentResult: Awaited<ReturnType<typeof inspectAndGenerateVideo>>;
+  try {
+    silentResult = await inspectAndGenerateVideo(silentInput, silentWork.path, {
+      ffmpegPath: toolchain.ffmpegPath,
+      ffprobePath: toolchain.ffprobePath,
+    });
+  } catch (error) {
+    if (error instanceof VideoProcessingError && error.diagnostic)
+      console.error(`Synthetic video diagnostic: ${error.diagnostic}`);
+    throw error;
+  }
   assert.equal(silentResult.inspection.has_audio, false);
   assert.equal(silentResult.inspection.container, "webm");
   assert.equal(silentResult.inspection.video_codec, "vp9");

@@ -31,6 +31,7 @@ export class VideoProcessingError extends Error {
     readonly code: string,
     readonly retryable: boolean,
     readonly rejected: boolean,
+    readonly diagnostic?: string,
   ) {
     super(code);
     this.name = "VideoProcessingError";
@@ -176,7 +177,20 @@ async function boundedChild(
       if (settled) return;
       settled = true;
       if (code !== 0) {
-        rejectPromise(toolError("media_tool_rejected_input", false, true));
+        const diagnostic = Buffer.concat(stderr)
+          .toString("utf8")
+          .replace(/(?:\/[^\s:]+)+/g, "[path]")
+          .replace(/\s+/g, " ")
+          .trim()
+          .slice(-1024);
+        rejectPromise(
+          new VideoProcessingError(
+            "media_tool_rejected_input",
+            false,
+            true,
+            diagnostic || undefined,
+          ),
+        );
         return;
       }
       resolvePromise({
@@ -504,7 +518,12 @@ export async function inspectAndGenerateVideo(
     });
   } catch (error) {
     if (error instanceof VideoProcessingError && error.code === "media_tool_rejected_input")
-      throw toolError("video_decode_or_transcode_failed", false, true);
+      throw new VideoProcessingError(
+        "video_decode_or_transcode_failed",
+        false,
+        true,
+        error.diagnostic,
+      );
     throw error;
   }
   const outputProbe = await probeDerivative(tools.ffprobePath, videoPath, realWorkDir);
