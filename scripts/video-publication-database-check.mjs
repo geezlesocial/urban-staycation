@@ -312,16 +312,6 @@ export async function runVideoPublicationDatabaseCheck(
     0,
     "A different property identifier cannot enumerate this property's published videos.",
   );
-  await db`select public.media_video_unpublish(
-    ${manager}::uuid,${unitAsset.assetId}::uuid,${unitPublishedAt},false)`;
-  assert.equal(
-    (
-      await db`select count(*)::int as count
-        from public.media_video_public_gallery_all(${property}::uuid)`
-    )[0].count,
-    1,
-    "Unpublished unit videos are immediately removed from the public property catalog.",
-  );
   const publicGallery = await db`select asset_id,muted_autoplay,caption_tracks
     from public.media_video_public_gallery(${property}::uuid,null::uuid)`;
   assert.equal(publicGallery.length, 1);
@@ -340,6 +330,16 @@ export async function runVideoPublicationDatabaseCheck(
     )[0].count,
     0,
     "A unit-scoped gallery cannot enumerate videos assigned to another unit.",
+  );
+  await db`select public.media_video_unpublish(
+    ${manager}::uuid,${unitAsset.assetId}::uuid,${unitPublishedAt},false)`;
+  assert.equal(
+    (
+      await db`select count(*)::int as count
+        from public.media_video_public_gallery_all(${property}::uuid)`
+    )[0].count,
+    1,
+    "Unpublished unit videos are immediately removed from the public property catalog.",
   );
   assert.equal(publicGallery[0].caption_tracks[0].track_id, validCaption.track_id);
   const publicCaption = await db`select webvtt_content
