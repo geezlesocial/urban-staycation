@@ -1564,6 +1564,7 @@ try {
           videoRows = await database`
             select a.id,a.object_path,a.file_size_bytes::int as file_size_bytes,a.sha256_hex,a.visibility,
               a.publication_status,a.processing_status,j.status as job_status,
+              j.safe_error_code as safe_error_code,
               r.target_kind,r.unit_id,r.slot_key,
               (select count(*)::int from public.media_derivatives d where d.asset_id=a.id) as derivative_count
             from public.media_assets a
@@ -1575,7 +1576,9 @@ try {
           `;
           if (videoRows.length && videoRows[0].job_status === "failed")
             throw new Error(
-              "The real synthetic video worker rejected the generated browser fixture.",
+              "The real synthetic video worker rejected the generated browser fixture (safe code: " +
+                (videoRows[0].safe_error_code ?? "unavailable") +
+                ").",
             );
           if (
             videoRows.length &&
