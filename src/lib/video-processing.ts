@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants, createReadStream } from "node:fs";
 import { access, chmod, lstat, mkdir, mkdtemp, realpath, rename, stat } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 
 export const videoProcessingProfile = {
   version: "v1",
@@ -739,8 +739,7 @@ export async function inspectAndGenerateVideo(
       item.h > 1080
     )
       throw toolError("video_derivative_bounds_invalid", false, true);
-    const within = relative(realWorkDir, item.final);
-    if (within.startsWith("..") || resolve(within).startsWith(sep))
+    if (!isInside(realWorkDir, item.final))
       throw toolError("derivative_path_rejected", false, true);
     await rename(item.temp, item.final);
     artifacts.push({
