@@ -71,11 +71,19 @@ export function classifyVideoToolDiagnostic(
     )
   )
     return "resource_limit";
-  if (/error while decoding|failed to decode|invalid data found|ebml header parsing failed/.test(value))
+  if (
+    /error while decoding|failed to decode|invalid data found|ebml header parsing failed/.test(
+      value,
+    )
+  )
     return "decoder_failure";
   if (/unknown encoder|encoder .* not found|error initializing output stream/.test(value))
     return "encoder_failure";
-  if (/no space left on device|permission denied|error opening output|read-only file system/.test(value))
+  if (
+    /no space left on device|permission denied|error opening output|read-only file system/.test(
+      value,
+    )
+  )
     return "filesystem_failure";
   return "other_tool_failure";
 }

@@ -22,9 +22,12 @@ describe("video tool diagnostic redaction", () => {
     ["Unknown encoder 'libvpx-vp9'", "encoder_failure"],
     ["No space left on device: /private/job/source.upload", "filesystem_failure"],
     ["unrecognized output from tool /private/job/source.upload", "other_tool_failure"],
-  ] as const)("classifies bounded tool diagnostics without returning content", (input, expected) => {
-    expect(classifyVideoToolDiagnostic(input)).toBe(expected);
-  });
+  ] as const)(
+    "classifies bounded tool diagnostics without returning content",
+    (input, expected) => {
+      expect(classifyVideoToolDiagnostic(input)).toBe(expected);
+    },
+  );
 
   it("returns no category when a tool failure has no diagnostic", () => {
     expect(classifyVideoToolDiagnostic(undefined)).toBeNull();
