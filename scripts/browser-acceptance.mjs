@@ -207,6 +207,7 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
     detached: Boolean(workerUser),
     closed: false,
     directory: undefined,
+    runtime: undefined,
     home: undefined,
     cache: undefined,
     bundle: undefined,
@@ -216,23 +217,25 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
     lifecycle.directory = mkdtempSync(join(tmpdir(), "urban-video-worker-env-"));
     try {
       chmodSync(lifecycle.directory, 0o711);
+      lifecycle.runtime = join(lifecycle.directory, "runtime");
+      mkdirSync(lifecycle.runtime, { mode: 0o755 });
       lifecycle.home = join(lifecycle.directory, "home");
       lifecycle.cache = join(lifecycle.home, ".cache");
       mkdirSync(lifecycle.home, { mode: 0o700 });
       mkdirSync(lifecycle.cache, { mode: 0o700 });
       workerEnvironment.VIDEO_WORKER_TEMP_DIR = join(lifecycle.home, "video-jobs");
-      const accessibleBunExecutable = join(lifecycle.directory, "bun");
+      const accessibleBunExecutable = join(lifecycle.runtime, "bun");
       copyFileSync(bunExecutable, accessibleBunExecutable, constants.COPYFILE_EXCL);
       chmodSync(accessibleBunExecutable, 0o755);
-      const accessibleFfmpeg = join(lifecycle.directory, "ffmpeg");
+      const accessibleFfmpeg = join(lifecycle.runtime, "ffmpeg");
       copyFileSync(workerEnvironment.FFMPEG_BIN, accessibleFfmpeg, constants.COPYFILE_EXCL);
       chmodSync(accessibleFfmpeg, 0o755);
       workerEnvironment.FFMPEG_BIN = accessibleFfmpeg;
-      const accessibleFfprobe = join(lifecycle.directory, "ffprobe");
+      const accessibleFfprobe = join(lifecycle.runtime, "ffprobe");
       copyFileSync(workerEnvironment.FFPROBE_BIN, accessibleFfprobe, constants.COPYFILE_EXCL);
       chmodSync(accessibleFfprobe, 0o755);
       workerEnvironment.FFPROBE_BIN = accessibleFfprobe;
-      lifecycle.bundle = join(lifecycle.directory, "video-processing-worker.js");
+      lifecycle.bundle = join(lifecycle.runtime, "video-processing-worker.js");
       try {
         execFileSync(
           bunExecutable,
@@ -289,9 +292,10 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
         "except Exception:",
         "    code='worker_environment_file_invalid'",
         "else:",
-        "    root,bundle,bun,ffmpeg,ffprobe,temp_root=sys.argv[2:]",
+        "    root,runtime,bundle,bun,ffmpeg,ffprobe,temp_root=sys.argv[2:]",
         "    if not os.access(root, os.X_OK): code='worker_runtime_directory_traverse_denied'",
         "    elif os.access(root, os.R_OK): code='worker_runtime_directory_listing_allowed'",
+        "    elif not os.access(runtime, os.R_OK|os.X_OK): code='worker_runtime_directory_access_denied'",
         "    elif not os.access(bundle, os.R_OK): code='worker_bundle_read_denied'",
         "    elif not os.access(ffmpeg, os.R_OK|os.X_OK) or not os.access(ffprobe, os.R_OK|os.X_OK): code='worker_media_tool_access_denied'",
         "    elif not os.access('/usr/bin/prlimit', os.R_OK|os.X_OK): code='worker_resource_limiter_access_denied'",
@@ -311,7 +315,7 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
         "            if code is None:",
         "              probe_env=dict(env)",
         "              probe_env.pop('PROPERTY_MEDIA_SERVICE_ROLE_KEY',None)",
-        "              result=subprocess.run([bun,'run',bundle], cwd=root, env=probe_env, capture_output=True, timeout=10)",
+        "              result=subprocess.run([bun,'run',bundle], cwd=runtime, env=probe_env, capture_output=True, timeout=10)",
         "              output=(result.stdout+result.stderr).decode('utf-8','replace')",
         "              code='worker_preflight_ready' if 'worker_configuration_missing_property_media_service_role_key' in output else ('worker_bundle_entry_missing' if 'module not found' in output.lower() or 'cannot find module' in output.lower() else 'worker_bundle_entrypoint_unexpected')",
         "          except PermissionError: code='worker_bun_runtime_permission_denied'",
@@ -331,6 +335,7 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
           workerPreflight,
           lifecycle.environmentFile,
           lifecycle.directory,
+          lifecycle.runtime,
           lifecycle.bundle,
           bunExecutable,
           accessibleFfmpeg,
@@ -385,9 +390,9 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
         bunExecutable,
         lifecycle.bundle,
       ]
-    : ["scripts/video-processing-worker.ts"];
+      : ["scripts/video-processing-worker.ts"];
   const child = spawn(command, args, {
-    cwd: workerUser ? lifecycle.directory : new URL("../", import.meta.url),
+    cwd: workerUser ? lifecycle.runtime : new URL("../", import.meta.url),
     env: workerUser
       ? { PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin" }
       : workerEnvironment,
