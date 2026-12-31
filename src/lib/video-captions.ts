@@ -77,7 +77,7 @@ export async function validateWebVtt(
     .filter(Boolean);
   let cueCount = 0;
   for (const block of blocks) {
-    if (/^(NOTE|STYLE|REGION)(?:[ \t]|$)/.test(block))
+    if (/^(NOTE|STYLE|REGION)(?:[ \t]|\n|$)/.test(block))
       throw new Error("WebVTT notes, styles and regions are not accepted.");
     const lines = block.split("\n");
     const timingIndex = lines[0]?.includes(" --> ") ? 0 : 1;
