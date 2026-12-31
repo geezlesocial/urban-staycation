@@ -471,7 +471,11 @@ try {
     );
   }
   step = "Chrome launch";
-  browser = await chromium.launch({ channel: "chrome", headless: true });
+  browser = await chromium.launch({
+    channel: "chrome",
+    headless: true,
+    args: ["--renderer-process-limit=2", "--disable-gpu"],
+  });
   step = "responsive homepage viewport acceptance";
   const viewportPage = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   observeBrowserPage(viewportPage, 1280);
