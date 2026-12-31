@@ -128,7 +128,9 @@ async function boundedChild(
   if (process.platform === "linux") {
     command = process.env["PRLIMIT_BIN"] ?? "/usr/bin/prlimit";
     commandArgs = [
-      "--as=536870912",
+      // Keep the virtual-address ceiling aligned with the systemd worker's
+      // 768 MiB MemoryMax; the cgroup still enforces the resident-memory cap.
+      "--as=805306368",
       "--cpu=120",
       "--fsize=134217728",
       // FFmpeg libraries otherwise inherit an 8 MiB pthread stack on many
