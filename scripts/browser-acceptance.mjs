@@ -3,6 +3,8 @@ import { execFileSync, spawn } from "node:child_process";
 import { randomUUID, createHmac, randomBytes, createHash } from "node:crypto";
 import {
   chmodSync,
+  constants,
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -197,7 +199,7 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
   };
   // The browser and asynchronous worker share a per-UID RLIMIT_NPROC on Linux.
   // CI supplies a dedicated non-root identity, matching the deployed systemd unit.
-  const bunExecutable = workerUser
+  let bunExecutable = workerUser
     ? execFileSync("which", ["bun"], { encoding: "utf8" }).trim()
     : "bun";
   const lifecycle = {
@@ -217,6 +219,10 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
       lifecycle.cache = join(lifecycle.home, ".cache");
       mkdirSync(lifecycle.home, { mode: 0o700 });
       mkdirSync(lifecycle.cache, { mode: 0o700 });
+      const accessibleBunExecutable = join(lifecycle.directory, "bun");
+      copyFileSync(bunExecutable, accessibleBunExecutable, constants.COPYFILE_EXCL);
+      chmodSync(accessibleBunExecutable, 0o755);
+      bunExecutable = accessibleBunExecutable;
       workerEnvironment.HOME = lifecycle.home;
       workerEnvironment.XDG_CACHE_HOME = lifecycle.cache;
       lifecycle.environmentFile = join(lifecycle.directory, "worker-env.json");
