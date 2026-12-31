@@ -116,8 +116,14 @@ async function countVisibleWatermarkGoldPixels(
   );
   const marginX = Math.round(width * videoWatermarkProfile.safeMarginRatio);
   const marginY = Math.round(height * videoWatermarkProfile.safeMarginRatio);
-  const watermarkLeft = Math.round(width - size - width * videoWatermarkProfile.safeMarginRatio);
-  const watermarkTop = Math.round(height - size - height * videoWatermarkProfile.safeMarginRatio);
+  const watermarkLeft = Math.max(
+    0,
+    Math.floor((width - size - width * videoWatermarkProfile.safeMarginRatio) / 2) * 2,
+  );
+  const watermarkTop = Math.max(
+    0,
+    Math.floor((height - size - height * videoWatermarkProfile.safeMarginRatio) / 2) * 2,
+  );
   const left = Math.max(0, width - size - marginX - 2);
   const top = Math.max(0, height - size - marginY - 2);
   const frame = await sharp(framePath)

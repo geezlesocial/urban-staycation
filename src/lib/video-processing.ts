@@ -649,7 +649,30 @@ export async function inspectAndGenerateVideo(
     throw toolError("temporary_storage_limit", false, true);
   const scaleFilter =
     "scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2";
-  const filter = `[0:v:0]${scaleFilter}[base];[1:v:0]format=rgba[mark];[base][mark]overlay=x='main_w-overlay_w-main_w*${videoWatermarkProfile.safeMarginRatio}':y='main_h-overlay_h-main_h*${videoWatermarkProfile.safeMarginRatio}':format=auto:shortest=1,format=yuv420p[outv]`;
+  const normalizedWidth =
+    sourceInspection.rotation_degrees % 180 === 90 ? sourceInspection.height : sourceInspection.width;
+  const normalizedHeight =
+    sourceInspection.rotation_degrees % 180 === 90 ? sourceInspection.width : sourceInspection.height;
+  const outputScale = Math.min(1, 1920 / normalizedWidth, 1080 / normalizedHeight);
+  const expectedOutputWidth = Math.max(2, Math.floor((normalizedWidth * outputScale) / 2) * 2);
+  const expectedOutputHeight = Math.max(2, Math.floor((normalizedHeight * outputScale) / 2) * 2);
+  const watermarkLeft = Math.max(
+    0,
+    Math.floor(
+      (expectedOutputWidth - watermarkSize -
+        expectedOutputWidth * videoWatermarkProfile.safeMarginRatio) /
+        2,
+    ) * 2,
+  );
+  const watermarkTop = Math.max(
+    0,
+    Math.floor(
+      (expectedOutputHeight - watermarkSize -
+        expectedOutputHeight * videoWatermarkProfile.safeMarginRatio) /
+        2,
+    ) * 2,
+  );
+  const filter = `[0:v:0]${scaleFilter}[base];[1:v:0]format=rgba[mark];[base][mark]overlay=x=${watermarkLeft}:y=${watermarkTop}:format=auto:shortest=1,format=yuv420p[outv]`;
   const videoArgs = [
     "-nostdin",
     "-hide_banner",
@@ -757,6 +780,8 @@ export async function inspectAndGenerateVideo(
     !Number.isInteger(height) ||
     height < 16 ||
     height > 1080 ||
+    width !== expectedOutputWidth ||
+    height !== expectedOutputHeight ||
     !Number.isFinite(outputDuration) ||
     outputDuration <= 0 ||
     Math.abs(outputDuration - sourceInspection.duration_ms / 1000) > 0.5
