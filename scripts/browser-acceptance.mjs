@@ -1,11 +1,19 @@
 import { strict as assert } from "node:assert";
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID, createHmac, randomBytes, createHash } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { deflateSync } from "node:zlib";
 import { setTimeout as wait } from "node:timers/promises";
 import postgres from "postgres";
@@ -142,8 +150,33 @@ async function waitForConfirmationLink(email) {
 }
 let browser, server, videoWorker, database, rateServer;
 const videoWorkerFailureCategories = new Map();
+const videoWorkerLifecycles = new WeakMap();
 let step = "isolation checks";
 let diagnostic = "";
+function cleanupWorkerEnvironment(lifecycle) {
+  if (!lifecycle?.directory) return;
+  const directory = resolve(lifecycle.directory);
+  assert(
+    dirname(directory) === resolve(tmpdir()) &&
+      basename(directory).startsWith("urban-video-worker-env-"),
+    "Synthetic worker temporary directory is outside its approved location.",
+  );
+  if (lifecycle.workerUser && process.platform !== "win32") {
+    const uid = process.getuid?.();
+    const gid = process.getgid?.();
+    assert(Number.isInteger(uid) && Number.isInteger(gid), "CI worker identity is unavailable.");
+    const ownedPaths = [lifecycle.home, lifecycle.cache, lifecycle.environmentFile].filter(
+      (path) => path && existsSync(path),
+    );
+    if (ownedPaths.length) {
+      execFileSync("sudo", ["-n", "chown", "-R", `${uid}:${gid}`, "--", ...ownedPaths], {
+        stdio: "ignore",
+      });
+    }
+  }
+  rmSync(directory, { force: true, recursive: true });
+  lifecycle.directory = undefined;
+}
 async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
   if (!hardenedContract) return null;
   assert(process.env.FFMPEG_BIN && process.env.FFPROBE_BIN, "Pinned media tools are required.");
@@ -167,20 +200,27 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
   const bunExecutable = workerUser
     ? execFileSync("which", ["bun"], { encoding: "utf8" }).trim()
     : "bun";
-  let workerEnvironmentDirectory;
-  let workerEnvironmentFile;
+  const lifecycle = {
+    workerUser,
+    detached: Boolean(workerUser),
+    closed: false,
+    directory: undefined,
+    home: undefined,
+    cache: undefined,
+    environmentFile: undefined,
+  };
   if (workerUser) {
-    workerEnvironmentDirectory = mkdtempSync(join(tmpdir(), "urban-video-worker-env-"));
+    lifecycle.directory = mkdtempSync(join(tmpdir(), "urban-video-worker-env-"));
     try {
-      chmodSync(workerEnvironmentDirectory, 0o711);
-      const workerHomeDirectory = join(workerEnvironmentDirectory, "home");
-      const workerCacheDirectory = join(workerHomeDirectory, ".cache");
-      mkdirSync(workerHomeDirectory, { mode: 0o700 });
-      mkdirSync(workerCacheDirectory, { mode: 0o700 });
-      workerEnvironment.HOME = workerHomeDirectory;
-      workerEnvironment.XDG_CACHE_HOME = workerCacheDirectory;
-      workerEnvironmentFile = join(workerEnvironmentDirectory, "worker-env.json");
-      writeFileSync(workerEnvironmentFile, JSON.stringify(workerEnvironment), {
+      chmodSync(lifecycle.directory, 0o711);
+      lifecycle.home = join(lifecycle.directory, "home");
+      lifecycle.cache = join(lifecycle.home, ".cache");
+      mkdirSync(lifecycle.home, { mode: 0o700 });
+      mkdirSync(lifecycle.cache, { mode: 0o700 });
+      workerEnvironment.HOME = lifecycle.home;
+      workerEnvironment.XDG_CACHE_HOME = lifecycle.cache;
+      lifecycle.environmentFile = join(lifecycle.directory, "worker-env.json");
+      writeFileSync(lifecycle.environmentFile, JSON.stringify(workerEnvironment), {
         encoding: "utf8",
         flag: "wx",
         mode: 0o600,
@@ -191,16 +231,20 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
           "-n",
           "chown",
           workerUser,
-          workerHomeDirectory,
-          workerCacheDirectory,
-          workerEnvironmentFile,
+          lifecycle.home,
+          lifecycle.cache,
+          lifecycle.environmentFile,
         ],
         {
           stdio: "ignore",
         },
       );
     } catch (error) {
-      rmSync(workerEnvironmentDirectory, { force: true, recursive: true });
+      try {
+        cleanupWorkerEnvironment(lifecycle);
+      } catch {
+        throw new Error("Synthetic video worker temporary environment cleanup failed.");
+      }
       throw error;
     }
   }
@@ -217,7 +261,7 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
         "python3",
         "-c",
         workerLauncher,
-        workerEnvironmentFile,
+        lifecycle.environmentFile,
         bunExecutable,
         "scripts/video-processing-worker.ts",
       ]
@@ -228,9 +272,12 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
       ? { PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin" }
       : workerEnvironment,
     stdio: ["ignore", "pipe", "pipe"],
+    detached: Boolean(workerUser),
   });
+  videoWorkerLifecycles.set(child, lifecycle);
   return await new Promise((resolve, reject) => {
     let settled = false;
+    let timer;
     let pending = "";
     let stdoutLogBuffer = "";
     let stderrLogBuffer = "";
@@ -293,20 +340,19 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
         startupFailureCode = "worker_startup_stderr_unclassified";
       return remainder;
     };
-    const timer = setTimeout(
-      () => finish(new Error("Synthetic video worker readiness timed out.")),
-      30_000,
-    );
     const finish = (error) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
-      if (workerEnvironmentDirectory)
-        rmSync(workerEnvironmentDirectory, { force: true, recursive: true });
+      if (timer) clearTimeout(timer);
       if (error) {
-        if (child.exitCode === null) child.kill("SIGKILL");
         reject(error);
-      } else resolve(child);
+      } else {
+        if (lifecycle.environmentFile && existsSync(lifecycle.environmentFile)) {
+          rmSync(lifecycle.environmentFile, { force: true });
+          lifecycle.environmentFile = undefined;
+        }
+        resolve(child);
+      }
     };
     child.stdout.on("data", (chunk) => {
       const text = chunk.toString("utf8");
@@ -317,27 +363,60 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
     child.stderr.on("data", (chunk) => {
       stderrLogBuffer = captureFailureEvents(stderrLogBuffer, chunk.toString("utf8"));
     });
-    child.once("error", () => finish(new Error("Synthetic video worker could not start.")));
+    child.once("error", () => {
+      startupFailureCode ??= "synthetic_video_worker_spawn_failed";
+    });
     // Wait for stdio to drain before reading the worker's safe structured stop code.
     child.once("close", (code) => {
-      if (!settled)
+      lifecycle.closed = true;
+      if (settled) return;
+      try {
+        cleanupWorkerEnvironment(lifecycle);
+      } catch {
         finish(
           new Error(
-            `Synthetic video worker exited before readiness (${code}` +
-              (startupFailureCode ? `; safe diagnostic: ${startupFailureCode}` : "") +
-              ").",
+            "Synthetic video worker exited and its temporary environment could not be reclaimed.",
           ),
         );
+        return;
+      }
+      finish(
+        new Error(
+          `Synthetic video worker exited before readiness (${code}` +
+            (startupFailureCode ? `; safe diagnostic: ${startupFailureCode}` : "") +
+            ").",
+        ),
+      );
     });
+    timer = setTimeout(() => {
+      startupFailureCode ??= "synthetic_video_worker_readiness_timeout";
+      signalChild(child, "SIGKILL");
+    }, 30_000);
   });
 }
-async function stopChild(child) {
+function signalChild(child, signal) {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
-  const exited = new Promise((resolve) => child.once("exit", resolve));
-  child.kill("SIGTERM");
-  const timer = setTimeout(() => child.kill("SIGKILL"), 10_000);
-  await exited;
-  clearTimeout(timer);
+  try {
+    const lifecycle = videoWorkerLifecycles.get(child);
+    if (lifecycle?.detached && child.pid && process.platform !== "win32")
+      process.kill(-child.pid, signal);
+    else child.kill(signal);
+  } catch (error) {
+    if (error?.code !== "ESRCH") throw error;
+  }
+}
+async function stopChild(child) {
+  if (!child) return;
+  const lifecycle = videoWorkerLifecycles.get(child);
+  if (lifecycle && !lifecycle.closed) {
+    const closed = new Promise((resolve) => child.once("close", resolve));
+    if (child.exitCode === null && child.signalCode === null) signalChild(child, "SIGTERM");
+    const timer = setTimeout(() => signalChild(child, "SIGKILL"), 10_000);
+    await closed;
+    clearTimeout(timer);
+  }
+  if (lifecycle?.directory) cleanupWorkerEnvironment(lifecycle);
+  videoWorkerLifecycles.delete(child);
 }
 try {
   assert.equal(process.env.GITHUB_ACTIONS, "true");
