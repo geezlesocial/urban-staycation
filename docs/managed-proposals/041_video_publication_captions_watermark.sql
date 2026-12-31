@@ -594,10 +594,11 @@ BEGIN
     IF NOT FOUND OR v_track.version<>p_expected_version THEN
       RAISE EXCEPTION 'VIDEO_CAPTION_STALE_VERSION';
     END IF;
-    UPDATE public.media_video_caption_tracks SET language_tag=p_language_tag,label=p_label,
+    UPDATE public.media_video_caption_tracks AS caption_track
+    SET language_tag=p_language_tag,label=p_label,
       webvtt_content=p_webvtt_content,sha256_hex=p_sha256_hex,cue_count=p_cue_count,
-      is_default=false,version=version+1,updated_at=clock_timestamp()
-    WHERE id=p_track RETURNING * INTO v_track;
+      is_default=false,version=caption_track.version+1,updated_at=clock_timestamp()
+    WHERE caption_track.id=p_track RETURNING caption_track.* INTO v_track;
   END IF;
   IF p_is_default THEN
     UPDATE public.media_video_caption_tracks SET is_default=false,updated_at=clock_timestamp()
