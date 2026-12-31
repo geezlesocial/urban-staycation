@@ -27,9 +27,9 @@ describe("video caption validation", () => {
   });
 
   it("accepts UTF-8 bytes created in another JavaScript realm", async () => {
-    const bytes = runInNewContext<Uint8Array>("new Uint8Array(bytes)", {
+    const bytes = runInNewContext("new Uint8Array(bytes)", {
       bytes: new TextEncoder().encode(valid),
-    });
+    }) as Uint8Array;
     expect((await validateWebVtt(bytes, metadata, 2000)).cueCount).toBe(1);
   });
 
