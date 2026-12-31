@@ -214,6 +214,61 @@ async function countVisibleWatermarkGoldPixels(
   };
 }
 
+async function assertUniformWatermarkVisible(width: number, height: number, label: string) {
+  const source = join(root, `synthetic-watermark-proof-${label}.webm`);
+  await encode(
+    [
+      "-f",
+      "lavfi",
+      "-i",
+      `color=c=0x304050:s=${width}x${height}:r=15`,
+      "-t",
+      "2",
+      "-an",
+      "-c:v",
+      "libvpx-vp9",
+      "-deadline",
+      "realtime",
+      "-cpu-used",
+      "8",
+      "-threads",
+      "1",
+      "-f",
+      "webm",
+    ],
+    source,
+  );
+  const work = await createVideoJobDirectory(root);
+  try {
+    const input = join(work.path, "source.upload");
+    await copyFile(source, input);
+    const processed = await inspectAndGenerateVideo(input, work.path, {
+      ffmpegPath: toolchain.ffmpegPath,
+      ffprobePath: toolchain.ffprobePath,
+    });
+    const stream = processed.artifacts.find((asset) => asset.variant === "video-stream");
+    assert.ok(stream, `${label} watermark proof must produce a video derivative.`);
+    const samples = await Promise.all(
+      [0.25, 1.5].map((timeSeconds) =>
+        countVisibleWatermarkGoldPixels(
+          stream.localPath,
+          work.path,
+          stream.width,
+          stream.height,
+          timeSeconds,
+        ),
+      ),
+    );
+    assert.ok(
+      samples.every((sample) => sample.regionGold >= 3),
+      `${label} uniform-background output must contain encoded brand gold at the computed watermark location; samples=${JSON.stringify(samples)}.`,
+    );
+    console.info(`PASS permanent watermark pixels on ${label} uniform-background output`);
+  } finally {
+    await rm(work.path, { recursive: true, force: true });
+  }
+}
+
 async function logLinuxProcessBudget(fixture: string) {
   if (process.platform !== "linux" || typeof process.getuid !== "function") return;
   const procEntries = await readdir("/proc").catch(() => []);
@@ -388,10 +443,12 @@ try {
       ),
     ),
   );
-  assert.ok(
-    landscapeGoldPixels.every((sample) => sample.regionGold >= 3),
-    `Landscape derivative must contain encoded brand pixels in both sampled frames; samples=${JSON.stringify(landscapeGoldPixels)}.`,
+  console.info(
+    JSON.stringify({ event: "watermark_testsrc2_diagnostic", samples: landscapeGoldPixels }),
   );
+
+  // Uniform neutral fixtures isolate real watermark pixels from test-pattern colors.
+  await assertUniformWatermarkVisible(320, 180, "landscape");
   const derivativeBytes = silentResult.artifacts.reduce(
     (sum, asset) => sum + asset.fileSizeBytes,
     0,
@@ -924,10 +981,10 @@ try {
       ),
     ),
   );
-  assert.ok(
-    portraitGoldPixels.every((sample) => sample.regionGold >= 3),
-    `Portrait derivative must contain encoded brand pixels in both sampled frames; samples=${JSON.stringify(portraitGoldPixels)}.`,
+  console.info(
+    JSON.stringify({ event: "watermark_rotated_test_pattern_diagnostic", samples: portraitGoldPixels }),
   );
+  await assertUniformWatermarkVisible(180, 320, "portrait");
   await rm(rotatedWork.path, { recursive: true, force: true });
   console.info("PASS MP4 rotation metadata inspection and normalized derivative orientation");
 
