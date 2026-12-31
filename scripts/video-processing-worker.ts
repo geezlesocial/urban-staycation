@@ -45,9 +45,7 @@ export type WorkerRpcClient = {
   ): Promise<{ data: unknown; error: { code?: string; message?: string } | null }>;
   storage: {
     from(bucket: string): {
-      download(
-        path: string,
-      ): Promise<{
+      download(path: string): Promise<{
         data: Blob | null;
         error: { message?: string; code?: string; status?: number; statusCode?: string } | null;
       }>;
