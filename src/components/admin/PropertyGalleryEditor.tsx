@@ -422,8 +422,8 @@ export function PropertyGalleryEditor({
   );
   const batchProgress = totalBytes ? Math.round((transferredBytes / totalBytes) * 100) : 0;
 
-  return (
-    <details className="min-w-0">
+  return [
+    <details key="property-gallery" className="min-w-0">
       <summary className="cursor-pointer py-3 font-semibold">
         Gallery · {property.property_images.length}{" "}
         {property.property_images.length === 1 ? "item" : "items"}
@@ -1010,7 +1010,7 @@ export function PropertyGalleryEditor({
           )}
         </DialogContent>
       </Dialog>
-    </details>
-    <VideoUploadPanel propertyId={property.id} />
-  );
+    </details>,
+    <VideoUploadPanel key="property-video-upload" propertyId={property.id} />,
+  ];
 }
