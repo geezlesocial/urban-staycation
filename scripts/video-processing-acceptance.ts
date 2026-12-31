@@ -982,7 +982,10 @@ try {
     ),
   );
   console.info(
-    JSON.stringify({ event: "watermark_rotated_test_pattern_diagnostic", samples: portraitGoldPixels }),
+    JSON.stringify({
+      event: "watermark_rotated_test_pattern_diagnostic",
+      samples: portraitGoldPixels,
+    }),
   );
   await assertUniformWatermarkVisible(180, 320, "portrait");
   await rm(rotatedWork.path, { recursive: true, force: true });
