@@ -118,6 +118,26 @@ export async function runVideoPublicationDatabaseCheck(
   const invalidWatermarkAsset = await createReadyAsset({
     title: "Synthetic invalid watermark publication fixture",
   });
+  assert.equal(
+    (
+      await db`select count(*)::int as count from public.media_usage_references
+        where property_id=${property} and target_kind='property' and slot_key='property-video'`
+    )[0].count,
+    2,
+    "A property video gallery supports multiple assets in its stable video slot.",
+  );
+  await assert.rejects(
+    db.begin(async (tx) => {
+      await tx`insert into public.media_usage_references(
+        asset_id,target_kind,property_id,unit_id,slot_key,created_by
+      ) values(${assetId},'property',${property},null,'qa-singleton-slot',${manager})`;
+      await tx`insert into public.media_usage_references(
+        asset_id,target_kind,property_id,unit_id,slot_key,created_by
+      ) values(${invalidWatermarkAsset.assetId},'property',${property},null,'qa-singleton-slot',${manager})`;
+    }),
+    /unique constraint/i,
+    "Property media slots other than property-video remain unique.",
+  );
   await db`update public.media_processing_jobs set result_metadata=jsonb_set(
       result_metadata,'{watermark,asset_sha256_hex}','${db.json("0".repeat(64))}'::jsonb)
     where asset_id=${invalidWatermarkAsset.assetId} and job_type='inspect'`;

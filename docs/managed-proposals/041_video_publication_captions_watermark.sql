@@ -22,6 +22,71 @@ BEGIN
 END
 $baseline$;
 
+-- Property video galleries may contain multiple assets. The shared property
+-- slot index remains unique for images, CMS-style slots and other references,
+-- while the stable property-video slot can repeat for this gallery contract.
+-- Unit references already have no property-slot unique index.
+DO $video_gallery_slots$
+DECLARE v_predicate text; v_valid boolean;
+BEGIN
+  SELECT i.indisunique AND i.indisvalid
+      AND pg_catalog.pg_get_indexdef(i.indexrelid,1,true)='property_id'
+      AND pg_catalog.pg_get_indexdef(i.indexrelid,2,true)='slot_key',
+    pg_catalog.pg_get_expr(i.indpred,i.indrelid)
+  INTO v_valid,v_predicate
+  FROM pg_catalog.pg_index i
+  WHERE i.indexrelid='public.media_usage_property_slot_uq'::regclass
+    AND i.indrelid='public.media_usage_references'::regclass;
+  IF coalesce(v_valid,false) IS DISTINCT FROM true OR v_predicate IS NULL OR v_predicate NOT IN (
+      '(target_kind = ''property''::text)',
+      '((target_kind = ''property''::text) AND (slot_key <> ''property-video''::text))'
+    ) THEN
+    RAISE EXCEPTION 'VIDEO_PUBLICATION_PROPERTY_SLOT_INDEX_BASELINE_MISMATCH';
+  END IF;
+  IF v_predicate='(target_kind = ''property''::text)' THEN
+    EXECUTE 'DROP INDEX public.media_usage_property_slot_uq';
+    EXECUTE 'CREATE UNIQUE INDEX media_usage_property_slot_uq
+      ON public.media_usage_references(property_id,slot_key)
+      WHERE target_kind=''property'' AND slot_key<>''property-video''';
+  END IF;
+  IF to_regclass('public.media_usage_property_video_gallery_idx') IS NULL THEN
+    EXECUTE 'CREATE INDEX media_usage_property_video_gallery_idx
+      ON public.media_usage_references(property_id,position,asset_id)
+      WHERE target_kind=''property'' AND slot_key=''property-video''';
+  ELSIF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_index i
+    WHERE i.indexrelid='public.media_usage_property_video_gallery_idx'::regclass
+      AND i.indrelid='public.media_usage_references'::regclass
+      AND i.indisvalid AND i.indisready AND NOT i.indisunique AND i.indnkeyatts=3
+      AND pg_catalog.pg_get_indexdef(i.indexrelid,1,true)='property_id'
+      AND pg_catalog.pg_get_indexdef(i.indexrelid,2,true)='position'
+      AND pg_catalog.pg_get_indexdef(i.indexrelid,3,true)='asset_id'
+      AND pg_catalog.pg_get_expr(i.indpred,i.indrelid)=
+        '((target_kind = ''property''::text) AND (slot_key = ''property-video''::text))'
+  ) THEN
+    RAISE EXCEPTION 'VIDEO_PUBLICATION_PROPERTY_GALLERY_INDEX_MISMATCH';
+  END IF;
+  IF to_regclass('public.media_usage_unit_video_gallery_idx') IS NULL THEN
+    EXECUTE 'CREATE INDEX media_usage_unit_video_gallery_idx
+      ON public.media_usage_references(property_id,unit_id,position,asset_id)
+      WHERE target_kind=''unit'' AND slot_key=''unit-video''';
+  ELSIF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_index i
+    WHERE i.indexrelid='public.media_usage_unit_video_gallery_idx'::regclass
+      AND i.indrelid='public.media_usage_references'::regclass
+      AND i.indisvalid AND i.indisready AND NOT i.indisunique AND i.indnkeyatts=4
+      AND pg_catalog.pg_get_indexdef(i.indexrelid,1,true)='property_id'
+      AND pg_catalog.pg_get_indexdef(i.indexrelid,2,true)='unit_id'
+      AND pg_catalog.pg_get_indexdef(i.indexrelid,3,true)='position'
+      AND pg_catalog.pg_get_indexdef(i.indexrelid,4,true)='asset_id'
+      AND pg_catalog.pg_get_expr(i.indpred,i.indrelid)=
+        '((target_kind = ''unit''::text) AND (slot_key = ''unit-video''::text))'
+  ) THEN
+    RAISE EXCEPTION 'VIDEO_PUBLICATION_UNIT_GALLERY_INDEX_MISMATCH';
+  END IF;
+END
+$video_gallery_slots$;
+
 -- The worker's watermarked outputs use a new immutable profile path. Rewriting
 -- only the three known Proposal 040 fencing functions keeps their existing
 -- lease, byte-integrity and cleanup logic intact. Unexpected source definitions
