@@ -163,26 +163,12 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
   return await new Promise((resolve, reject) => {
     let settled = false;
     let pending = "";
-    let logBuffer = "";
-    const timer = setTimeout(
-      () => finish(new Error("Synthetic video worker readiness timed out.")),
-      30_000,
-    );
-    const finish = (error) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      if (error) {
-        if (child.exitCode === null) child.kill("SIGKILL");
-        reject(error);
-      } else resolve(child);
-    };
-    child.stdout.on("data", (chunk) => {
-      const text = chunk.toString("utf8");
-      pending = (pending + text).slice(-4096);
-      logBuffer = (logBuffer + text).slice(-8192);
-      const lines = logBuffer.split(/\r?\n/);
-      logBuffer = lines.pop() ?? "";
+    let stdoutLogBuffer = "";
+    let stderrLogBuffer = "";
+    const captureFailureEvents = (buffer, text) => {
+      const combined = (buffer + text).slice(-8192);
+      const lines = combined.split(/\r?\n/);
+      const remainder = lines.pop() ?? "";
       for (const line of lines) {
         try {
           const event = JSON.parse(line);
@@ -205,9 +191,30 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
           // Worker output is not surfaced unless it matches the fixed diagnostic event schema.
         }
       }
+      return remainder;
+    };
+    const timer = setTimeout(
+      () => finish(new Error("Synthetic video worker readiness timed out.")),
+      30_000,
+    );
+    const finish = (error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (error) {
+        if (child.exitCode === null) child.kill("SIGKILL");
+        reject(error);
+      } else resolve(child);
+    };
+    child.stdout.on("data", (chunk) => {
+      const text = chunk.toString("utf8");
+      pending = (pending + text).slice(-4096);
+      stdoutLogBuffer = captureFailureEvents(stdoutLogBuffer, text);
       if (pending.includes('"event":"video_worker_ready"')) finish(null);
     });
-    child.stderr.on("data", () => {});
+    child.stderr.on("data", (chunk) => {
+      stderrLogBuffer = captureFailureEvents(stderrLogBuffer, chunk.toString("utf8"));
+    });
     child.once("error", () => finish(new Error("Synthetic video worker could not start.")));
     child.once("exit", (code) => {
       if (!settled) finish(new Error(`Synthetic video worker exited before readiness (${code}).`));
