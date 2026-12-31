@@ -2,6 +2,10 @@ export const videoUploadMaxBytes = 25 * 1024 * 1024;
 export const videoUploadMimeTypes = ["video/mp4", "video/quicktime", "video/webm"] as const;
 export type VideoUploadMimeType = (typeof videoUploadMimeTypes)[number];
 
+export function isVideoUploadMimeType(value: string): value is VideoUploadMimeType {
+  return videoUploadMimeTypes.includes(value as VideoUploadMimeType);
+}
+
 const extensionByType: Record<VideoUploadMimeType, string> = {
   "video/mp4": "mp4",
   "video/quicktime": "mov",
@@ -10,9 +14,8 @@ const extensionByType: Record<VideoUploadMimeType, string> = {
 
 export function videoUploadMetadataError(file: { name: string; size: number; type: string }) {
   const type = file.type.toLowerCase();
-  if (!videoUploadMimeTypes.includes(type as VideoUploadMimeType))
-    return "Choose an MP4, QuickTime MOV or WebM video.";
-  const expectedExtension = extensionByType[type as VideoUploadMimeType];
+  if (!isVideoUploadMimeType(type)) return "Choose an MP4, QuickTime MOV or WebM video.";
+  const expectedExtension = extensionByType[type];
   const safeName = file.name.split(/[\\/]/).at(-1) ?? "";
   if (
     !safeName ||

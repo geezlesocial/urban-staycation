@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  isVideoUploadMimeType,
   videoContainerSignatureMatches,
   videoUploadMaxBytes,
   videoUploadMetadataError,
@@ -16,6 +17,13 @@ const webm = Uint8Array.from([
 ]);
 
 describe("private video intake policy", () => {
+  it("narrows upload MIME types to the explicitly supported formats", () => {
+    expect(isVideoUploadMimeType("video/mp4")).toBe(true);
+    expect(isVideoUploadMimeType("video/quicktime")).toBe(true);
+    expect(isVideoUploadMimeType("video/webm")).toBe(true);
+    expect(isVideoUploadMimeType("application/octet-stream")).toBe(false);
+  });
+
   it("accepts supported metadata only within the bounded one-shot size", () => {
     expect(
       videoUploadMetadataError({ name: "walkthrough.mp4", type: "video/mp4", size: 128 }),

@@ -161,6 +161,7 @@ export async function privateImageBucketReady(bucket: "cms-media" | "property-im
     const { data, error } = await supabaseAdmin.storage.getBucket(bucket);
     const requiredTypes = ["image/jpeg", "image/png", "image/webp"];
     const allowed = data?.allowed_mime_types ?? [];
+    const fileSizeLimit = data?.file_size_limit;
     const allowedSet = [...requiredTypes, ...videoUploadMimeTypes];
     const typesValid =
       bucket === "cms-media"
@@ -171,10 +172,10 @@ export async function privateImageBucketReady(bucket: "cms-media" | "property-im
     return Boolean(
       !error &&
       data?.public === false &&
+      typeof fileSizeLimit === "number" &&
       (bucket === "property-images"
-        ? data.file_size_limit >= mediaUploadMaxBytes &&
-          data.file_size_limit <= mediaVideoUploadMaxBytes
-        : data.file_size_limit === mediaUploadMaxBytes) &&
+        ? fileSizeLimit >= mediaUploadMaxBytes && fileSizeLimit <= mediaVideoUploadMaxBytes
+        : fileSizeLimit === mediaUploadMaxBytes) &&
       typesValid,
     );
   } catch {

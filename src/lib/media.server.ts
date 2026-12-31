@@ -36,12 +36,13 @@ const allowedPropertyBucketMimeTypes = [
 
 function propertyImageBucketConfigurationMatches(bucket: {
   public: boolean;
-  file_size_limit: number;
-  allowed_mime_types: string[] | null;
+  file_size_limit?: number | null;
+  allowed_mime_types?: string[] | null;
 }) {
   const types = bucket.allowed_mime_types ?? [];
   return (
     !bucket.public &&
+    typeof bucket.file_size_limit === "number" &&
     bucket.file_size_limit >= mediaUploadMaxBytes &&
     bucket.file_size_limit <= videoUploadMaxBytes &&
     types.every((type) => allowedPropertyBucketMimeTypes.includes(type)) &&
@@ -240,12 +241,14 @@ async function videoBucketReady() {
   if (!propertyMediaServerReady()) return false;
   try {
     const { data, error } = await propertyMediaStorageClient().storage.getBucket("property-images");
-    const expected = ["image/jpeg", "image/png", "image/webp", ...videoUploadMimeTypes].toSorted();
+    const expected = ["image/jpeg", "image/png", "image/webp", ...videoUploadMimeTypes].sort();
+    const allowed = [...(data?.allowed_mime_types ?? [])].sort();
+    const fileSizeLimit = data?.file_size_limit;
     return Boolean(
       !error &&
       data?.public === false &&
-      data.file_size_limit === videoUploadMaxBytes &&
-      data.allowed_mime_types?.toSorted().join(",") === expected.join(","),
+      fileSizeLimit === videoUploadMaxBytes &&
+      allowed.join(",") === expected.join(","),
     );
   } catch {
     return false;

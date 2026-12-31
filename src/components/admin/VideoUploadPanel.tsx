@@ -16,7 +16,7 @@ import {
   signedUnitVideoUploadUrl,
   uploadVideoWithProgress,
 } from "@/lib/property-upload-client";
-import { videoUploadMetadataError } from "@/lib/video-media-policy";
+import { isVideoUploadMimeType, videoUploadMetadataError } from "@/lib/video-media-policy";
 
 type QueueStatus = "ready" | "uploading" | "failed" | "queued";
 type VideoQueueItem = {
@@ -26,7 +26,7 @@ type VideoQueueItem = {
   caption: string;
   progress: number | null;
   status: QueueStatus;
-  error?: string;
+  error?: string | undefined;
 };
 
 const supportedVideoTypes = "video/mp4,video/quicktime,video/webm";
@@ -89,6 +89,14 @@ export function VideoUploadPanel({ propertyId, unitId }: { propertyId: string; u
 
   async function upload(item: VideoQueueItem) {
     if (!enabled || abortRef.current) return false;
+    const metadataError = videoUploadMetadataError(item.file);
+    const contentType = item.file.type.toLowerCase();
+    if (metadataError || !isVideoUploadMimeType(contentType)) {
+      const message = metadataError ?? "Choose an MP4, QuickTime MOV or WebM video.";
+      update(item.id, { status: "failed", progress: null, error: message });
+      toast.error(message);
+      return false;
+    }
     const controller = new AbortController();
     abortRef.current = controller;
     setActiveId(item.id);
@@ -100,7 +108,7 @@ export function VideoUploadPanel({ propertyId, unitId }: { propertyId: string; u
           ...(unitId ? { unitId } : {}),
           name: item.file.name,
           size: item.file.size,
-          type: item.file.type,
+          type: contentType,
         },
       });
       const uploadUrl = unitId

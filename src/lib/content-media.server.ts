@@ -88,6 +88,10 @@ type CatalogAssetRow = {
   updated_at: string;
 };
 
+function isContentImageType(value: string): value is ContentMediaRecord["type"] {
+  return value === "image/jpeg" || value === "image/png" || value === "image/webp";
+}
+
 type CatalogReferenceRow = {
   asset_id: string;
   target_kind: "cms" | "property" | "unit";
@@ -271,6 +275,7 @@ export async function confirmContentMediaUpload(caller: Caller, input: unknown) 
     throw new Error("The uploaded file is not a supported image.");
   }
   if (
+    !isContentImageType(actualType) ||
     actualType !== session.contentType ||
     object.size !== session.size ||
     object.size > maxImageSize
