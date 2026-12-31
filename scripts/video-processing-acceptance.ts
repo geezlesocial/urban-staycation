@@ -61,6 +61,8 @@ async function encode(args: string[], output: string) {
 }
 
 type WatermarkPixelSample = {
+  frameSize: [number, number];
+  expectedWatermarkBox: { left: number; top: number; size: number };
   regionGold: number;
   frameGold: number;
   regionRange: {
@@ -180,6 +182,8 @@ async function countVisibleWatermarkGoldPixels(
     return [frame.data[offset]!, frame.data[offset + 1]!, frame.data[offset + 2]!];
   };
   return {
+    frameSize: [frame.info.width, frame.info.height],
+    expectedWatermarkBox: { left: watermarkLeft, top: watermarkTop, size },
     regionGold: goldPixels,
     frameGold,
     regionRange: {
