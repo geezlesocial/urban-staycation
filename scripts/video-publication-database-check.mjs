@@ -140,7 +140,7 @@ export async function runVideoPublicationDatabaseCheck(
     "Property media slots other than property-video remain unique.",
   );
   await db`update public.media_processing_jobs set result_metadata=jsonb_set(
-      result_metadata,'{watermark,asset_sha256_hex}','${db.json("0".repeat(64))}'::jsonb)
+      result_metadata,'{watermark,asset_sha256_hex}',${db.json("0".repeat(64))}::jsonb)
     where asset_id=${invalidWatermarkAsset.assetId} and job_type='inspect'`;
   assert.equal(
     (
