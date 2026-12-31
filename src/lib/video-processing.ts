@@ -134,7 +134,7 @@ async function boundedChild(
       // RLIMIT_NPROC is per real UID and counts threads across that UID. Keep
       // bounded headroom for shared CI accounts; the deployed systemd unit has
       // the stricter cgroup TasksMax=40 limit for the dedicated worker user.
-      "--nproc=128",
+      "--nproc=1024",
       "--",
       executable,
       ...args,
