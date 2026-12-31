@@ -406,6 +406,8 @@ async function inspectInput(
     throw toolError("input_size_limit", false, true);
   let result: ProbeResult;
   try {
+    // ffprobe can initialize a decoder during stream discovery. Cap it to one
+    // thread so inspection respects the worker's bounded process budget.
     const probe = await boundedChild(
       ffprobePath,
       [
@@ -417,6 +419,8 @@ async function inspectInput(
         "-show_streams",
         "-of",
         "json",
+        "-threads:v",
+        "1",
         "-i",
         inputPath,
       ],
@@ -536,6 +540,7 @@ async function probeDerivative(
   path: string,
   cwd: string,
 ): Promise<ProbeResult> {
+  // Keep derivative verification within the same bounded decoder budget.
   const { stdout } = await boundedChild(
     ffprobePath,
     [
@@ -547,6 +552,8 @@ async function probeDerivative(
       "-show_streams",
       "-of",
       "json",
+      "-threads:v",
+      "1",
       "-i",
       path,
     ],
