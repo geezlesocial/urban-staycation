@@ -1,10 +1,14 @@
 # Release readiness
 
-## Milestone E.1 — private video intake (in progress, 2026-12-31)
+## Milestone E.1 — private video intake (accepted in isolated synthetic development, 2026-12-31)
 
-Local synthetic development is in progress. Proposal 039 extends the canonical media catalog with private property/unit originals, scoped references and a queued inspection job. The current server validates bounded bytes, SHA-256 and container headers; it does not decode media or prove codec, duration or resource safety. No worker, derivatives, watermark, captions, public player or embed exists yet. Persistent preview and hosted uploads, readiness gates and production remain NO-GO.
+Proposal 039 extends the canonical media catalog with private property/unit originals, scoped references and a queued inspection job. The server validates bounded bytes, SHA-256 and container headers. E.1 acceptance is limited to isolated synthetic development and does not establish persistent preview or hosted readiness.
 
-The full disposable PostgreSQL harness passed locally. Hardened browser acceptance and exact-head CI are still pending.
+Operator-provided exact-head run `52882321241` passed E.1 at commit `b9592618f6d842753ab43dbddcb2f769b0fbdd8b`.
+
+## Milestone E.2 — private video inspection and derivative processing (accepted in isolated synthetic CI, 2027-01-01)
+
+Proposal 040 reuses the E.1 queue and canonical catalog. Exact-head run [53019931288](https://github.com/geezlesocial/urban-staycation/actions/runs/53019931288) passed Linux and Windows jobs at commit `cc11c0776cc73784cc368a9154c6ac34dafea2b6`. It covered pinned FFprobe/FFmpeg inspection and decoding, private WebM/JPEG derivative output and integrity, the disposable PostgreSQL contract, application/native builds, browser processing and persistence after refresh, and private-object authorization. This is isolated synthetic acceptance only. Persistent preview, hosted services and production remain NO-GO; the upload/worker gates and readiness flags remain disabled. Playback, captions, permanent watermarking and publication are E.3 scope.
 
 The current provider cost snapshot and exclusions are recorded in [VIDEO_MEDIA_COSTS.md](VIDEO_MEDIA_COSTS.md). Pricing is not deployment approval.
 
@@ -24,13 +28,13 @@ Proposal 038 is not applied to the persistent Codespace or
 hosted projects; persistent uploads/readiness gates remain unchanged. Local
 synthetic development is the only intended GO. Hosted authorization, persistent
 preview media activation and production remain NO-GO. E.1 private video intake
-is now tracked separately above. Video processing, remote imports and public
-embeds remain unimplemented and require later processing, safety and playback
-acceptance.
+and E.2 private inspection/derivative processing are tracked above. Remote
+imports and operational attachments remain unimplemented; public playback,
+captions, permanent watermarking and publication require E.3 acceptance.
 
 ## Milestone C centralized media library — image inventory increment
 
-`/admin/media` now reads CMS and property image records and their durable references from the Proposal 011/036 canonical catalog. It provides bounded search/filter/pagination, signed private previews and per-asset reference counts; the established CMS picker remains reusable across page/post/category editing and property attachment remains property-scoped. The baseline browser fixture verifies the fail-closed schema-pending state. Hardened browser checks apply Proposal 036 only to disposable PostgreSQL and verify synthetic CMS/property references. Proposal 036 remains unapplied to persistent preview and hosted environments. Cross-scope attachment, central purge, complete global byte accounting, remote import, video/document processing and operational attachments remain incomplete; unit image scope is tracked under Milestone D above. Local synthetic image work is GO; persistent preview, hosted activation and production remain NO-GO. No hosted database or setting changed.
+`/admin/media` now reads CMS and property image records and their durable references from the Proposal 011/036 canonical catalog. It provides bounded search/filter/pagination, signed private previews and per-asset reference counts; the established CMS picker remains reusable across page/post/category editing and property attachment remains property-scoped. The baseline browser fixture verifies the fail-closed schema-pending state. Hardened browser checks apply Proposal 036 only to disposable PostgreSQL and verify synthetic CMS/property references. Proposal 036 remains unapplied to persistent preview and hosted environments. Cross-scope attachment, central purge, complete global byte accounting, remote import, public video playback/publication and operational attachments remain incomplete; unit image scope is tracked under Milestone D above. Local synthetic image work is GO; persistent preview, hosted activation and production remain NO-GO. No hosted database or setting changed.
 
 ## Milestone C.2 centralized media library — image acceptance passed
 
