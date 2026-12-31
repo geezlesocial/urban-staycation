@@ -69,6 +69,11 @@ type WatermarkPixelSample = {
     blue: [number, number];
   };
   frameGoldBounds: { left: number; top: number; right: number; bottom: number } | null;
+  watermarkSamples: {
+    logoNavy: [number, number, number];
+    goldCenter: [number, number, number];
+    goldBaseline: [number, number, number];
+  };
 };
 
 async function countVisibleWatermarkGoldPixels(
@@ -108,6 +113,8 @@ async function countVisibleWatermarkGoldPixels(
   );
   const marginX = Math.round(width * videoWatermarkProfile.safeMarginRatio);
   const marginY = Math.round(height * videoWatermarkProfile.safeMarginRatio);
+  const watermarkLeft = Math.round(width - size - width * videoWatermarkProfile.safeMarginRatio);
+  const watermarkTop = Math.round(height - size - height * videoWatermarkProfile.safeMarginRatio);
   const left = Math.max(0, width - size - marginX - 2);
   const top = Math.max(0, height - size - marginY - 2);
   const frame = await sharp(framePath).removeAlpha().raw().toBuffer({ resolveWithObject: true });
@@ -166,6 +173,12 @@ async function countVisibleWatermarkGoldPixels(
       regionMax[channel] = Math.max(regionMax[channel]!, region[index + channel]!);
     }
   }
+  const samplePixel = (x: number, y: number): [number, number, number] => {
+    const safeX = Math.min(frame.info.width - 1, Math.max(0, Math.round(x)));
+    const safeY = Math.min(frame.info.height - 1, Math.max(0, Math.round(y)));
+    const offset = (safeY * frame.info.width + safeX) * 3;
+    return [frame.data[offset]!, frame.data[offset + 1]!, frame.data[offset + 2]!];
+  };
   return {
     regionGold: goldPixels,
     frameGold,
@@ -175,6 +188,11 @@ async function countVisibleWatermarkGoldPixels(
       blue: [regionMin[2], regionMax[2]],
     },
     frameGoldBounds,
+    watermarkSamples: {
+      logoNavy: samplePixel(watermarkLeft + (10 / 64) * size, watermarkTop + (10 / 64) * size),
+      goldCenter: samplePixel(watermarkLeft + (40 / 64) * size, watermarkTop + (24 / 64) * size),
+      goldBaseline: samplePixel(watermarkLeft + (32 / 64) * size, watermarkTop + (50 / 64) * size),
+    },
   };
 }
 
