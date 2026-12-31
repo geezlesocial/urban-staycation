@@ -650,16 +650,21 @@ export async function inspectAndGenerateVideo(
   const scaleFilter =
     "scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2";
   const normalizedWidth =
-    sourceInspection.rotation_degrees % 180 === 90 ? sourceInspection.height : sourceInspection.width;
+    sourceInspection.rotation_degrees % 180 === 90
+      ? sourceInspection.height
+      : sourceInspection.width;
   const normalizedHeight =
-    sourceInspection.rotation_degrees % 180 === 90 ? sourceInspection.width : sourceInspection.height;
+    sourceInspection.rotation_degrees % 180 === 90
+      ? sourceInspection.width
+      : sourceInspection.height;
   const outputScale = Math.min(1, 1920 / normalizedWidth, 1080 / normalizedHeight);
   const expectedOutputWidth = Math.max(2, Math.floor((normalizedWidth * outputScale) / 2) * 2);
   const expectedOutputHeight = Math.max(2, Math.floor((normalizedHeight * outputScale) / 2) * 2);
   const watermarkLeft = Math.max(
     0,
     Math.floor(
-      (expectedOutputWidth - watermarkSize -
+      (expectedOutputWidth -
+        watermarkSize -
         expectedOutputWidth * videoWatermarkProfile.safeMarginRatio) /
         2,
     ) * 2,
@@ -667,7 +672,8 @@ export async function inspectAndGenerateVideo(
   const watermarkTop = Math.max(
     0,
     Math.floor(
-      (expectedOutputHeight - watermarkSize -
+      (expectedOutputHeight -
+        watermarkSize -
         expectedOutputHeight * videoWatermarkProfile.safeMarginRatio) /
         2,
     ) * 2,
