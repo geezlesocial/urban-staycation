@@ -227,14 +227,7 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
       });
       execFileSync(
         "sudo",
-        [
-          "-n",
-          "chown",
-          workerUser,
-          lifecycle.home,
-          lifecycle.cache,
-          lifecycle.environmentFile,
-        ],
+        ["-n", "chown", workerUser, lifecycle.home, lifecycle.cache, lifecycle.environmentFile],
         {
           stdio: "ignore",
         },
