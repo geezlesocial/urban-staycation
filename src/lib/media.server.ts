@@ -237,6 +237,14 @@ function videoUploadsEnabled() {
   );
 }
 
+function videoProcessingWorkerAvailable() {
+  return (
+    process.env["VIDEO_WORKER_ENABLED"] === "true" &&
+    process.env["VIDEO_WORKER_PROFILE"] === "v1" &&
+    process.env["VIDEO_WORKER_FFMPEG_BUILD"] === "n9.1-69-g8cae55430e"
+  );
+}
+
 async function videoBucketReady() {
   if (!propertyMediaServerReady()) return false;
   try {
@@ -258,14 +266,17 @@ async function videoBucketReady() {
 export async function propertyVideoUploadStatus(caller: Caller, input: unknown) {
   await requireStaff(caller, "properties");
   const request = z.object({ propertyId: z.uuid() }).parse(input);
-  const enabled = videoUploadsEnabled() && (await videoBucketReady());
+  const storageReady = videoUploadsEnabled() && (await videoBucketReady());
+  const enabled = storageReady && videoProcessingWorkerAvailable();
   return {
     enabled,
     maxBytes: videoUploadMaxBytes,
     formats: [...videoUploadMimeTypes],
     message: enabled
       ? "Private video intake is available. Uploaded originals remain unpublished while inspection is pending."
-      : "Private video intake is gated until its approved server and storage contracts are available.",
+      : storageReady
+        ? "Video uploads are paused because the approved isolated processing worker is unavailable."
+        : "Private video intake is gated until its approved server and storage contracts are available.",
     propertyId: request.propertyId,
   };
 }
@@ -286,8 +297,8 @@ const videoFinalizeSchema = z.object({
 
 export async function createPropertyVideoUpload(caller: Caller, input: unknown) {
   await requireStaff(caller, "properties");
-  if (!videoUploadsEnabled() || !(await videoBucketReady()))
-    throw new Error("Private video uploads are not enabled on this server.");
+  if (!videoUploadsEnabled() || !(await videoBucketReady()) || !videoProcessingWorkerAvailable())
+    throw new Error("Private video uploads are paused until the approved processing worker is available.");
   limitActions("mutation", caller.userId, 10, "property-video-media");
   const request = videoUploadRequestSchema.parse(input);
   const metadataError = videoUploadMetadataError(request);
@@ -405,8 +416,8 @@ const confirmPropertyVideoSchema = z.object({
 
 export async function confirmPropertyVideoUpload(caller: Caller, input: unknown) {
   await requireStaff(caller, "properties");
-  if (!videoUploadsEnabled() || !(await videoBucketReady()))
-    throw new Error("Private video uploads are not enabled on this server.");
+  if (!videoUploadsEnabled() || !(await videoBucketReady()) || !videoProcessingWorkerAvailable())
+    throw new Error("Private video uploads are paused until the approved processing worker is available.");
   limitActions("mutation", caller.userId, 10, "property-video-media");
   const request = confirmPropertyVideoSchema.parse(input);
   const purpose = request.unitId ? "unit-video" : "property-video";
@@ -448,13 +459,21 @@ const propertyVideoItemSchema = z.object({
   processing_status: z.string(),
   publication_status: z.string(),
   job_status: z.string().nullable(),
+  safe_error_code: z.string().regex(/^[a-z0-9_-]{1,80}$/).nullable(),
+  attempts: z.number().int().min(0).max(20),
+  width: z.number().int().positive().nullable(),
+  height: z.number().int().positive().nullable(),
+  duration_ms: z.number().int().nonnegative().nullable(),
+  cleanup_status: z.enum(["queued", "running", "complete", "failed"]).nullable(),
+  cleanup_error_code: z.string().regex(/^[a-z0-9_-]{1,80}$/).nullable(),
+  retry_available: z.boolean(),
   created_at: z.iso.datetime({ offset: true }),
 });
 
 export async function listPropertyVideos(caller: Caller, input: unknown) {
   await requireStaff(caller, "properties");
   const request = z.object({ propertyId: z.uuid(), unitId: z.uuid().optional() }).parse(input);
-  if (!videoUploadsEnabled() || !(await videoBucketReady()))
+  if (!videoUploadsEnabled() || !(await videoBucketReady()) || !videoProcessingWorkerAvailable())
     return { enabled: false, items: [] as z.infer<typeof propertyVideoItemSchema>[] };
   const rows = await trustedGalleryRpc("property_video_list", {
     p_actor: caller.userId,
@@ -462,6 +481,20 @@ export async function listPropertyVideos(caller: Caller, input: unknown) {
     p_unit: request.unitId ?? null,
   });
   return { enabled: true, items: z.array(propertyVideoItemSchema).parse(rows) };
+}
+
+export async function retryPropertyVideoProcessing(caller: Caller, input: unknown) {
+  await requireStaff(caller, "properties");
+  if (!videoUploadsEnabled() || !(await videoBucketReady()) || !videoProcessingWorkerAvailable())
+    throw new Error("Video processing is not available for retry.");
+  limitActions("mutation", caller.userId, 10, "property-video-media");
+  const request = z.object({ assetId: z.uuid() }).parse(input);
+  const retried = await trustedGalleryRpc("media_retry_video_job", {
+    p_actor: caller.userId,
+    p_asset_id: request.assetId,
+  });
+  if (retried !== true) throw new Error("The video processing job could not be retried.");
+  return { accepted: true as const };
 }
 
 export const photoPath = z.object({

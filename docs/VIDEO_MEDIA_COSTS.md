@@ -59,8 +59,12 @@ and retention change this amount.
 
 ## Architecture decision
 
+### Synthetic processing benchmark
+
+Actual-media CI emits a machine-readable `synthetic_video_benchmark` record containing fixture bytes, derivative bytes, estimated peak temporary bytes, derivative-to-original storage amplification, and wall time. It covers one 320×180, two-second, silent synthetic WebM fixture and is not representative of customer uploads or a production capacity forecast. CPU time is unavailable in this harness. No measured benchmark is recorded until pinned Linux CI passes; add the exact run and measured values after that run, without extrapolating them to production.
+
 Keep the current Supabase canonical catalog and private original-object
-contract. E.1 remains closed by default. First measure real property-tour
+contract. The intake and processing gates remain closed by default. First measure real property-tour
 durations, upload volumes, derivative size, expected monthly delivered minutes,
 retention and residency requirements in disposable acceptance. Then compare:
 

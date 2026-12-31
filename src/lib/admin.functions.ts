@@ -20,6 +20,7 @@ import {
   createPropertyVideoUpload,
   confirmPropertyVideoUpload,
   listPropertyVideos,
+  retryPropertyVideoProcessing,
 } from "./media.server";
 import { reportFilter } from "./reports";
 import { report } from "./reports.server";
@@ -156,6 +157,10 @@ export const getPropertyVideosFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(z.object({ propertyId: z.uuid(), unitId: z.uuid().optional() }))
   .handler(({ context, data }) => listPropertyVideos(context, data));
+export const retryPropertyVideoProcessingFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(z.object({ assetId: z.uuid() }))
+  .handler(({ context, data }) => retryPropertyVideoProcessing(context, data));
 
 export const getStaff = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

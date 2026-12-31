@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Film, Upload, X } from "lucide-react";
+import { Film, LoaderCircle, RefreshCw, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,6 +9,7 @@ import {
   confirmPropertyVideoUploadFn,
   getPropertyVideoUploadStatusFn,
   getPropertyVideosFn,
+  retryPropertyVideoProcessingFn,
   requestPropertyVideoUploadFn,
 } from "@/lib/admin.functions";
 import {
@@ -30,6 +31,24 @@ type VideoQueueItem = {
 };
 
 const supportedVideoTypes = "video/mp4,video/quicktime,video/webm";
+const safeProcessingMessages: Record<string, string> = {
+  input_size_limit: "The original is outside the approved file-size limit.",
+  video_corrupt_or_unsupported: "The file could not be decoded as a supported video.",
+  video_stream_layout_rejected: "The video contains unsupported streams.",
+  video_codec_unsupported: "The video codec is not supported.",
+  audio_codec_unsupported: "The audio codec is not supported.",
+  video_resolution_limit: "The video resolution exceeds the approved limit.",
+  video_duration_limit: "The video duration is outside the approved range.",
+  video_frame_rate_limit: "The video frame rate exceeds the approved limit.",
+  video_rotation_invalid: "The video has unsupported orientation metadata.",
+  video_aspect_ratio_rejected: "The video aspect ratio is not supported.",
+  video_container_unsupported: "The video container is not supported.",
+  derivative_manifest_conflict: "A derivative identity conflict needs administrator review.",
+  cleanup_storage_failed: "Private derivative cleanup is queued for a bounded retry.",
+  storage_write_verification_failed: "Stored video output could not be verified. A bounded retry will be attempted.",
+  object_integrity_conflict: "A private derivative did not match its recorded digest and needs operator review.",
+  worker_processing_failed: "The private processing attempt failed. Review the job before retrying.",
+};
 
 export function VideoUploadPanel({ propertyId, unitId }: { propertyId: string; unitId?: string }) {
   const cache = useQueryClient();
@@ -43,11 +62,13 @@ export function VideoUploadPanel({ propertyId, unitId }: { propertyId: string; u
     queryKey: ["property-videos", propertyId, unitId],
     queryFn: () => getPropertyVideosFn({ data: { propertyId, ...(unitId ? { unitId } : {}) } }),
     enabled: status.data?.enabled === true,
+    refetchInterval: (query) => query.state.data?.enabled ? 5_000 : false,
     retry: false,
   });
   const [queue, setQueue] = useState<VideoQueueItem[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [retryingAssetId, setRetryingAssetId] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const previewUrls = useRef(new Map<string, string>());
   const enabled = status.data?.enabled === true;
@@ -134,9 +155,11 @@ export function VideoUploadPanel({ propertyId, unitId }: { propertyId: string; u
       await cache.invalidateQueries({ queryKey: ["property-videos", propertyId] });
       toast.success("Video stored privately and queued for inspection.");
       return true;
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : "Video upload could not be completed.";
+    } catch {
+      // Server and storage error text may contain infrastructure details. Keep
+      // the browser message generic; persisted worker failures use an explicit
+      // allowlist above.
+      const message = "Video upload could not be completed. Check your connection and try again.";
       update(item.id, { status: "failed", progress: null, error: message });
       toast.error(message);
       return false;
@@ -151,6 +174,20 @@ export function VideoUploadPanel({ propertyId, unitId }: { propertyId: string; u
       if ((item.status === "ready" || item.status === "failed") && item.title.trim()) {
         if (!(await upload(item))) break;
       }
+    }
+  }
+
+  async function retryProcessing(assetId: string) {
+    if (retryingAssetId) return;
+    setRetryingAssetId(assetId);
+    try {
+      await retryPropertyVideoProcessingFn({ data: { assetId } });
+      toast.success("Video processing was queued for an authorized retry.");
+      await videos.refetch();
+    } catch {
+      toast.error("Video retry was not accepted. Refresh the gallery and check your access.");
+    } finally {
+      setRetryingAssetId(null);
     }
   }
 
@@ -325,13 +362,62 @@ export function VideoUploadPanel({ propertyId, unitId }: { propertyId: string; u
               {items.map((item) => (
                 <li
                   key={item.asset_id}
-                  className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-md border p-3"
+                  className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-md border p-3"
                 >
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{item.title}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {item.processing_status} · {item.job_status ?? "inspection queued"} ·{" "}
-                    {Math.ceil(item.file_size_bytes / (1024 * 1024))} MiB
-                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium">{item.title}</p>
+                    <p className="text-xs text-muted-foreground" role="status">
+                      {item.processing_status === "ready"
+                        ? "Ready for publication review"
+                        : item.processing_status === "quarantined"
+                          ? "Rejected during secure inspection"
+                          : item.processing_status === "failed"
+                            ? "Processing failed"
+                            : item.processing_status === "processing" || item.job_status === "running"
+                              ? "Inspecting and processing privately"
+                              : "Awaiting private inspection"}
+                      {` · ${Math.ceil(item.file_size_bytes / (1024 * 1024))} MiB`}
+                    </p>
+                    {item.processing_status === "ready" && item.width && item.height && item.duration_ms !== null && (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {item.width} × {item.height} · {Math.round(item.duration_ms / 1000)} sec
+                      </p>
+                    )}
+                    {item.processing_status === "failed" && (
+                      <p className="mt-1 text-xs text-muted-foreground" role="status">
+                        {safeProcessingMessages[item.safe_error_code ?? ""] ??
+                          "The private original remains unpublished. Processing needs review."}
+                        {item.retry_available ? " You can request an authorized retry." : " Cleanup or retry review is still required."}
+                      </p>
+                    )}
+                    {item.cleanup_status === "failed" && (
+                      <p role="alert" className="mt-1 text-xs text-destructive">
+                        Derivative cleanup exhausted its safe retries. The original is still private; an operator must review cleanup before another processing attempt.
+                      </p>
+                    )}
+                    {item.cleanup_status === "queued" || item.cleanup_status === "running" ? (
+                      <p role="status" className="mt-1 text-xs text-muted-foreground">
+                        Failed derivative objects are being reconciled privately. Retry remains disabled until cleanup is complete.
+                      </p>
+                    ) : null}
+                  </div>
+                  {item.processing_status === "failed" && item.retry_available && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={retryingAssetId !== null}
+                      onClick={() => void retryProcessing(item.asset_id)}
+                      aria-label={`Retry processing ${item.title}`}
+                    >
+                      {retryingAssetId === item.asset_id ? (
+                        <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <RefreshCw className="mr-2 h-4 w-4" aria-hidden="true" />
+                      )}
+                      Retry
+                    </Button>
+                  )}
                 </li>
               ))}
             </ul>
@@ -343,8 +429,7 @@ export function VideoUploadPanel({ propertyId, unitId }: { propertyId: string; u
         </>
       )}
       <p className="text-xs text-muted-foreground">
-        Uploads use one bounded request; resumable upload and processing-worker execution are not
-        part of this intake milestone.
+        Originals remain private and drafts. Public playback and publication controls require a separate acceptance milestone.
       </p>
       <span className="sr-only">Video scope {scope}</span>
     </section>

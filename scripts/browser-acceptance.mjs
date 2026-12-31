@@ -138,9 +138,60 @@ async function waitForConfirmationLink(email) {
   }
   throw new Error("Synthetic registration confirmation email did not arrive in Mailpit.");
 }
-let browser, server, database, rateServer;
+let browser, server, videoWorker, database, rateServer;
 let step = "isolation checks";
 let diagnostic = "";
+async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
+  if (!hardenedContract) return null;
+  assert(process.env.FFMPEG_BIN && process.env.FFPROBE_BIN, "Pinned media tools are required.");
+  const child = spawn("bun", ["scripts/video-processing-worker.ts"], {
+    cwd: new URL("../", import.meta.url),
+    env: {
+      ...process.env,
+      URBAN_ENV: "test",
+      SUPABASE_URL: apiUrl,
+      PROPERTY_MEDIA_SERVICE_ROLE_KEY: serviceRoleKey,
+      PROPERTY_MEDIA_CREDENTIAL_APPROVED: "true",
+      VIDEO_WORKER_ENABLED: "true",
+      VIDEO_WORKER_PROFILE: "v1",
+      VIDEO_WORKER_FFMPEG_BUILD: "n9.1-69-g8cae55430e",
+      VIDEO_WORKER_ID: "ci-synthetic-video-worker",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  return await new Promise((resolve, reject) => {
+    let settled = false;
+    let pending = "";
+    const timer = setTimeout(() => finish(new Error("Synthetic video worker readiness timed out.")), 30_000);
+    const finish = (error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (error) {
+        if (child.exitCode === null) child.kill("SIGKILL");
+        reject(error);
+      }
+      else resolve(child);
+    };
+    child.stdout.on("data", (chunk) => {
+      pending = (pending + chunk.toString("utf8")).slice(-4096);
+      if (pending.includes('"event":"video_worker_ready"')) finish(null);
+    });
+    child.stderr.on("data", () => {});
+    child.once("error", () => finish(new Error("Synthetic video worker could not start.")));
+    child.once("exit", (code) => {
+      if (!settled) finish(new Error(`Synthetic video worker exited before readiness (${code}).`));
+    });
+  });
+}
+async function stopChild(child) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise((resolve) => child.once("exit", resolve));
+  child.kill("SIGTERM");
+  const timer = setTimeout(() => child.kill("SIGKILL"), 10_000);
+  await exited;
+  clearTimeout(timer);
+}
 try {
   assert.equal(process.env.GITHUB_ACTIONS, "true");
   assert.equal(process.env.RUNNER_ENVIRONMENT, "github-hosted");
@@ -188,6 +239,7 @@ try {
       "037_central_cms_media_cleanup.sql",
       "038_unit_gallery_lifecycle.sql",
       "039_private_property_video_intake.sql",
+      "040_video_processing_worker.sql",
     ]) {
       await database.unsafe(
         readFileSync(new URL("../docs/managed-proposals/" + proposal, import.meta.url), "utf8"),
@@ -340,6 +392,9 @@ try {
         PROPERTY_GALLERY_MANAGED_RPC_READY: hardenedContract ? "true" : "false",
         PROPERTY_VIDEO_MANAGED_RPC_READY: hardenedContract ? "true" : "false",
         PROPERTY_VIDEO_UPLOADS_ENABLED: hardenedContract ? "true" : "false",
+        VIDEO_WORKER_ENABLED: hardenedContract ? "true" : "false",
+        VIDEO_WORKER_PROFILE: hardenedContract ? "v1" : "",
+        VIDEO_WORKER_FFMPEG_BUILD: hardenedContract ? "n9.1-69-g8cae55430e" : "",
         PROPERTY_MEDIA_UPLOAD_SIGNING_KEY: randomBytes(32).toString("base64url"),
         PROPERTY_UPLOADS_ENABLED: "true",
         CMS_MEDIA_UPLOADS_ENABLED: "true",
@@ -368,6 +423,11 @@ try {
       break;
     assert(attempt < 89 && server.exitCode === null);
     await wait(1000);
+  }
+  if (hardenedContract) {
+    step = "synthetic isolated video worker startup";
+    videoWorker = await startSyntheticVideoWorker(API_URL, SERVICE_ROLE_KEY);
+    log("isolated video worker ready with pinned FFmpeg/FFprobe and disposable service credentials");
   }
   step = "Chrome launch";
   browser = await chromium.launch({ channel: "chrome", headless: true });
@@ -1426,8 +1486,15 @@ try {
           assert((await served.arrayBuffer()).byteLength > 0);
         }
 
-        step = "synthetic silent unit video upload and private inspection queue";
+        step = "synthetic silent unit video processing and private derivative acceptance";
         const videoPanel = unitGallery.getByRole("region", { name: "Private video intake" });
+        const videoFilePicker = videoPanel.getByLabel("Select unit video files");
+        await videoFilePicker.focus();
+        assert.equal(
+          await panel.evaluate(() => document.activeElement?.getAttribute("aria-label")),
+          "Select unit video files",
+          "The video file picker must be reachable by keyboard focus.",
+        );
         const silentVideoBytes = await panel.evaluate(async () => {
           if (!globalThis.MediaRecorder || !HTMLCanvasElement.prototype.captureStream)
             throw new Error("This browser does not support the synthetic silent-video fixture.");
@@ -1472,7 +1539,7 @@ try {
         });
         const syntheticVideo = Buffer.from(silentVideoBytes, "base64");
         assert(syntheticVideo.length > 16 && syntheticVideo.length <= 25 * 1024 * 1024);
-        await videoPanel.getByLabel("Select unit video files").setInputFiles({
+        await videoFilePicker.setInputFiles({
           name: "browser-unit-silent-walkthrough.webm",
           mimeType: "video/webm",
           buffer: syntheticVideo,
@@ -1489,11 +1556,12 @@ try {
         await reviewUploadButton.waitFor({ state: "visible" });
         await reviewUploadButton.click();
         let videoRows = [];
-        for (let attempt = 0; attempt < 45; attempt += 1) {
+        for (let attempt = 0; attempt < 90; attempt += 1) {
           videoRows = await database`
             select a.id,a.object_path,a.file_size_bytes::int as file_size_bytes,a.sha256_hex,a.visibility,
               a.publication_status,a.processing_status,j.status as job_status,
-              r.target_kind,r.unit_id,r.slot_key
+              r.target_kind,r.unit_id,r.slot_key,
+              (select count(*)::int from public.media_derivatives d where d.asset_id=a.id) as derivative_count
             from public.media_assets a
             join public.media_usage_references r on r.asset_id=a.id
             join public.media_processing_jobs j on j.asset_id=a.id and j.job_type='inspect'
@@ -1501,7 +1569,10 @@ try {
               and a.unit_id=${primaryUnit}
             order by a.created_at desc limit 1
           `;
-          if (videoRows.length) break;
+          if (videoRows.length && videoRows[0].job_status === "failed")
+            throw new Error("The real synthetic video worker rejected the generated browser fixture.");
+          if (videoRows.length && videoRows[0].processing_status === "ready" &&
+              videoRows[0].job_status === "complete" && videoRows[0].derivative_count === 3) break;
           await wait(1000);
         }
         assert.equal(
@@ -1517,8 +1588,9 @@ try {
         );
         assert.equal(videoRow.visibility, "private");
         assert.equal(videoRow.publication_status, "draft");
-        assert.equal(videoRow.processing_status, "pending");
-        assert.equal(videoRow.job_status, "queued");
+        assert.equal(videoRow.processing_status, "ready");
+        assert.equal(videoRow.job_status, "complete");
+        assert.equal(videoRow.derivative_count, 3);
         assert.equal(videoRow.target_kind, "unit");
         assert.equal(videoRow.unit_id, primaryUnit);
         assert.equal(videoRow.slot_key, "unit-video");
@@ -1531,6 +1603,32 @@ try {
           "The real synthetic video bytes must persist in private Storage.",
         );
         assert.deepEqual(Buffer.from(await storedVideo.data.arrayBuffer()), syntheticVideo);
+        const derivativeRows = await database`
+          select variant,bucket,object_path,mime_type,file_size_bytes::int as file_size_bytes,
+            sha256_hex,width,height,duration_ms
+          from public.media_derivatives where asset_id=${videoRow.id} order by variant
+        `;
+        assert.deepEqual(derivativeRows.map((row) => row.variant), ["thumbnail", "video-poster", "video-stream"]);
+        const derivativePrefix = `${property}/units/${primaryUnit}/video-derivatives/v1/${videoRow.id}/${videoRow.sha256_hex}/`;
+        for (const derivative of derivativeRows) {
+          assert.equal(derivative.bucket, "property-images");
+          assert(derivative.object_path.startsWith(derivativePrefix));
+          assert.equal(derivative.mime_type, derivative.variant === "video-stream" ? "video/webm" : "image/jpeg");
+          const stored = await auth.storage.from("property-images").download(derivative.object_path);
+          assert.equal(stored.error, null, "A verified private derivative must be present in storage.");
+          const bytes = Buffer.from(await stored.data.arrayBuffer());
+          assert.equal(bytes.length, derivative.file_size_bytes);
+          assert.equal(createHash("sha256").update(bytes).digest("hex"), derivative.sha256_hex);
+          if (derivative.variant === "video-stream") {
+            assert.equal(bytes.subarray(0, 4).toString("hex"), "1a45dfa3", "The stream must be a real WebM container.");
+            assert(derivative.duration_ms >= 250 && derivative.duration_ms <= 300000);
+          } else {
+            assert.equal(bytes.subarray(0, 2).toString("hex"), "ffd8", "Poster and thumbnail must be real JPEG bytes.");
+            assert.equal(derivative.duration_ms, null);
+          }
+          assert(derivative.width > 0 && derivative.width <= 1920);
+          assert(derivative.height > 0 && derivative.height <= 1080);
+        }
         const unauthenticatedStorage = createClient(API_URL, ANON_KEY, {
           auth: { persistSession: false, autoRefreshToken: false },
         });
@@ -1538,14 +1636,23 @@ try {
           .from("property-images")
           .download(videoRow.object_path);
         assert(deniedOriginal.error, "Anonymous callers must not read the private original video.");
-        assert.equal(
-          (
-            await database`select count(*)::int as count from public.media_derivatives where asset_id=${videoRow.id}`
-          )[0].count,
-          0,
-          "E.1 does not invent a ready derivative or playback URL.",
-        );
+        for (const derivative of derivativeRows) {
+          const denied = await unauthenticatedStorage.storage.from("property-images").download(derivative.object_path);
+          assert(denied.error, "Anonymous callers must not read private video derivatives.");
+        }
+        const directDerivativeRead = await unauthenticatedStorage.from("media_derivatives").select("object_path").eq("asset_id", videoRow.id);
+        assert(directDerivativeRead.error || directDerivativeRead.data?.length === 0, "Browser roles cannot enumerate derivative catalog rows.");
         await videoPanel.getByText("Private · queued for inspection").waitFor();
+        await videoPanel.getByText("Ready for publication review", { exact: true }).waitFor({ timeout: 15_000 });
+        await panel.reload({ waitUntil: "domcontentloaded" });
+        const refreshedPropertyPanel = panel.locator("details").filter({ hasText: "QA stay" }).first();
+        await refreshedPropertyPanel.locator("summary").first().click();
+        const refreshedUnitEditor = refreshedPropertyPanel.locator("details").filter({ hasText: "QA unit" }).last();
+        await refreshedUnitEditor.locator("summary").first().click();
+        const refreshedVideoPanel = refreshedUnitEditor.getByRole("region", { name: "Private video intake" });
+        await refreshedVideoPanel.getByText("Ready for publication review", { exact: true }).waitFor({ timeout: 15_000 });
+        assert.equal(await refreshedVideoPanel.locator("video").count(), 0, "E.2 does not expose a playback control.");
+        log("browser-uploaded synthetic video was privately decoded, processed, verified, and remained ready after refresh; original and derivative reads stayed private");
 
         step = "unit gallery cover, ordering, metadata and preview";
         const unitImageCard = (alt) =>
@@ -3348,6 +3455,7 @@ try {
   process.exitCode = 1;
 } finally {
   await browser?.close();
+  await stopChild(videoWorker);
   server?.kill();
   if (rateServer?.listening) await new Promise((resolve) => rateServer.close(resolve));
   await database?.end();

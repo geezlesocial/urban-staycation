@@ -915,6 +915,38 @@ try {
     1,
     "The private video proposal must apply idempotently.",
   );
+  const videoWorkerProposal = readFileSync(
+    new URL("../docs/managed-proposals/040_video_processing_worker.sql", import.meta.url),
+    "utf8",
+  );
+  const videoWorkerProposalPath = join(work, "video-processing-worker-proposal.sql");
+  writeFileSync(videoWorkerProposalPath, videoWorkerProposal);
+  const applyVideoWorkerProposal = () =>
+    execFileSync(
+      join(process.env.PG_BIN ?? "", process.platform === "win32" ? "psql.exe" : "psql"),
+      [
+        "-X",
+        "--set=ON_ERROR_STOP=1",
+        "--host=127.0.0.1",
+        `--port=${port}`,
+        "--username=urban_qa",
+        "--dbname=postgres",
+        "--file",
+        videoWorkerProposalPath,
+      ],
+      {
+        encoding: "utf8",
+        env: { ...process.env, PGPASSWORD: password, PGSSLMODE: "disable" },
+        windowsHide: true,
+      },
+    );
+  applyVideoWorkerProposal();
+  applyVideoWorkerProposal();
+  assert.equal(
+    (await db`select count(*)::int as count from media_schema_versions where version=6`)[0].count,
+    1,
+    "The durable video worker proposal must apply idempotently.",
+  );
   await runVideoMediaDatabaseCheck(db, { asUser, destination, property, unit });
   const inactiveSupport = randomUUID();
   await db`insert into auth.users(id) values(${inactiveSupport})`;

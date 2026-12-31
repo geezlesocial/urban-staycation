@@ -1,0 +1,548 @@
+import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { constants, createReadStream } from "node:fs";
+import { access, chmod, lstat, mkdir, mkdtemp, realpath, rename, stat } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+
+export const videoProcessingProfile = {
+  version: "v1",
+  maximumInputBytes: 25 * 1024 * 1024,
+  // Proposal 039 fixes the private property-images bucket at the same per-object limit.
+  maximumOutputBytes: 25 * 1024 * 1024,
+  maximumDurationSeconds: 300,
+  maximumInputWidth: 3840,
+  maximumInputHeight: 2160,
+  maximumFrameRate: 60,
+  maximumStreams: 2,
+  maximumWallTimeMs: 240_000,
+  maximumToolOutputBytes: 1024 * 1024,
+  maximumTemporaryBytes: 128 * 1024 * 1024,
+  maximumPosterEdge: 1280,
+  maximumThumbnailEdge: 480,
+} as const;
+
+const pinnedBuildFragment = "n9.1-69-g8cae55430e";
+const videoCodecAllowlist = new Set(["av1", "h264", "hevc", "mpeg4", "vp8", "vp9"]);
+const audioCodecAllowlist = new Set(["aac", "mp3", "opus", "vorbis"]);
+const allowedContainerNames = new Set(["mov", "mp4", "matroska", "webm"]);
+
+export class VideoProcessingError extends Error {
+  constructor(
+    readonly code: string,
+    readonly retryable: boolean,
+    readonly rejected: boolean,
+  ) {
+    super(code);
+    this.name = "VideoProcessingError";
+  }
+}
+
+export type VideoDerivative = {
+  variant: "video-stream" | "video-poster" | "thumbnail";
+  filename: "video.webm" | "poster.jpg" | "thumbnail.jpg";
+  mimeType: "video/webm" | "image/jpeg";
+  fileSizeBytes: number;
+  sha256Hex: string;
+  width: number;
+  height: number;
+  durationMs: number | null;
+  localPath: string;
+};
+
+export type VideoInspection = {
+  container: "mp4" | "mov" | "webm";
+  video_codec: string;
+  audio_codec: string | null;
+  has_audio: boolean;
+  width: number;
+  height: number;
+  duration_ms: number;
+  frame_rate: number;
+  rotation_degrees: number;
+};
+
+type ProbeStream = {
+  codec_type?: string;
+  codec_name?: string;
+  width?: number;
+  height?: number;
+  avg_frame_rate?: string;
+  r_frame_rate?: string;
+  tags?: Record<string, string>;
+  side_data_list?: Array<{ rotation?: number }>;
+};
+type ProbeResult = {
+  streams?: ProbeStream[];
+  format?: { format_name?: string; duration?: string; size?: string; tags?: Record<string, string> };
+};
+
+function toolError(code: string, retryable = false, rejected = false): VideoProcessingError {
+  return new VideoProcessingError(code, retryable, rejected);
+}
+
+function isInside(parent: string, child: string) {
+  const path = relative(parent, child);
+  return path !== "" && path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path);
+}
+
+async function ensureWorkerPaths(inputPath: string, workDir: string) {
+  const realWorkDir = await realpath(workDir);
+  const inputInfo = await lstat(inputPath);
+  const realInput = await realpath(inputPath);
+  if (!inputInfo.isFile() || inputInfo.isSymbolicLink() || !isInside(realWorkDir, realInput))
+    throw toolError("input_path_rejected", false, true);
+  if (process.platform === "linux" && typeof process.getuid === "function" && process.getuid() === 0)
+    throw toolError("worker_must_not_run_as_root");
+  return { realWorkDir, realInput };
+}
+
+async function boundedChild(
+  executable: string,
+  args: string[],
+  options: { timeoutMs: number; maxOutputBytes?: number; cwd: string },
+) {
+  const maxOutput = options.maxOutputBytes ?? videoProcessingProfile.maximumToolOutputBytes;
+  let command = executable;
+  let commandArgs = args;
+  if (process.platform === "linux") {
+    command = process.env["PRLIMIT_BIN"] ?? "/usr/bin/prlimit";
+    commandArgs = [
+      "--as=536870912",
+      "--cpu=120",
+      "--fsize=134217728",
+      "--nproc=32",
+      "--",
+      executable,
+      ...args,
+    ];
+  } else if (process.platform !== "win32" && process.platform !== "darwin") {
+    throw toolError("worker_platform_unsupported");
+  }
+
+  return await new Promise<{ stdout: string; stderr: string }>((resolvePromise, rejectPromise) => {
+    const child = spawn(command, commandArgs, {
+      cwd: options.cwd,
+      env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin", LANG: "C", LC_ALL: "C" },
+      shell: false,
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+      detached: process.platform !== "win32",
+    });
+    const stdout: Buffer[] = [];
+    const stderr: Buffer[] = [];
+    let stdoutSize = 0;
+    let stderrSize = 0;
+    let settled = false;
+    const stop = (reason: VideoProcessingError) => {
+      if (settled) return;
+      settled = true;
+      if (child.pid && process.platform !== "win32") {
+        try {
+          process.kill(-child.pid, "SIGKILL");
+        } catch {
+          child.kill("SIGKILL");
+        }
+      } else child.kill("SIGKILL");
+      rejectPromise(reason);
+    };
+    const timer = setTimeout(() => stop(toolError("tool_timeout")), options.timeoutMs);
+    child.stdout.on("data", (chunk: Buffer) => {
+      stdoutSize += chunk.length;
+      if (stdoutSize > maxOutput) return stop(toolError("tool_output_limit"));
+      stdout.push(chunk);
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
+      stderrSize += chunk.length;
+      if (stderrSize <= 64 * 1024) stderr.push(chunk);
+    });
+    child.once("error", () => {
+      clearTimeout(timer);
+      if (!settled) {
+        settled = true;
+        rejectPromise(toolError("tool_unavailable", true));
+      }
+    });
+    child.once("close", (code) => {
+      clearTimeout(timer);
+      if (settled) return;
+      settled = true;
+      if (code !== 0) {
+        rejectPromise(toolError("media_tool_rejected_input", false, true));
+        return;
+      }
+      resolvePromise({
+        stdout: Buffer.concat(stdout).toString("utf8"),
+        stderr: Buffer.concat(stderr).toString("utf8"),
+      });
+    });
+  });
+}
+
+export async function runBoundedVideoTool(
+  executable: string,
+  args: string[],
+  options: { timeoutMs: number; maxOutputBytes?: number; cwd: string },
+) {
+  return boundedChild(executable, args, options);
+}
+
+export async function verifyVideoToolchain(ffmpegPath: string, ffprobePath: string) {
+  if (process.platform !== "linux") throw toolError("video_worker_requires_linux_isolation");
+  const expectedFfmpegHash = process.env["FFMPEG_SHA256"] ?? "";
+  const expectedFfprobeHash = process.env["FFPROBE_SHA256"] ?? "";
+  if (!/^[0-9a-f]{64}$/.test(expectedFfmpegHash) || !/^[0-9a-f]{64}$/.test(expectedFfprobeHash))
+    throw toolError("video_tool_digest_missing");
+  const [ffmpegReal, ffprobeReal, prlimitInfo] = await Promise.all([
+    realpath(ffmpegPath),
+    realpath(ffprobePath),
+    stat(process.env["PRLIMIT_BIN"] ?? "/usr/bin/prlimit").catch(() => null),
+  ]);
+  if (!prlimitInfo?.isFile()) throw toolError("resource_limiter_unavailable");
+  const [ffmpegInfo, ffprobeInfo] = await Promise.all([stat(ffmpegReal), stat(ffprobeReal)]);
+  if (!ffmpegInfo.isFile() || !ffprobeInfo.isFile()) throw toolError("video_tool_file_invalid");
+  await Promise.all([access(ffmpegReal, constants.X_OK), access(ffprobeReal, constants.X_OK)]);
+  const [actualFfmpegHash, actualFfprobeHash] = await Promise.all([
+    hashExecutable(ffmpegReal),
+    hashExecutable(ffprobeReal),
+  ]);
+  if (actualFfmpegHash !== expectedFfmpegHash || actualFfprobeHash !== expectedFfprobeHash)
+    throw toolError("video_tool_digest_mismatch");
+  const [ffmpeg, ffprobe] = await Promise.all([
+    boundedChild(ffmpegReal, ["-version"], { timeoutMs: 5_000, cwd: dirname(ffmpegReal) }),
+    boundedChild(ffprobeReal, ["-version"], { timeoutMs: 5_000, cwd: dirname(ffprobeReal) }),
+  ]);
+  if (!ffmpeg.stdout.startsWith("ffmpeg version ") || !ffmpeg.stdout.includes(pinnedBuildFragment))
+    throw toolError("ffmpeg_build_mismatch");
+  if (!ffprobe.stdout.startsWith("ffprobe version ") || !ffprobe.stdout.includes(pinnedBuildFragment))
+    throw toolError("ffprobe_build_mismatch");
+  const encoders = await boundedChild(ffmpegReal, ["-hide_banner", "-encoders"], {
+    timeoutMs: 10_000,
+    maxOutputBytes: 4 * 1024 * 1024,
+    cwd: dirname(ffmpegReal),
+  });
+  if (!encoders.stdout.includes("libvpx-vp9") || !encoders.stdout.includes("libopus"))
+    throw toolError("required_web_encoders_unavailable");
+  return { build: pinnedBuildFragment, ffmpegPath: ffmpegReal, ffprobePath: ffprobeReal };
+}
+
+function parseRate(value: string | undefined) {
+  if (!value) return Number.NaN;
+  const [numerator, denominator] = value.split("/").map(Number);
+  if (!Number.isFinite(numerator) || !Number.isFinite(denominator) || denominator === 0)
+    return Number.NaN;
+  return numerator / denominator;
+}
+
+function safeRotation(stream: ProbeStream) {
+  const value = stream.side_data_list?.find((entry) => Number.isFinite(entry.rotation))?.rotation;
+  const tagValue = stream.tags?.["rotate"];
+  const raw = value ?? (tagValue === undefined ? 0 : Number(tagValue));
+  if (!Number.isFinite(raw)) return null;
+  const quarterTurns = Math.round(raw / 90);
+  if (Math.abs(raw - quarterTurns * 90) > 0.01) return null;
+  return ((quarterTurns * 90) % 360 + 360) % 360;
+}
+
+async function inspectInput(
+  ffprobePath: string,
+  inputPath: string,
+  cwd: string,
+  inputSize: number,
+): Promise<{ probe: ProbeResult; inspection: VideoInspection; audioIndex: number | null }> {
+  if (inputSize < 16 || inputSize > videoProcessingProfile.maximumInputBytes)
+    throw toolError("input_size_limit", false, true);
+  let result: ProbeResult;
+  try {
+    const probe = await boundedChild(
+      ffprobePath,
+      [
+        "-v",
+        "error",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-show_format",
+        "-show_streams",
+        "-of",
+        "json",
+        "-i",
+        inputPath,
+      ],
+      { timeoutMs: 20_000, maxOutputBytes: 2 * 1024 * 1024, cwd },
+    );
+    result = JSON.parse(probe.stdout) as ProbeResult;
+  } catch (error) {
+    if (error instanceof VideoProcessingError) {
+      if (error.code === "media_tool_rejected_input") throw toolError("video_corrupt_or_unsupported", false, true);
+      throw error;
+    }
+    throw toolError("video_probe_invalid", false, true);
+  }
+  const streams = result.streams ?? [];
+  const videoStreams = streams.filter((stream) => stream.codec_type === "video");
+  const audioStreams = streams.filter((stream) => stream.codec_type === "audio");
+  if (
+    streams.length < 1 ||
+    streams.length > videoProcessingProfile.maximumStreams ||
+    videoStreams.length !== 1 ||
+    audioStreams.length > 1 ||
+    streams.some((stream) => !["video", "audio"].includes(stream.codec_type ?? ""))
+  )
+    throw toolError("video_stream_layout_rejected", false, true);
+  const video = videoStreams[0]!;
+  const codec = video.codec_name ?? "";
+  if (!videoCodecAllowlist.has(codec)) throw toolError("video_codec_unsupported", false, true);
+  const audio = audioStreams[0];
+  if (audio && !audioCodecAllowlist.has(audio.codec_name ?? ""))
+    throw toolError("audio_codec_unsupported", false, true);
+  const width = Number(video.width);
+  const height = Number(video.height);
+  const duration = Number(result.format?.duration);
+  const rates = [parseRate(video.avg_frame_rate), parseRate(video.r_frame_rate)].filter(
+    (candidate) => Number.isFinite(candidate) && candidate > 0,
+  );
+  const rate = rates.length ? Math.max(...rates) : Number.NaN;
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 16 || height < 16)
+    throw toolError("video_dimensions_invalid", false, true);
+  if (width > videoProcessingProfile.maximumInputWidth || height > videoProcessingProfile.maximumInputHeight)
+    throw toolError("video_resolution_limit", false, true);
+  if (!Number.isFinite(duration) || duration < 0.25 || duration > videoProcessingProfile.maximumDurationSeconds)
+    throw toolError("video_duration_limit", false, true);
+  if (!Number.isFinite(rate) || rate <= 0 || rate > videoProcessingProfile.maximumFrameRate)
+    throw toolError("video_frame_rate_limit", false, true);
+  const rotation = safeRotation(video);
+  if (rotation === null) throw toolError("video_rotation_invalid", false, true);
+  const normalizedWidth = rotation % 180 === 90 ? height : width;
+  const normalizedHeight = rotation % 180 === 90 ? width : height;
+  if (normalizedWidth / normalizedHeight > 3 || normalizedHeight / normalizedWidth > 3)
+    throw toolError("video_aspect_ratio_rejected", false, true);
+  const formatNames = (result.format?.format_name ?? "").split(",");
+  const majorBrand = result.format?.tags?.["major_brand"]?.trim().toLowerCase();
+  const container = formatNames.includes("webm")
+    ? "webm"
+    : formatNames.includes("mov") || formatNames.includes("mp4")
+      ? majorBrand === "qt" || majorBrand?.startsWith("qt ")
+        ? "mov"
+        : "mp4"
+      : null;
+  if (!container || !formatNames.some((name) => allowedContainerNames.has(name)))
+    throw toolError("video_container_unsupported", false, true);
+  return {
+    probe: result,
+    audioIndex: audio ? streams.indexOf(audio) : null,
+    inspection: {
+      container,
+      video_codec: codec,
+      audio_codec: audio?.codec_name ?? null,
+      has_audio: Boolean(audio),
+      width,
+      height,
+      duration_ms: Math.round(duration * 1000),
+      frame_rate: Math.round(rate * 1000) / 1000,
+      rotation_degrees: rotation,
+    },
+  };
+}
+
+async function hashFile(path: string) {
+  const hash = createHash("sha256");
+  let size = 0;
+  for await (const chunk of createReadStream(path)) {
+    size += chunk.length;
+    if (size > videoProcessingProfile.maximumOutputBytes)
+      throw toolError("derivative_size_limit", false, true);
+    hash.update(chunk);
+  }
+  if (size === 0) throw toolError("derivative_empty", false, true);
+  return { size, sha256Hex: hash.digest("hex") };
+}
+
+async function hashExecutable(path: string) {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(path)) hash.update(chunk);
+  return hash.digest("hex");
+}
+
+async function probeDerivative(ffprobePath: string, path: string, cwd: string): Promise<ProbeResult> {
+  const { stdout } = await boundedChild(
+    ffprobePath,
+    ["-v", "error", "-protocol_whitelist", "file,pipe", "-show_format", "-show_streams", "-of", "json", "-i", path],
+    { timeoutMs: 20_000, maxOutputBytes: 1024 * 1024, cwd },
+  );
+  return JSON.parse(stdout) as ProbeResult;
+}
+
+export async function inspectAndGenerateVideo(inputPath: string, workDir: string, tools: {
+  ffmpegPath: string;
+  ffprobePath: string;
+}) {
+  const { realWorkDir, realInput } = await ensureWorkerPaths(inputPath, workDir);
+  const inputInfo = await stat(realInput);
+  if (inputInfo.size > videoProcessingProfile.maximumInputBytes)
+    throw toolError("input_size_limit", false, true);
+  const { inspection: sourceInspection } = await inspectInput(
+    tools.ffprobePath,
+    realInput,
+    realWorkDir,
+    inputInfo.size,
+  );
+  const videoPath = join(realWorkDir, "video.webm.part");
+  const posterPath = join(realWorkDir, "poster.jpg.part");
+  const thumbnailPath = join(realWorkDir, "thumbnail.jpg.part");
+  const filter = "scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2";
+  const videoArgs = [
+    "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+    "-xerror", "-protocol_whitelist", "file,pipe", "-err_detect", "explode", "-i", realInput,
+    "-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1",
+    "-fflags", "+bitexact",
+    "-vf", filter, "-c:v", "libvpx-vp9", "-deadline", "good", "-cpu-used", "6",
+    "-threads", "1", "-row-mt", "1", "-flags:v", "+bitexact", "-b:v", "0", "-crf", "35",
+    "-c:a", "libopus", "-flags:a", "+bitexact", "-b:a", "96k",
+    "-metadata", "creation_time=1970-01-01T00:00:00Z", "-fs",
+    String(Math.min(videoProcessingProfile.maximumOutputBytes,
+      videoProcessingProfile.maximumTemporaryBytes - inputInfo.size)),
+    "-f", "webm", videoPath,
+  ];
+  try {
+    await boundedChild(tools.ffmpegPath, videoArgs, {
+      timeoutMs: videoProcessingProfile.maximumWallTimeMs,
+      maxOutputBytes: 64 * 1024,
+      cwd: realWorkDir,
+    });
+  } catch (error) {
+    if (error instanceof VideoProcessingError && error.code === "media_tool_rejected_input")
+      throw toolError("video_decode_or_transcode_failed", false, true);
+    throw error;
+  }
+  const outputProbe = await probeDerivative(tools.ffprobePath, videoPath, realWorkDir);
+  const outputVideo = outputProbe.streams?.find((stream) => stream.codec_type === "video");
+  const outputAudio = outputProbe.streams?.filter((stream) => stream.codec_type === "audio") ?? [];
+  const outputDuration = Number(outputProbe.format?.duration);
+  const width = Number(outputVideo?.width);
+  const height = Number(outputVideo?.height);
+  if (
+    !outputProbe.format?.format_name?.split(",").includes("webm") ||
+    outputVideo?.codec_name !== "vp9" ||
+    outputAudio.length !== (sourceInspection.has_audio ? 1 : 0) ||
+    (outputAudio.length === 1 && outputAudio[0]?.codec_name !== "opus") ||
+    !Number.isInteger(width) || width < 16 || width > 1920 ||
+    !Number.isInteger(height) || height < 16 || height > 1080 ||
+    !Number.isFinite(outputDuration) || outputDuration <= 0 ||
+    Math.abs(outputDuration - sourceInspection.duration_ms / 1000) > 0.5
+  ) throw toolError("video_derivative_verification_failed", false, true);
+  const videoBytes = (await stat(videoPath)).size;
+  if (videoBytes > videoProcessingProfile.maximumOutputBytes ||
+      inputInfo.size + videoBytes > videoProcessingProfile.maximumTemporaryBytes)
+    throw toolError("temporary_storage_limit", false, true);
+
+  const posterTime = Math.min(Math.max(outputDuration * 0.1, 0.05), Math.max(0.05, outputDuration - 0.05));
+  const posterBudget = videoProcessingProfile.maximumTemporaryBytes - inputInfo.size - videoBytes;
+  if (posterBudget <= 0) throw toolError("temporary_storage_limit", false, true);
+  const posterArgs = [
+    "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+    "-protocol_whitelist", "file,pipe", "-ss", posterTime.toFixed(3), "-i", videoPath,
+    "-frames:v", "1", "-an", "-vf", "scale=w='min(1280,iw)':h='min(720,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+    "-q:v", "3", "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:v", "+bitexact", "-threads", "1", "-fs",
+    String(Math.min(videoProcessingProfile.maximumOutputBytes, posterBudget)),
+    "-f", "image2", posterPath,
+  ];
+  await boundedChild(tools.ffmpegPath, posterArgs, {
+    timeoutMs: 30_000,
+    maxOutputBytes: 64 * 1024,
+    cwd: realWorkDir,
+  });
+  const posterBytes = (await stat(posterPath)).size;
+  if (posterBytes > videoProcessingProfile.maximumOutputBytes ||
+      inputInfo.size + videoBytes + posterBytes > videoProcessingProfile.maximumTemporaryBytes)
+    throw toolError("temporary_storage_limit", false, true);
+  const thumbnailBudget = videoProcessingProfile.maximumTemporaryBytes - inputInfo.size - videoBytes - posterBytes;
+  if (thumbnailBudget <= 0) throw toolError("temporary_storage_limit", false, true);
+  const thumbnailArgs = [
+    "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+    "-protocol_whitelist", "file,pipe", "-ss", posterTime.toFixed(3), "-i", videoPath,
+    "-frames:v", "1", "-an", "-vf", "scale=w='min(480,iw)':h='min(270,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+    "-q:v", "4", "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:v", "+bitexact", "-threads", "1", "-fs",
+    String(Math.min(videoProcessingProfile.maximumOutputBytes, thumbnailBudget)),
+    "-f", "image2", thumbnailPath,
+  ];
+  await boundedChild(tools.ffmpegPath, thumbnailArgs, {
+    timeoutMs: 30_000,
+    maxOutputBytes: 64 * 1024,
+    cwd: realWorkDir,
+  });
+
+  const outputFiles = [videoPath, posterPath, thumbnailPath] as const;
+  const outputStats = await Promise.all(outputFiles.map((path) => stat(path)));
+  const totalTemporary = inputInfo.size + outputStats.reduce((sum, item) => sum + item.size, 0);
+  if (totalTemporary > videoProcessingProfile.maximumTemporaryBytes)
+    throw toolError("temporary_storage_limit", false, true);
+  const videoMetadata = await hashFile(videoPath);
+  const posterMetadata = await hashFile(posterPath);
+  const thumbnailMetadata = await hashFile(thumbnailPath);
+  const posterProbe = await probeDerivative(tools.ffprobePath, posterPath, realWorkDir);
+  const thumbnailProbe = await probeDerivative(tools.ffprobePath, thumbnailPath, realWorkDir);
+  const posterStream = posterProbe.streams?.find((stream) => stream.codec_type === "video");
+  const thumbnailStream = thumbnailProbe.streams?.find((stream) => stream.codec_type === "video");
+  if (
+    posterProbe.format?.format_name?.split(",").includes("image2") !== true ||
+    thumbnailProbe.format?.format_name?.split(",").includes("image2") !== true ||
+    posterStream?.codec_name !== "mjpeg" || thumbnailStream?.codec_name !== "mjpeg"
+  ) throw toolError("video_poster_verification_failed", false, true);
+
+  // Rename only inside the private job directory after full decode/probe/hash verification.
+  const artifacts: VideoDerivative[] = [];
+  const descriptors = [
+    { temp: videoPath, final: join(realWorkDir, "video.webm"), variant: "video-stream" as const, mimeType: "video/webm" as const, metadata: videoMetadata, w: width, h: height, duration: Math.round(outputDuration * 1000) },
+    { temp: posterPath, final: join(realWorkDir, "poster.jpg"), variant: "video-poster" as const, mimeType: "image/jpeg" as const, metadata: posterMetadata, w: Number(posterStream.width), h: Number(posterStream.height), duration: null },
+    { temp: thumbnailPath, final: join(realWorkDir, "thumbnail.jpg"), variant: "thumbnail" as const, mimeType: "image/jpeg" as const, metadata: thumbnailMetadata, w: Number(thumbnailStream.width), h: Number(thumbnailStream.height), duration: null },
+  ];
+  for (const item of descriptors) {
+    if (item.metadata.size > videoProcessingProfile.maximumOutputBytes ||
+        item.w < 1 || item.h < 1 || item.w > 1920 || item.h > 1080)
+      throw toolError("video_derivative_bounds_invalid", false, true);
+    const within = relative(realWorkDir, item.final);
+    if (within.startsWith("..") || resolve(within).startsWith(sep))
+      throw toolError("derivative_path_rejected", false, true);
+    await rename(item.temp, item.final);
+    artifacts.push({
+      variant: item.variant,
+      filename: basename(item.final) as VideoDerivative["filename"],
+      mimeType: item.mimeType,
+      fileSizeBytes: item.metadata.size,
+      sha256Hex: item.metadata.sha256Hex,
+      width: item.w,
+      height: item.h,
+      durationMs: item.duration,
+      localPath: item.final,
+    });
+  }
+  return {
+    inspection: {
+      ...sourceInspection,
+      width,
+      height,
+      duration_ms: Math.round(outputDuration * 1000),
+    } satisfies VideoInspection,
+    artifacts,
+    temporaryBytes: totalTemporary,
+  };
+}
+
+export async function createVideoJobDirectory(root: string) {
+  await mkdir(root, { recursive: true, mode: 0o700 });
+  const rootInfo = await lstat(root);
+  if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) throw toolError("worker_temp_root_invalid");
+  await chmod(root, 0o700);
+  const realRoot = await realpath(root);
+  const jobDir = await mkdtemp(join(realRoot, "video-job-"));
+  await chmod(jobDir, 0o700);
+  return { path: await realpath(jobDir), root: realRoot };
+}
+
+export async function sha256File(path: string) {
+  return (await hashFile(path)).sha256Hex;
+}
+
+export async function makeVideoJobKey(sourceSha256: string, variant: VideoDerivative["variant"]) {
+  if (!/^[0-9a-f]{64}$/.test(sourceSha256)) throw toolError("source_hash_invalid", false, true);
+  return createHash("sha256").update(`${videoProcessingProfile.version}:${sourceSha256}:${variant}`).digest("hex");
+}
