@@ -71,8 +71,7 @@ export function classifyVideoToolDiagnostic(
     return "thread_limit";
   if (/cannot allocate memory|out of memory|memory allocation failed|failed to map/.test(value))
     return "memory_limit";
-  if (/resource limit exceeded|too many processes/.test(value))
-    return "resource_limit";
+  if (/resource limit exceeded|too many processes/.test(value)) return "resource_limit";
   if (
     /error while decoding|failed to decode|invalid data found|ebml header parsing failed/.test(
       value,
