@@ -26,6 +26,7 @@ const { chromium } = createRequire(import.meta.url)("playwright-core");
 const baseURL = "http://127.0.0.1:4175";
 const mailpitURL = "http://127.0.0.1:54324";
 const hardenedContract = process.env.HARDENED_DATABASE_CONTRACT === "true";
+const serverRpcDiagnostics = [];
 function testTotp(secret) {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
   const bits = [...secret.replace(/=+$/, "").toUpperCase()]
@@ -849,9 +850,22 @@ try {
         CURRENCY_CONVERSION_ENABLED: "true",
         FRANKFURTER_API_BASE_URL: rateApi,
       },
-      stdio: "ignore",
+      stdio: ["ignore", "ignore", "pipe"],
     },
   );
+  let serverDiagnosticRemainder = "";
+  server.stderr?.setEncoding("utf8");
+  server.stderr?.on("data", (chunk) => {
+    serverDiagnosticRemainder += chunk;
+    const lines = serverDiagnosticRemainder.split(/\r?\n/);
+    serverDiagnosticRemainder = lines.pop() ?? "";
+    for (const line of lines) {
+      const match = line.match(/media_rpc_failure name=([A-Za-z0-9_]{1,80}) code=([A-Z0-9_]{1,32})/);
+      if (!match) continue;
+      serverRpcDiagnostics.push(`rpc=${match[1]} code=${match[2]}`);
+      if (serverRpcDiagnostics.length > 12) serverRpcDiagnostics.shift();
+    }
+  });
   step = "isolated app startup";
   for (let attempt = 0; attempt < 90; attempt++) {
     if (
@@ -1509,7 +1523,9 @@ try {
               .waitFor({ timeout: 45000 })
               .then(() => "saved"),
             gallery
-              .getByText(/Upload failed\. Check storage availability and your access, then retry\./)
+              .getByText(
+                /Upload failed\. Check storage availability and your access, then retry\.|The property gallery was not changed\./,
+              )
               .waitFor({ timeout: 45000 })
               .then(() => "failed"),
           ]).catch(async (error) => {
@@ -4213,10 +4229,12 @@ try {
   );
   const safeDiagnostic = diagnostic ? sanitizeBrowserFailure(diagnostic) : "";
   const browserEvidence = browserDiagnostics.slice(-5).join(" | ");
+  const safeServerDiagnostics = serverRpcDiagnostics.slice(-5).join(",");
   const failure =
     "Isolated browser acceptance failed at " +
     step +
     (safeDiagnostic ? " (" + safeDiagnostic + ")" : "") +
+    (safeServerDiagnostics ? " [server RPC diagnostics: " + safeServerDiagnostics + "]" : "") +
     (browserEvidence ? " [browser evidence: " + browserEvidence + "]" : "") +
     ": " +
     errorMessage;
