@@ -22,6 +22,7 @@ import { runMediaLibraryDatabaseCheck } from "./media-library-database-check.mjs
 import { runUnitMediaDatabaseCheck } from "./unit-media-database-check.mjs";
 import { runVideoMediaDatabaseCheck } from "./video-media-database-check.mjs";
 import { runVideoPublicationDatabaseCheck } from "./video-publication-database-check.mjs";
+import { runRemoteMediaImportDatabaseCheck } from "./remote-media-import-database-check.mjs";
 import { normalizePostgresCheckDefinition } from "./pg-check-constraint-normalization.mjs";
 
 const root = realpathSync(tmpdir());
@@ -986,6 +987,45 @@ try {
     "The video publication proposal must apply idempotently.",
   );
   await runVideoPublicationDatabaseCheck(db, { asUser, destination, property, unit });
+  await db.unsafe(`CREATE TABLE IF NOT EXISTS storage.buckets(
+    id text PRIMARY KEY,name text NOT NULL,public boolean NOT NULL DEFAULT false,
+    file_size_limit bigint,allowed_mime_types text[]
+  );`);
+  const remoteImportProposalPath = join(work, "remote-media-import-proposal.sql");
+  writeFileSync(
+    remoteImportProposalPath,
+    readFileSync(
+      new URL("../docs/managed-proposals/042_remote_media_import_queue.sql", import.meta.url),
+      "utf8",
+    ),
+  );
+  const applyRemoteImportProposal = () =>
+    execFileSync(
+      join(process.env.PG_BIN ?? "", process.platform === "win32" ? "psql.exe" : "psql"),
+      [
+        "-X",
+        "--set=ON_ERROR_STOP=1",
+        "--host=127.0.0.1",
+        `--port=${port}`,
+        "--username=urban_qa",
+        "--dbname=postgres",
+        "--file",
+        remoteImportProposalPath,
+      ],
+      {
+        encoding: "utf8",
+        env: { ...process.env, PGPASSWORD: password, PGSSLMODE: "disable" },
+        windowsHide: true,
+      },
+    );
+  applyRemoteImportProposal();
+  applyRemoteImportProposal();
+  assert.equal(
+    (await db`select count(*)::int as count from media_schema_versions where version=8`)[0].count,
+    1,
+    "The remote media import proposal must apply idempotently.",
+  );
+  await runRemoteMediaImportDatabaseCheck(db, { property, unit });
   const inactiveSupport = randomUUID();
   await db`insert into auth.users(id) values(${inactiveSupport})`;
   await db`insert into user_roles(user_id,role) values(${inactiveSupport},'support')`;

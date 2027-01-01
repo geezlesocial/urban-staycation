@@ -57,6 +57,9 @@ and retention change this amount.
   queue/orchestration, monitoring and engineering operations. No dependable
   worker total can be stated without a measured workload and chosen SKU.
 
+### Remote-import capacity boundary
+
+F.1 enforces 25 MiB per video source and 5 MiB per image source; sanitized images remain at or below 5 MiB. The durable queue caps live leases at two globally and retries at five. These are application limits, not measured throughput or cost results. No end-to-end throughput, peak worker memory, provider egress, or real workload storage amplification has been measured. Each accepted video retains a private original and later receives the existing E.2 derivatives, so future storage models must include both. The import worker has no persistent deployment, and the required egress firewall, CPU/memory/temp-space limits and service budget remain unverified. Use these ceilings as abuse-control bounds, not a capacity forecast.
 ## Architecture decision
 
 ### Synthetic processing benchmark

@@ -15,6 +15,13 @@ import { getAdmin } from "@/lib/admin.functions";
 import type { Tables } from "@/integrations/supabase/types";
 import { isImageMedia } from "@/lib/property-media";
 import { VideoUploadPanel } from "@/components/admin/VideoUploadPanel";
+import {
+  cancelRemoteMediaImportFn,
+  getRemoteMediaImportControlStateFn,
+  listRemoteMediaImportsFn,
+  requestRemoteMediaImportFn,
+  retryRemoteMediaImportFn,
+} from "@/lib/remote-media-import.functions";
 
 type PropertyCatalogRow = Tables<"properties"> & {
   property_images: Tables<"property_images">[];
@@ -734,6 +741,380 @@ function PropertyVideoLibrary({ userId }: { userId: string }) {
   );
 }
 
+type RemoteImportItem = {
+  id: string;
+  target_kind: "property" | "unit" | "cms";
+  property_id: string | null;
+  unit_id: string | null;
+  cms_key: string | null;
+  source_host: string;
+  title: string;
+  status: string;
+  attempts: number;
+  safe_error_code: string | null;
+  result_asset_id: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+function RemoteMediaImportPanel({ userId }: { userId: string }) {
+  const control = useQuery({
+    queryKey: ["remote-media-import-control", userId],
+    queryFn: () => getRemoteMediaImportControlStateFn(),
+    retry: false,
+    refetchOnWindowFocus: true,
+  });
+  const history = useQuery({
+    queryKey: ["remote-media-import-history", userId],
+    queryFn: () => listRemoteMediaImportsFn(),
+    enabled: control.data?.enabled === true,
+    retry: false,
+    refetchInterval: (query) => {
+      const items = (query.state.data?.items ?? []) as RemoteImportItem[];
+      return items.some((item) =>
+        ["queued", "downloading", "validating", "processing"].includes(item.status),
+      )
+        ? 4_000
+        : false;
+    },
+  });
+  const propertyQuery = useQuery({
+    queryKey: ["remote-media-import-properties", userId],
+    queryFn: () => getAdmin({ data: { section: "properties", offset: 0 } }),
+    enabled: control.data?.enabled === true,
+    retry: false,
+    gcTime: 0,
+  });
+  const catalog: PropertyCatalog | null =
+    propertyQuery.data?.section === "properties"
+      ? (propertyQuery.data as unknown as PropertyCatalog)
+      : null;
+  const [target, setTarget] = useState<"property" | "unit" | "cms">("property");
+  const [propertyId, setPropertyId] = useState("");
+  const [unitId, setUnitId] = useState("");
+  const [sourceUrl, setSourceUrl] = useState("");
+  const [title, setTitle] = useState("");
+  const [altText, setAltText] = useState("");
+  const [caption, setCaption] = useState("");
+  const [category, setCategory] = useState<(typeof catalogCategories)[number]>("property");
+  const [permissionConfirmed, setPermissionConfirmed] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const selectedProperty = catalog?.rows.find((property) => property.id === propertyId) ?? null;
+  const units = selectedProperty?.units.filter((unit) => unit.is_active) ?? [];
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!permissionConfirmed || busy) return;
+    setBusy("create");
+    try {
+      const result = await requestRemoteMediaImportFn({
+        data: {
+          idempotencyKey: crypto.randomUUID(),
+          targetKind: target,
+          ...(target !== "cms" ? { propertyId } : { cmsKey: "media-library" }),
+          ...(target === "unit" ? { unitId } : {}),
+          sourceUrl,
+          permissionConfirmed: true,
+          title,
+          altText,
+          caption,
+          category,
+          tags: [],
+        },
+      });
+      toast.success(`Import queued for review (${result.id.slice(0, 8)}).`);
+      setSourceUrl("");
+      setTitle("");
+      setAltText("");
+      setCaption("");
+      setPermissionConfirmed(false);
+      await history.refetch();
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "The remote media import could not be queued.",
+      );
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function cancel(id: string) {
+    setBusy(id);
+    try {
+      const result = await cancelRemoteMediaImportFn({ data: { id } });
+      toast.message(
+        result.status === "cancel_requested"
+          ? "Cancellation requested; the active worker will stop at its next safe boundary."
+          : `Import status: ${result.status}.`,
+      );
+      await history.refetch();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "The import could not be cancelled.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function retry(id: string) {
+    setBusy(id);
+    try {
+      const result = await retryRemoteMediaImportFn({ data: { id } });
+      toast.message(
+        result.accepted
+          ? "The import was returned to the bounded queue."
+          : "This import is not eligible for another retry.",
+      );
+      await history.refetch();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "The import could not be retried.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section
+      aria-labelledby="remote-media-import-heading"
+      className="grid min-w-0 gap-4 rounded-xl border p-4"
+    >
+      <header className="grid gap-1">
+        <h2 id="remote-media-import-heading" className="text-xl font-semibold">
+          Import media from an approved URL
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          A completed import is a private draft in the existing media catalog. Images are decoded
+          and re-encoded; videos are handed to the existing inspection worker. Nothing is published
+          automatically.
+        </p>
+      </header>
+      {control.isPending ? (
+        <p role="status" className="text-sm">
+          Checking remote-import security gates…
+        </p>
+      ) : control.isError ? (
+        <p role="alert" className="text-sm">
+          Remote import readiness could not be verified. No import is assumed available.
+        </p>
+      ) : !control.data?.enabled ? (
+        <p role="status" className="rounded-lg border bg-muted/40 p-3 text-sm">
+          URL imports are unavailable. The managed proposal, dedicated approved worker credential,
+          encrypted keyring, network allowlist and worker gate are not all active. Existing device
+          upload and media workflows are unchanged.
+        </p>
+      ) : (
+        <>
+          <form onSubmit={(event) => void submit(event)} className="grid gap-3">
+            <label className="grid gap-1 text-sm font-medium">
+              Destination
+              <select
+                aria-label="Remote media destination"
+                className="h-10 min-w-0 rounded-md border bg-background px-3"
+                value={target}
+                onChange={(event) => {
+                  setTarget(event.currentTarget.value as typeof target);
+                  setUnitId("");
+                }}
+              >
+                <option value="property">Property gallery</option>
+                <option value="unit">Unit gallery</option>
+                <option value="cms">Central Media Library</option>
+              </select>
+            </label>
+            {target !== "cms" && (
+              <label className="grid gap-1 text-sm font-medium">
+                Property
+                <select
+                  aria-label="Remote media property"
+                  required
+                  className="h-10 min-w-0 rounded-md border bg-background px-3"
+                  value={propertyId}
+                  onChange={(event) => {
+                    setPropertyId(event.currentTarget.value);
+                    setUnitId("");
+                  }}
+                >
+                  <option value="">Choose a property</option>
+                  {(catalog?.rows ?? []).map((property) => (
+                    <option key={property.id} value={property.id}>
+                      {property.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {target === "unit" && (
+              <label className="grid gap-1 text-sm font-medium">
+                Active unit
+                <select
+                  aria-label="Remote media unit"
+                  required
+                  className="h-10 min-w-0 rounded-md border bg-background px-3"
+                  value={unitId}
+                  onChange={(event) => setUnitId(event.currentTarget.value)}
+                >
+                  <option value="">Choose a unit</option>
+                  {units.map((unit) => (
+                    <option key={unit.id} value={unit.id}>
+                      {unit.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label className="grid gap-1 text-sm font-medium">
+              HTTPS media URL
+              <Input
+                aria-label="HTTPS media URL"
+                type="url"
+                inputMode="url"
+                autoComplete="url"
+                required
+                maxLength={4096}
+                value={sourceUrl}
+                onChange={(event) => setSourceUrl(event.currentTarget.value)}
+                placeholder="https://approved-host.example/path/image-or-video"
+              />
+            </label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="grid gap-1 text-sm font-medium">
+                Title
+                <Input
+                  aria-label="Imported media title"
+                  required
+                  maxLength={180}
+                  value={title}
+                  onChange={(event) => setTitle(event.currentTarget.value)}
+                />
+              </label>
+              <label className="grid gap-1 text-sm font-medium">
+                Accessible alt text
+                <Input
+                  aria-label="Imported media alt text"
+                  required
+                  maxLength={120}
+                  value={altText}
+                  onChange={(event) => setAltText(event.currentTarget.value)}
+                />
+              </label>
+            </div>
+            <label className="grid gap-1 text-sm font-medium">
+              Caption
+              <Input
+                aria-label="Imported media caption"
+                maxLength={2000}
+                value={caption}
+                onChange={(event) => setCaption(event.currentTarget.value)}
+              />
+            </label>
+            <label className="grid gap-1 text-sm font-medium">
+              Category
+              <select
+                aria-label="Imported media category"
+                className="h-10 min-w-0 rounded-md border bg-background px-3"
+                value={category}
+                onChange={(event) => setCategory(event.currentTarget.value as typeof category)}
+              >
+                {catalogCategories.map((item) => (
+                  <option key={item} value={item}>
+                    {item}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                required
+                checked={permissionConfirmed}
+                onChange={(event) => setPermissionConfirmed(event.currentTarget.checked)}
+              />
+              <span>
+                I have permission to import, store and use this media, and I am not bypassing
+                provider restrictions.
+              </span>
+            </label>
+            <p className="text-xs text-muted-foreground">
+              Only approved HTTPS hostnames on the server allowlist are accepted. Redirects are
+              denied. Images are limited to 5 MiB and video originals to 25 MiB.
+            </p>
+            <Button
+              type="submit"
+              disabled={
+                busy !== null ||
+                !permissionConfirmed ||
+                (target !== "cms" && !propertyId) ||
+                (target === "unit" && !unitId)
+              }
+            >
+              {busy === "create" ? "Queueing import…" : "Import to private draft review"}
+            </Button>
+          </form>
+          <div className="grid gap-2" aria-live="polite">
+            <h3 className="font-semibold">Recent import jobs</h3>
+            {history.isPending ? (
+              <p role="status" className="text-sm">
+                Loading import history…
+              </p>
+            ) : history.isError ? (
+              <p role="alert" className="text-sm">
+                Import history could not be verified.
+              </p>
+            ) : !(history.data?.items as RemoteImportItem[] | undefined)?.length ? (
+              <p className="text-sm text-muted-foreground">No URL imports have been submitted.</p>
+            ) : (
+              <ul className="grid gap-2">
+                {(history.data.items as RemoteImportItem[]).map((item) => (
+                  <li
+                    key={item.id}
+                    className="grid gap-2 rounded-lg border p-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-medium">{item.title}</p>
+                      <p className="break-all text-xs text-muted-foreground">
+                        {item.source_host} · {item.target_kind} · {item.status} · attempt{" "}
+                        {item.attempts}/5
+                      </p>
+                      {item.safe_error_code && (
+                        <p className="text-xs text-destructive">
+                          {item.safe_error_code.replaceAll("_", " ")}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {["queued", "downloading", "validating"].includes(item.status) && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={busy !== null}
+                          onClick={() => void cancel(item.id)}
+                        >
+                          {busy === item.id ? "Updating…" : "Cancel"}
+                        </Button>
+                      )}
+                      {item.status === "failed" && item.attempts < 5 && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={busy !== null}
+                          onClick={() => void retry(item.id)}
+                        >
+                          {busy === item.id ? "Retrying…" : "Retry"}
+                        </Button>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
 export function MediaLibraryDashboard({ userId }: { userId: string }) {
   return (
     <ContentMediaProvider refreshKey={userId}>
@@ -748,6 +1129,7 @@ export function MediaLibraryDashboard({ userId }: { userId: string }) {
         </header>
         <CanonicalMediaInventory userId={userId} />
         <MediaLibraryManager />
+        <RemoteMediaImportPanel userId={userId} />
         <PropertyVideoLibrary userId={userId} />
         <PropertyGalleryLibrary userId={userId} />
       </div>
