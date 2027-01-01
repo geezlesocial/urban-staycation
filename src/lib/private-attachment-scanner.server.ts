@@ -55,7 +55,8 @@ function runBounded(
   return new Promise((resolvePromise, reject) => {
     const sandboxArgs = [
       "--die-with-parent",
-      "--new-session",
+      // detached:true already gives Bubblewrap an isolated Linux session and
+      // process group, which runBounded uses for bounded process-tree cleanup.
       "--unshare-all",
       "--ro-bind",
       "/usr",
