@@ -3172,7 +3172,15 @@ try {
     max: 1,
   });
   try {
-    assert((await manifest(restored)) === original, "Restore differs from source manifest");
+    const sourceManifest = JSON.parse(original);
+    const restoredManifest = JSON.parse(await manifest(restored));
+    for (const section of Object.keys(sourceManifest)) {
+      assert.equal(
+        JSON.stringify(restoredManifest[section]),
+        JSON.stringify(sourceManifest[section]),
+        \`Restore differs from source manifest section: ${section}\`,
+      );
+    }
     assert.deepEqual(await checkPrivileges(restored), []);
     await restored.unsafe(
       readFileSync(new URL("../scripts/hosted-schema-inventory.sql", import.meta.url), "utf8"),
