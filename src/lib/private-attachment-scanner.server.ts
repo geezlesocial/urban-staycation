@@ -55,8 +55,10 @@ function runBounded(
   return new Promise((resolvePromise, reject) => {
     const sandboxArgs = [
       "--die-with-parent",
-      // detached:true already gives Bubblewrap an isolated Linux session and
-      // process group, which runBounded uses for bounded process-tree cleanup.
+      // Match the tested CI invocation: Bubblewrap, not Node, creates the
+      // sandbox session. Keeping this child attached also avoids starting
+      // Bubblewrap as a session leader before it handles --new-session.
+      "--new-session",
       "--unshare-all",
       "--ro-bind",
       "/usr",
@@ -106,7 +108,7 @@ function runBounded(
         env: options.env,
         shell: false,
         windowsHide: true,
-        detached: process.platform === "linux",
+        detached: false,
         stdio: ["ignore", "pipe", "pipe"],
       },
     );
@@ -114,20 +116,16 @@ function runBounded(
     let stderr = "";
     let outputBytes = 0;
     let settled = false;
+    let terminationReason: string | undefined;
     const killTree = () => {
-      if (process.platform === "linux" && child.pid) {
-        try {
-          process.kill(-child.pid, "SIGKILL");
-          return;
-        } catch {
-          // The child may have exited between the timeout and signal.
-        }
-      }
+      // Bubblewrap has --die-with-parent, so killing this direct child also
+      // kills its sandboxed command. Node does not detach it into a separate
+      // process group; a negative-PID signal could target an unrelated group.
       child.kill("SIGKILL");
     };
     const timeout = setTimeout(() => {
+      terminationReason = "scanner_timeout";
       killTree();
-      finishWithError("scanner_timeout");
     }, options.timeoutMs);
     const finishWithError = (code: string) => {
       if (settled) return;
@@ -136,10 +134,11 @@ function runBounded(
       reject(new Error(code));
     };
     const consume = (chunk: Buffer | string, isStdout: boolean) => {
+      if (terminationReason) return;
       outputBytes += Buffer.byteLength(chunk);
       if (outputBytes > maximumProcessOutputBytes) {
+        terminationReason = "scanner_output_limit";
         killTree();
-        finishWithError("scanner_output_limit");
         return;
       }
       if (isStdout) stdout += chunk.toString();
@@ -149,9 +148,15 @@ function runBounded(
     };
     child.stdout.on("data", (chunk: Buffer | string) => consume(chunk, true));
     child.stderr.on("data", (chunk: Buffer | string) => consume(chunk, false));
-    child.once("error", () => finishWithError("scanner_unavailable"));
+    child.once("error", () => {
+      if (!terminationReason) finishWithError("scanner_unavailable");
+    });
     child.once("close", (code, signal) => {
       if (settled) return;
+      if (terminationReason) {
+        finishWithError(terminationReason);
+        return;
+      }
       settled = true;
       clearTimeout(timeout);
       let stderrClass: SafeStderrClass | undefined;
