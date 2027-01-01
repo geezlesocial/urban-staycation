@@ -2897,7 +2897,7 @@ try {
           waitUntil: "domcontentloaded",
         });
         assert.equal(publicStay.status(), 200);
-        await panel.getByRole("button", { name: "Open unit photos for QA unit" }).waitFor();
+        await panel.getByRole("button", { name: "Open unit gallery for QA unit" }).waitFor();
         await panel.getByText(/3 unit photos/).waitFor();
         log(
           "unit image upload, metadata, cover, order, replacement, parent asset reuse and public unit rendering passed",
