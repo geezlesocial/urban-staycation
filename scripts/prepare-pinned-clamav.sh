@@ -68,8 +68,19 @@ run_networkless_bwrap_probe() {
     --ro-bind /usr /usr --ro-bind /lib /lib --ro-bind /lib64 /lib64 \
     --proc /proc --dev /dev --tmpfs /tmp \
     --setenv PATH /usr/bin -- /usr/bin/sh -ceu '
-      awk '\''NR > 2 { gsub(/ /, "", $1); print $1 }'\'' /proc/net/dev | grep -qx "lo:"
-      awk '\''NR > 1 { found = 1 } END { exit found }'\'' /proc/net/route
+      interface_count=0
+      while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+          *:*)
+            interface=${line%%:*}
+            interface=${interface#"${interface%%[![:space:]]*}"}
+            [ -n "$interface" ] || continue
+            [ "$interface" = lo ] || exit 1
+            interface_count=$((interface_count + 1))
+            ;;
+        esac
+      done < /proc/net/dev
+      [ "$interface_count" -eq 1 ]
       readlink /proc/self/ns/net
     ')"; then
     return 1
