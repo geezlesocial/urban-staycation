@@ -37,7 +37,9 @@ describe("PostgreSQL CHECK definition normalization", () => {
 
   it("does not split boolean keywords inside CASE expressions", () => {
     expect(
-      normalizePostgresCheckDefinition("CHECK ((CASE WHEN a AND b THEN true ELSE false END) AND c)"),
+      normalizePostgresCheckDefinition(
+        "CHECK ((CASE WHEN a AND b THEN true ELSE false END) AND c)",
+      ),
     ).toBe(
       normalizePostgresCheckDefinition("CHECK (CASE WHEN a AND b THEN true ELSE false END AND c)"),
     );

@@ -160,8 +160,9 @@ function splitTopLevelBoolean(value, operator) {
     const keyword = match.toUpperCase();
     const previous = value[index - 1];
     const following = value[index + match.length];
-    const hasKeywordBoundaries =
-      !previous || !/[A-Za-z_0-9$]/.test(previous) ? !following || !/[A-Za-z_0-9$]/.test(following) : false;
+    const hasKeywordBoundaries = !previous || !/[A-Za-z_0-9$]/.test(previous)
+      ? !following || !/[A-Za-z_0-9$]/.test(following)
+      : false;
 
     if (hasKeywordBoundaries && keyword === "CASE") caseDepth += 1;
     if (hasKeywordBoundaries && keyword === "END" && caseDepth > 0) caseDepth -= 1;
@@ -171,12 +172,7 @@ function splitTopLevelBoolean(value, operator) {
       index += match.length - 1;
       continue;
     }
-    if (
-      caseDepth === 0 &&
-      hasKeywordBoundaries &&
-      keyword === operator &&
-      !betweenPending
-    ) {
+    if (caseDepth === 0 && hasKeywordBoundaries && keyword === operator && !betweenPending) {
       parts.push(value.slice(start, index).trim());
       start = index + match.length;
     }
