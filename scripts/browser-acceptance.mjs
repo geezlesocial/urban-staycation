@@ -965,6 +965,7 @@ try {
         PRIVATE_OPERATIONAL_ATTACHMENTS_READY: hardenedContract ? "true" : "false",
         MANAGED_UNIT_OPERATIONS_RPC_READY: hardenedContract ? "true" : "false",
         MANAGED_UNIT_LIFECYCLE_RPC_READY: hardenedContract ? "true" : "false",
+        MANAGED_UNIT_ADVANCED_OPERATIONS_READY: hardenedContract ? "true" : "false",
         VITE_MANAGED_UNIT_GUEST_OPERATIONS_RPC_READY: hardenedContract ? "true" : "false",
         VITE_CHAT_ATTACHMENTS: hardenedContract ? "true" : "false",
         PROPERTY_GALLERY_MANAGED_RPC_READY: hardenedContract ? "true" : "false",
