@@ -124,10 +124,7 @@ async function galleryRpc(caller: Caller, name: string, args: Record<string, unk
   const client = caller.supabase as unknown as GalleryRpcClient;
   const result = await client.rpc(name, args);
   if (result.error) {
-    const safeName = /^[a-z][a-z0-9_]{1,79}$/i.test(name) ? name : "unknown_rpc";
-    const code = result.error.code ?? "";
-    const safeCode = /^[A-Z0-9_]{1,32}$/i.test(code) ? code.toUpperCase() : "UNKNOWN";
-    console.error(`media_rpc_failure name=${safeName} code=${safeCode}`);
+    reportMediaRpcFailure(name, result.error.code);
     if (result.error.message?.includes("PROPERTY_GALLERY_STALE_VERSION"))
       throw new Error(
         "This gallery changed in another session. Refresh and apply your edit again.",
@@ -143,6 +140,7 @@ async function trustedGalleryRpc(name: string, args: Record<string, unknown>) {
   const client = propertyMediaStorageClient() as unknown as GalleryRpcClient;
   const result = await client.rpc(name, args);
   if (result.error) {
+    reportMediaRpcFailure(name, result.error.code);
     if (result.error.message?.includes("PROPERTY_GALLERY_STALE_VERSION"))
       throw new Error(
         "This gallery changed in another session. Refresh and apply your edit again.",
@@ -152,6 +150,12 @@ async function trustedGalleryRpc(name: string, args: Record<string, unknown>) {
     throw new Error("The property gallery was not changed. Refresh and check its current state.");
   }
   return result.data;
+}
+
+function reportMediaRpcFailure(name: string, code: string | undefined) {
+  const safeName = /^[a-z][a-z0-9_]{1,79}$/i.test(name) ? name : "unknown_rpc";
+  const safeCode = code && /^[A-Z0-9_]{1,32}$/i.test(code) ? code.toUpperCase() : "UNKNOWN";
+  console.error(`media_rpc_failure name=${safeName} code=${safeCode}`);
 }
 
 const galleryResultSchema = z.object({

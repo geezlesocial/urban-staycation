@@ -27,6 +27,7 @@ const baseURL = "http://127.0.0.1:4175";
 const mailpitURL = "http://127.0.0.1:54324";
 const hardenedContract = process.env.HARDENED_DATABASE_CONTRACT === "true";
 const serverRpcDiagnostics = [];
+const serverDiagnosticRemainders = new Set();
 function testTotp(secret) {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
   const bits = [...secret.replace(/=+$/, "").toUpperCase()]
@@ -850,24 +851,38 @@ try {
         CURRENCY_CONVERSION_ENABLED: "true",
         FRANKFURTER_API_BASE_URL: rateApi,
       },
-      stdio: ["ignore", "ignore", "pipe"],
+      stdio: ["ignore", "pipe", "pipe"],
     },
   );
-  let serverDiagnosticRemainder = "";
-  server.stderr?.setEncoding("utf8");
-  server.stderr?.on("data", (chunk) => {
-    serverDiagnosticRemainder += chunk;
-    const lines = serverDiagnosticRemainder.split(/\r?\n/);
-    serverDiagnosticRemainder = lines.pop() ?? "";
-    for (const line of lines) {
-      const match = line.match(
+  const collectServerDiagnostics = (stream) => {
+    let remainder = "";
+    stream?.setEncoding("utf8");
+    stream?.on("data", (chunk) => {
+      remainder += chunk;
+      const lines = remainder.split(/\r?\n/);
+      remainder = lines.pop() ?? "";
+      for (const line of lines) {
+        const match = line.match(
+          /media_rpc_failure name=([A-Za-z0-9_]{1,80}) code=([A-Z0-9_]{1,32})/,
+        );
+        if (!match) continue;
+        serverRpcDiagnostics.push(`rpc=${match[1]} code=${match[2]}`);
+        if (serverRpcDiagnostics.length > 12) serverRpcDiagnostics.shift();
+      }
+      if (remainder.length > 2048) remainder = remainder.slice(-2048);
+    });
+    serverDiagnosticRemainders.add(() => {
+      const match = remainder.match(
         /media_rpc_failure name=([A-Za-z0-9_]{1,80}) code=([A-Z0-9_]{1,32})/,
       );
-      if (!match) continue;
+      if (!match) return;
       serverRpcDiagnostics.push(`rpc=${match[1]} code=${match[2]}`);
       if (serverRpcDiagnostics.length > 12) serverRpcDiagnostics.shift();
-    }
-  });
+      remainder = "";
+    });
+  };
+  collectServerDiagnostics(server.stdout);
+  collectServerDiagnostics(server.stderr);
   step = "isolated app startup";
   for (let attempt = 0; attempt < 90; attempt++) {
     if (
@@ -4226,6 +4241,7 @@ try {
     log(width + " reconnect, refresh, resolution, UI and RLS isolation, logout passed");
   }
 } catch (error) {
+  for (const flush of serverDiagnosticRemainders.values()) flush();
   const errorMessage = sanitizeBrowserFailure(
     error instanceof Error ? error.name + ": " + error.message : String(error),
   );
