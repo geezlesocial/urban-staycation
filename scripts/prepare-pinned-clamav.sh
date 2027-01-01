@@ -23,6 +23,8 @@ policy_created=0
 apparmor_profile='/etc/apparmor.d/bwrap-userns-restrict'
 apparmor_profile_created=0
 apparmor_profile_loaded=0
+signature_db_created=0
+signature_db_preserve=0
 cleanup() {
   local cleanup_status=$?
   trap - EXIT
@@ -39,6 +41,9 @@ cleanup() {
   if [[ "$policy_created" == 1 ]] && ! sudo rm -f "$policy"; then
     echo 'Temporary package service policy could not be removed.' >&2
     cleanup_status=1
+  fi
+  if [[ "$signature_db_created" == 1 && "$signature_db_preserve" == 0 ]]; then
+    rm -rf -- "$db_dir" || cleanup_status=1
   fi
   rm -rf -- "$work"
   exit "$cleanup_status"
@@ -135,13 +140,27 @@ if ! run_networkless_bwrap_probe >"${work}/bwrap-probe.log" 2>&1; then
     exit 10
   fi
 fi
-sudo freshclam --stdout >/dev/null
-
-readonly db_dir='/var/lib/clamav'
+readonly db_dir="${RUNNER_TEMP:-/tmp}/urban-private-attachment-clamav-db"
+if [[ -e "$db_dir" || -L "$db_dir" ]]; then
+  echo 'A ClamAV signature directory already exists; refusing to overwrite it.' >&2
+  exit 11
+fi
+install -d -m 0700 "$db_dir"
+signature_db_created=1
+freshclam_config="${work}/freshclam.conf"
+cat > "$freshclam_config" <<EOF
+DatabaseDirectory $db_dir
+DatabaseOwner $(id -un)
+DatabaseMirror database.clamav.net
+DNSDatabaseInfo current.cvd.clamav.net
+EOF
+chmod 0600 "$freshclam_config"
+freshclam --stdout --config-file="$freshclam_config" >/dev/null
 daily_file="$(find "$db_dir" -maxdepth 1 -type f \( -name 'daily.cvd' -o -name 'daily.cld' \) -print -quit)"
 [[ -n "$daily_file" ]]
 sigtool --info "$daily_file" | grep -q '^Verification OK\.$'
-sudo chmod -R a-w "$db_dir"
+chmod -R a-w "$db_dir"
+[[ "$(stat -c '%a' "$db_dir")" == 500 ]]
 
 scan_tmp="${RUNNER_TEMP:-/tmp}/urban-private-attachment-scan"
 sudo install -d -o "$(id -un)" -g "$(id -gn)" -m 0700 "$scan_tmp"
@@ -149,5 +168,6 @@ sudo install -d -o "$(id -un)" -g "$(id -gn)" -m 0700 "$scan_tmp"
 [[ "$(clamscan --version | awk '{print $2}')" == "$version" ]]
 printf 'PRIVATE_ATTACHMENTS_CLAMAV_VERSION=%s\nPRIVATE_ATTACHMENTS_BWRAP_VERSION=%s\nPRIVATE_ATTACHMENTS_BWRAP_BIN=/usr/bin/bwrap\nPRIVATE_ATTACHMENTS_CLAMAV_BIN=/usr/bin/clamscan\nPRIVATE_ATTACHMENTS_SIGTOOL_BIN=/usr/bin/sigtool\nPRIVATE_ATTACHMENTS_SIGNATURE_DB=%s\nPRIVATE_ATTACHMENTS_SCAN_TMPDIR=%s\n' \
   "$version" "$bubblewrap_version" "$db_dir" "$scan_tmp" >> "${GITHUB_ENV:?GITHUB_ENV is required}"
+signature_db_preserve=1
 printf 'Pinned ClamAV %s and bubblewrap %s installed; signature database verified and isolated network namespace smoke test passed.\n' \
   "$version" "$bubblewrap_version"
