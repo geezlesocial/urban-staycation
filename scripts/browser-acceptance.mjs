@@ -860,7 +860,9 @@ try {
     const lines = serverDiagnosticRemainder.split(/\r?\n/);
     serverDiagnosticRemainder = lines.pop() ?? "";
     for (const line of lines) {
-      const match = line.match(/media_rpc_failure name=([A-Za-z0-9_]{1,80}) code=([A-Z0-9_]{1,32})/);
+      const match = line.match(
+        /media_rpc_failure name=([A-Za-z0-9_]{1,80}) code=([A-Z0-9_]{1,32})/,
+      );
       if (!match) continue;
       serverRpcDiagnostics.push(`rpc=${match[1]} code=${match[2]}`);
       if (serverRpcDiagnostics.length > 12) serverRpcDiagnostics.shift();
