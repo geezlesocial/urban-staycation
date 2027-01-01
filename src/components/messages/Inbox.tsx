@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
   attachmentName,
+  privateAttachmentId,
   type Send,
   type HistoryCursor,
   pageSize,
@@ -18,8 +19,7 @@ import {
   listMessages,
   sendMessage,
   changeThread,
-  attachImage,
-  downloadAttachment,
+  attachPrivateFile,
   getSupportRouting,
   getAssignmentHistory,
   getConversationRoutingState,
@@ -64,6 +64,33 @@ function useTyping(id: string, staff: boolean) {
   };
 }
 
+async function downloadConversationFile(
+  conversationId: string,
+  messageId: string,
+  attachmentId: string,
+) {
+  const { data, error } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (error || !token) throw new Error("Sign in again to download this attachment.");
+  const response = await fetch(
+    `/api/private-attachments/${encodeURIComponent(conversationId)}/${encodeURIComponent(messageId)}/${encodeURIComponent(attachmentId)}`,
+    { headers: { Authorization: `Bearer ${token}` }, cache: "no-store", redirect: "error" },
+  );
+  if (!response.ok) throw new Error("Attachment is unavailable.");
+  const blob = await response.blob();
+  const contentDisposition = response.headers.get("content-disposition") ?? "";
+  const filename = contentDisposition.match(/filename="([^"\\/]+)"/)?.[1] ?? "attachment";
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = objectUrl;
+  anchor.download = filename;
+  anchor.rel = "noopener";
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+
 type Props = {
   userId: string;
   staff?: boolean;
@@ -93,6 +120,7 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
     reference ? `Booking ${reference}` : property ? `Inquiry: ${property}` : "Stay support",
   );
   const pending = useRef<Send | null>(null);
+  const pendingFile = useRef<{ fingerprint: string; idempotencyKey: string } | null>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const routing = useInfiniteQuery({
     queryKey: [
@@ -295,15 +323,20 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
     onError: () => toast.error("Assignment notification could not be marked as read."),
   });
   const upload = useMutation({
-    mutationFn: (file: File) => {
+    mutationFn: ({ file, idempotencyKey }: { file: File; idempotencyKey: string }) => {
       const data = new FormData();
       data.set("file", file);
       data.set("id", id);
       data.set("staff", String(staff));
-      return attachImage({ data });
+      data.set("idempotencyKey", idempotencyKey);
+      return attachPrivateFile({ data });
     },
-    onSuccess: refresh,
-    onError: () => toast.error("Could not attach image. Check storage and file size."),
+    onSuccess: () => {
+      pendingFile.current = null;
+      refresh();
+      toast.success("Attachment uploaded to private security review.");
+    },
+    onError: () => toast.error("Upload did not finish. Select the same file to retry safely."),
   });
   const select = (next: string) => {
     setSelected(next);
@@ -950,18 +983,30 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
                             className={`w-fit max-w-[90%] rounded-2xl p-3 ${own ? "ml-auto bg-primary text-primary-foreground" : "bg-secondary"}`}
                           >
                             {attachmentName.test(message.body) ? (
-                              <button
-                                className="underline"
-                                onClick={() =>
-                                  void downloadAttachment({
-                                    data: { id, staff, messageId: message.id },
-                                  })
-                                    .then((url) => window.location.assign(url))
-                                    .catch(() => toast.error("Attachment unavailable"))
-                                }
-                              >
-                                Download image
-                              </button>
+                              privateAttachmentId(message.body) &&
+                              message.attachmentStatus === "available" ? (
+                                <button
+                                  className="min-h-9 underline"
+                                  onClick={() =>
+                                    void downloadConversationFile(
+                                      id,
+                                      message.id,
+                                      privateAttachmentId(message.body)!,
+                                    ).catch(() => toast.error("Attachment unavailable"))
+                                  }
+                                >
+                                  Download attachment
+                                </button>
+                              ) : (
+                                <p role="status" className="text-sm">
+                                  {privateAttachmentId(message.body)
+                                    ? message.attachmentStatus === "quarantined" ||
+                                      message.attachmentStatus === "inspecting"
+                                      ? "Attachment is awaiting security inspection."
+                                      : "Attachment is unavailable until security inspection is accepted."
+                                    : "This older attachment is unavailable under the private document controls."}
+                                </p>
+                              )
                             ) : (
                               <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
                                 {message.body}
@@ -1070,15 +1115,24 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
               />
               {id && import.meta.env["VITE_CHAT_ATTACHMENTS"] === "true" && (
                 <label className="block text-xs">
-                  Attach image (up to 5 MB)
+                  Attach private image or PDF (up to 5 MB)
                   <input
                     type="file"
                     disabled={upload.isPending}
-                    accept="image/png,image/webp,image/jpeg"
+                    aria-label="Choose a private conversation attachment"
+                    accept="image/jpeg,image/png,image/webp,application/pdf"
                     className="block w-full py-2"
                     onChange={(event) => {
                       const file = event.target.files?.[0];
-                      if (file) upload.mutate(file);
+                      if (file) {
+                        const fingerprint = `${file.name}\u0000${file.size}\u0000${file.lastModified}`;
+                        if (pendingFile.current?.fingerprint !== fingerprint)
+                          pendingFile.current = {
+                            fingerprint,
+                            idempotencyKey: crypto.randomUUID(),
+                          };
+                        upload.mutate({ file, idempotencyKey: pendingFile.current.idempotencyKey });
+                      }
                       event.target.value = "";
                     }}
                   />
@@ -1088,7 +1142,11 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
                 <p role="status">Offline. Waiting to send. Keep this conversation open.</p>
               )}
               {send.isError && <p role="alert">Message unsent. Retry with Send message.</p>}
-              {upload.isPending && <p role="status">Uploading image…</p>}
+              {upload.isPending && (
+                <p role="status">
+                  Uploading, verifying stored bytes, and placing the file in quarantine…
+                </p>
+              )}
               <Button disabled={send.isPending || !body.trim() || (!id && !subject.trim())}>
                 {send.isPending ? "Sending…" : "Send message"}
               </Button>

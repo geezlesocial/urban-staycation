@@ -1,5 +1,9 @@
 # Property platform completion audit
 
+## Milestone G.1 — private conversation attachments (under review)
+
+Proposal 044 and the Messages attachment flow have synthetic implementation and disposable PostgreSQL/browser coverage. Files remain quarantined because no accepted malware scanner is configured; download success is not claimed. Operational task/vendor scopes, persistent activation, hosted acceptance, and G.2–G.4 remain open. Exact-head CI is pending.
+
 ## Milestone F.1 — secure remote media import (accepted in isolated synthetic CI, 2027-01-01)
 
 Proposal 042 adds a proposal-only durable queue over the existing canonical media catalog. The gated `/admin/media` flow supports property, unit and CMS media-library destinations; CMS-video and unsupported ownership scopes remain unavailable. Sources are encrypted with AES-256-GCM and authenticated against both job ID and destination scope. Only source host and a separate HMAC fingerprint are stored as provenance. Terminal transitions clear encrypted source material.

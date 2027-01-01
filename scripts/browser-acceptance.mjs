@@ -727,11 +727,13 @@ try {
       "041_video_publication_captions_watermark.sql",
       "042_remote_media_import_queue.sql",
       "043_video_external_embedding.sql",
+      "044_private_attachment_lifecycle.sql",
     ]) {
       await database.unsafe(
         readFileSync(new URL("../docs/managed-proposals/" + proposal, import.meta.url), "utf8"),
       );
     }
+    await database`update public.private_attachment_settings set enabled=true where singleton`;
   }
   await database`notify pgrst,'reload schema'`;
   log(hardenedContract ? "hardened proposed database contract loaded" : "baseline database loaded");
@@ -876,6 +878,13 @@ try {
         PROPERTY_MEDIA_SERVICE_ROLE_KEY: SERVICE_ROLE_KEY,
         PROPERTY_MEDIA_CREDENTIAL_APPROVED: "true",
         PROPERTY_MEDIA_ALLOW_SYNTHETIC_KEY_REUSE: "true",
+        PRIVATE_ATTACHMENTS_ENABLED: hardenedContract ? "true" : "false",
+        PRIVATE_ATTACHMENTS_MANAGED_RPC_READY: hardenedContract ? "true" : "false",
+        PRIVATE_ATTACHMENTS_SERVICE_ROLE_KEY: SERVICE_ROLE_KEY,
+        PRIVATE_ATTACHMENTS_CREDENTIAL_APPROVED: hardenedContract ? "true" : "false",
+        PRIVATE_ATTACHMENTS_ALLOW_SYNTHETIC_KEY_REUSE: "true",
+        PRIVATE_ATTACHMENTS_SCANNER_READY: "false",
+        VITE_CHAT_ATTACHMENTS: hardenedContract ? "true" : "false",
         PROPERTY_GALLERY_MANAGED_RPC_READY: hardenedContract ? "true" : "false",
         PROPERTY_VIDEO_MANAGED_RPC_READY: hardenedContract ? "true" : "false",
         PROPERTY_VIDEO_UPLOADS_ENABLED: hardenedContract ? "true" : "false",
@@ -4273,6 +4282,91 @@ try {
     await row.click();
     await desk.getByText(question, { exact: true }).waitFor();
     await row.getByText("· 1 unread", { exact: true }).waitFor({ state: "detached" });
+    if (hardenedContract && width === 390) {
+      step = "private conversation upload, quarantine and direct-access denial";
+      const syntheticImage = onePixelPng(20, 110, 190);
+      await guest.getByLabel("Choose a private conversation attachment").setInputFiles({
+        name: "synthetic-private-evidence.png",
+        mimeType: "image/png",
+        buffer: syntheticImage,
+      });
+      await guest
+        .getByText("Attachment is awaiting security inspection.", { exact: true })
+        .waitFor();
+      const [attachment] = await database`
+        select a.id,a.lifecycle_state,a.object_key,a.sha256_hex,a.actual_size_bytes,
+          m.id as message_id,m.body,a.context_id
+        from public.private_attachments a
+        join public.messages m on m.conversation_id=a.context_id and m.body='attachment:'||a.id::text
+        where a.context_id=(select id from public.conversations where subject=${subject})
+          and a.created_by=${customer.userId}
+        order by a.created_at desc limit 1
+      `;
+      assert(attachment, "The private conversation attachment did not create its scoped message.");
+      assert.equal(attachment.lifecycle_state, "quarantined");
+      assert.equal(attachment.body, `attachment:${attachment.id}`);
+      const privilegedStored = await auth.storage
+        .from("private-attachments")
+        .download(attachment.object_key);
+      assert.equal(
+        privilegedStored.error,
+        null,
+        "Synthetic private object bytes must exist in local Storage.",
+      );
+      const storedBytes = Buffer.from(await privilegedStored.data.arrayBuffer());
+      assert.equal(
+        attachment.actual_size_bytes,
+        storedBytes.length,
+        "Attachment metadata must describe the sanitized stored byte length.",
+      );
+      assert.equal(
+        attachment.sha256_hex,
+        createHash("sha256").update(storedBytes).digest("hex"),
+        "Attachment metadata must match the actual sanitized private Storage bytes.",
+      );
+      assert.deepEqual(
+        storedBytes.subarray(0, 8),
+        Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+        "Sanitized stored attachment must remain a valid PNG.",
+      );
+      const customerStorage = createClient(API_URL, ANON_KEY, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      assert.equal(
+        (await customerStorage.auth.signInWithPassword(customer.credentials)).error,
+        null,
+      );
+      const directAuthenticated = await customerStorage.storage
+        .from("private-attachments")
+        .download(attachment.object_key);
+      assert(
+        directAuthenticated.error,
+        "The uploader must not bypass the authorized download route.",
+      );
+      const anonymousStorage = createClient(API_URL, ANON_KEY, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      const directAnonymous = await anonymousStorage.storage
+        .from("private-attachments")
+        .download(attachment.object_key);
+      assert(directAnonymous.error, "Anonymous Storage access must be denied.");
+      const session = (await customerStorage.auth.getSession()).data.session;
+      assert(session?.access_token);
+      const blockedDownload = await fetch(
+        `${baseURL}/api/private-attachments/${attachment.context_id}/${attachment.message_id}/${attachment.id}`,
+        { headers: { Authorization: `Bearer ${session.access_token}` }, cache: "no-store" },
+      );
+      assert.equal(
+        blockedDownload.status,
+        404,
+        "Quarantined bytes must not be served by the app route.",
+      );
+      await customerStorage.auth.signOut();
+      await anonymousStorage.auth.signOut();
+      log(
+        "private conversation bytes, quarantine, and anonymous/authenticated direct Storage denial passed",
+      );
+    }
     step = "assignment, response, realtime and receipt";
     await button(desk, "Assign to me").click();
     await button(desk, "Assigned to you").waitFor();

@@ -1,10 +1,19 @@
 import { checked, requireStaff, type Caller } from "./access.server";
 import { everyPage } from "./pages.server";
 import { currentPolicy, limitActions, securityEvent } from "./policy.server";
-import { unread, attachmentName, canHandle, type HistoryCursor, type Send } from "./messages";
-import { storeImage } from "./media.server";
-import { supabaseAdmin } from "@/integrations/supabase/client.server";
-import { isServiceRoleSupabaseKey } from "./supabase-key";
+import {
+  unread,
+  attachmentName,
+  privateAttachmentId,
+  canHandle,
+  type HistoryCursor,
+  type Send,
+} from "./messages";
+import {
+  privateAttachmentDownload,
+  privateAttachmentsEnabled,
+  uploadPrivateAttachment,
+} from "./private-attachments.server";
 import {
   assignmentEventSchema,
   assignmentNotificationSchema,
@@ -244,7 +253,34 @@ export async function history(
       `created_at.lt.${cursor.at},and(created_at.eq.${cursor.at},id.lt.${cursor.id})`,
     );
   if (search) query = query.ilike("body", `%${search.replace(/[\\%_]/g, "\\$&")}%`);
-  return checked(await query).reverse();
+  const rows = checked(await query).reverse();
+  if (process.env["VITE_CHAT_ATTACHMENTS"] !== "true" || !privateAttachmentsEnabled())
+    return rows.map((message) => ({ ...message, attachmentStatus: "unavailable" as const }));
+  const attachmentData = await supportRpc(caller, "list_private_attachments", {
+    p_context_kind: "conversation",
+    p_context_id: id,
+  });
+  if (!Array.isArray(attachmentData))
+    throw new Error("Conversation attachment status is unavailable.");
+  const statusById = new Map<string, string>();
+  for (const item of attachmentData) {
+    if (
+      item &&
+      typeof item === "object" &&
+      "id" in item &&
+      typeof item.id === "string" &&
+      "lifecycle_state" in item &&
+      typeof item.lifecycle_state === "string"
+    )
+      statusById.set(item.id, item.lifecycle_state);
+  }
+  return rows.map((message) => {
+    const attachmentId = privateAttachmentId(message.body);
+    return {
+      ...message,
+      attachmentStatus: attachmentId ? (statusById.get(attachmentId) ?? "unavailable") : null,
+    };
+  });
 }
 
 export async function send(caller: Caller, input: Send, upload = false) {
@@ -386,34 +422,47 @@ export async function updateThread(
   return true;
 }
 
-export async function uploadChat(caller: Caller, id: string, staff: boolean, file: File) {
-  if (process.env["VITE_CHAT_ATTACHMENTS"] !== "true") throw new Error("Attachments disabled");
+export async function uploadChat(
+  caller: Caller,
+  id: string,
+  staff: boolean,
+  file: File,
+  idempotencyKey: string,
+) {
+  if (process.env["VITE_CHAT_ATTACHMENTS"] !== "true" || !privateAttachmentsEnabled())
+    throw new Error("Attachments disabled");
   await member(caller, staff, id);
-  const name = await storeImage("chat-attachments", `${id}/${caller.userId}`, file);
+  const attachment = await uploadPrivateAttachment(caller, {
+    contextKind: "conversation",
+    contextId: id,
+    idempotencyKey,
+    file,
+  });
+  if (!["quarantined", "inspecting", "available"].includes(attachment.state))
+    throw new Error("Attachment upload is not in a reviewable state.");
   return send(
     caller,
-    { id, staff, clientId: crypto.randomUUID(), body: `attachment:${name}` },
+    { id, staff, clientId: idempotencyKey, body: `attachment:${attachment.id}` },
     true,
   );
 }
-export async function getAttachment(caller: Caller, id: string, staff: boolean, messageId: string) {
-  if (process.env["VITE_CHAT_ATTACHMENTS"] !== "true") throw new Error("Attachments disabled");
-  if (!isServiceRoleSupabaseKey(process.env["SUPABASE_SERVICE_ROLE_KEY"]))
-    throw new Error("Attachments are temporarily unavailable.");
-  await member(caller, staff, id);
+export async function downloadChatAttachment(
+  caller: Caller,
+  conversationId: string,
+  messageId: string,
+  attachmentId: string,
+) {
+  if (process.env["VITE_CHAT_ATTACHMENTS"] !== "true" || !privateAttachmentsEnabled())
+    return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
   const message = checked(
     await caller.supabase
       .from("messages")
-      .select("sender_id,body")
-      .eq("conversation_id", id)
+      .select("body")
+      .eq("conversation_id", conversationId)
       .eq("id", messageId)
       .single(),
   );
-  const name = attachmentName.exec(message.body)?.[1];
-  if (!name) throw new Error("Not an attachment");
-  const file = await supabaseAdmin.storage
-    .from("chat-attachments")
-    .createSignedUrl(`${id}/${message.sender_id}/${name}`, 60, { download: true });
-  if (file.error) throw new Error("Attachment unavailable");
-  return file.data.signedUrl;
+  if (privateAttachmentId(message.body) !== attachmentId)
+    return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
+  return privateAttachmentDownload(caller, attachmentId);
 }

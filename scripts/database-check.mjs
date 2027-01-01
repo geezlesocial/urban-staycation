@@ -24,6 +24,7 @@ import { runVideoMediaDatabaseCheck } from "./video-media-database-check.mjs";
 import { runVideoPublicationDatabaseCheck } from "./video-publication-database-check.mjs";
 import { runRemoteMediaImportDatabaseCheck } from "./remote-media-import-database-check.mjs";
 import { runVideoEmbedDatabaseCheck } from "./video-embed-database-check.mjs";
+import { runPrivateAttachmentsDatabaseCheck } from "./private-attachments-database-check.mjs";
 import { normalizePostgresCheckDefinition } from "./pg-check-constraint-normalization.mjs";
 
 const root = realpathSync(tmpdir());
@@ -3342,6 +3343,7 @@ try {
   }
   await runEmailDeliveryFoundationCheck(db);
   await runUnitOperationalFoundationCheck(db);
+  await runPrivateAttachmentsDatabaseCheck(db);
   await runRefundReconciliationCheck(db);
 } catch (error) {
   const logPath = join(work, "postgres.log");

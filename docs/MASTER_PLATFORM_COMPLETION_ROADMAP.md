@@ -1,5 +1,9 @@
 # My Urban Staycation — Master Platform Completion Roadmap
 
+## Milestone G.1 — private conversation attachment foundation (under review)
+
+Proposal 044 provides synthetic-only private attachment intake, quarantine, parent-authorized access, durable inspection and bounded reference-safe cleanup. A malware scanner and successful user download path are not accepted; all non-disposable activation gates remain closed. G.2 housekeeping/maintenance, G.3 broader operational scopes, and G.4 administration are outstanding. Exact-head CI is pending.
+
 **Checkpoint:** 2027-01-01
 
 ## Milestone F.1 — secure remote media import (accepted in isolated synthetic CI, 2027-01-01)

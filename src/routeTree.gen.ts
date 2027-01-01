@@ -41,6 +41,7 @@ import { Route as ApiPublicVideosAssetIdRouteImport } from './routes/api/public/
 import { Route as ApiPublicWebhooksPaymongoRouteImport } from './routes/api/public/webhooks/paymongo'
 import { Route as ApiPublicWebhooksPostmarkEmailRouteImport } from './routes/api/public/webhooks/postmark-email'
 import { Route as ApiPublicWebhooksResendEmailRouteImport } from './routes/api/public/webhooks/resend-email'
+import { Route as ApiPrivateAttachmentsConversationIdMessageIdAttachmentIdRouteImport } from './routes/api/private-attachments/$conversationId/$messageId/$attachmentId'
 import { Route as ApiPublicPhotosPropertyIdNameRouteImport } from './routes/api/public/photos/$propertyId/$name'
 import { Route as ApiPublicUnitPhotosUnitIdNameRouteImport } from './routes/api/public/unit-photos/$unitId/$name'
 import { Route as ApiPublicVideosAssetIdVariantRouteImport } from './routes/api/public/videos/$assetId/$variant'
@@ -218,6 +219,12 @@ const ApiPublicWebhooksResendEmailRoute =
     path: '/api/public/webhooks/resend-email',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPrivateAttachmentsConversationIdMessageIdAttachmentIdRoute =
+  ApiPrivateAttachmentsConversationIdMessageIdAttachmentIdRouteImport.update({
+    id: '/api/private-attachments/$conversationId/$messageId/$attachmentId',
+    path: '/api/private-attachments/$conversationId/$messageId/$attachmentId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicPhotosPropertyIdNameRoute =
   ApiPublicPhotosPropertyIdNameRouteImport.update({
     id: '/api/public/photos/$propertyId/$name',
@@ -275,6 +282,7 @@ export interface FileRoutesByFullPath {
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
   '/api/public/webhooks/postmark-email': typeof ApiPublicWebhooksPostmarkEmailRoute
   '/api/public/webhooks/resend-email': typeof ApiPublicWebhooksResendEmailRoute
+  '/api/private-attachments/$conversationId/$messageId/$attachmentId': typeof ApiPrivateAttachmentsConversationIdMessageIdAttachmentIdRoute
   '/api/public/photos/$propertyId/$name': typeof ApiPublicPhotosPropertyIdNameRoute
   '/api/public/unit-photos/$unitId/$name': typeof ApiPublicUnitPhotosUnitIdNameRoute
   '/api/public/videos/$assetId/$variant': typeof ApiPublicVideosAssetIdVariantRoute
@@ -311,6 +319,7 @@ export interface FileRoutesByTo {
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
   '/api/public/webhooks/postmark-email': typeof ApiPublicWebhooksPostmarkEmailRoute
   '/api/public/webhooks/resend-email': typeof ApiPublicWebhooksResendEmailRoute
+  '/api/private-attachments/$conversationId/$messageId/$attachmentId': typeof ApiPrivateAttachmentsConversationIdMessageIdAttachmentIdRoute
   '/api/public/photos/$propertyId/$name': typeof ApiPublicPhotosPropertyIdNameRoute
   '/api/public/unit-photos/$unitId/$name': typeof ApiPublicUnitPhotosUnitIdNameRoute
   '/api/public/videos/$assetId/$variant': typeof ApiPublicVideosAssetIdVariantRoute
@@ -350,6 +359,7 @@ export interface FileRoutesById {
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
   '/api/public/webhooks/postmark-email': typeof ApiPublicWebhooksPostmarkEmailRoute
   '/api/public/webhooks/resend-email': typeof ApiPublicWebhooksResendEmailRoute
+  '/api/private-attachments/$conversationId/$messageId/$attachmentId': typeof ApiPrivateAttachmentsConversationIdMessageIdAttachmentIdRoute
   '/api/public/photos/$propertyId/$name': typeof ApiPublicPhotosPropertyIdNameRoute
   '/api/public/unit-photos/$unitId/$name': typeof ApiPublicUnitPhotosUnitIdNameRoute
   '/api/public/videos/$assetId/$variant': typeof ApiPublicVideosAssetIdVariantRoute
@@ -389,6 +399,7 @@ export interface FileRouteTypes {
     | '/api/public/webhooks/paymongo'
     | '/api/public/webhooks/postmark-email'
     | '/api/public/webhooks/resend-email'
+    | '/api/private-attachments/$conversationId/$messageId/$attachmentId'
     | '/api/public/photos/$propertyId/$name'
     | '/api/public/unit-photos/$unitId/$name'
     | '/api/public/videos/$assetId/$variant'
@@ -425,6 +436,7 @@ export interface FileRouteTypes {
     | '/api/public/webhooks/paymongo'
     | '/api/public/webhooks/postmark-email'
     | '/api/public/webhooks/resend-email'
+    | '/api/private-attachments/$conversationId/$messageId/$attachmentId'
     | '/api/public/photos/$propertyId/$name'
     | '/api/public/unit-photos/$unitId/$name'
     | '/api/public/videos/$assetId/$variant'
@@ -463,6 +475,7 @@ export interface FileRouteTypes {
     | '/api/public/webhooks/paymongo'
     | '/api/public/webhooks/postmark-email'
     | '/api/public/webhooks/resend-email'
+    | '/api/private-attachments/$conversationId/$messageId/$attachmentId'
     | '/api/public/photos/$propertyId/$name'
     | '/api/public/unit-photos/$unitId/$name'
     | '/api/public/videos/$assetId/$variant'
@@ -489,6 +502,7 @@ export interface RootRouteChildren {
   ApiPublicWebhooksPaymongoRoute: typeof ApiPublicWebhooksPaymongoRoute
   ApiPublicWebhooksPostmarkEmailRoute: typeof ApiPublicWebhooksPostmarkEmailRoute
   ApiPublicWebhooksResendEmailRoute: typeof ApiPublicWebhooksResendEmailRoute
+  ApiPrivateAttachmentsConversationIdMessageIdAttachmentIdRoute: typeof ApiPrivateAttachmentsConversationIdMessageIdAttachmentIdRoute
   ApiPublicPhotosPropertyIdNameRoute: typeof ApiPublicPhotosPropertyIdNameRoute
   ApiPublicUnitPhotosUnitIdNameRoute: typeof ApiPublicUnitPhotosUnitIdNameRoute
 }
@@ -719,6 +733,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicWebhooksResendEmailRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/private-attachments/$conversationId/$messageId/$attachmentId': {
+      id: '/api/private-attachments/$conversationId/$messageId/$attachmentId'
+      path: '/api/private-attachments/$conversationId/$messageId/$attachmentId'
+      fullPath: '/api/private-attachments/$conversationId/$messageId/$attachmentId'
+      preLoaderRoute: typeof ApiPrivateAttachmentsConversationIdMessageIdAttachmentIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/photos/$propertyId/$name': {
       id: '/api/public/photos/$propertyId/$name'
       path: '/api/public/photos/$propertyId/$name'
@@ -844,6 +865,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicWebhooksPaymongoRoute: ApiPublicWebhooksPaymongoRoute,
   ApiPublicWebhooksPostmarkEmailRoute: ApiPublicWebhooksPostmarkEmailRoute,
   ApiPublicWebhooksResendEmailRoute: ApiPublicWebhooksResendEmailRoute,
+  ApiPrivateAttachmentsConversationIdMessageIdAttachmentIdRoute:
+    ApiPrivateAttachmentsConversationIdMessageIdAttachmentIdRoute,
   ApiPublicPhotosPropertyIdNameRoute: ApiPublicPhotosPropertyIdNameRoute,
   ApiPublicUnitPhotosUnitIdNameRoute: ApiPublicUnitPhotosUnitIdNameRoute,
 }

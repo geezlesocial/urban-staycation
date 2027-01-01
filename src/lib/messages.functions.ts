@@ -8,7 +8,6 @@ import {
   send,
   updateThread,
   uploadChat,
-  getAttachment,
   loadSupportRouting,
   assignmentHistory,
   conversationRoutingState,
@@ -45,11 +44,7 @@ export const changeThread = createServerFn({ method: "POST" })
   .handler(({ context, data }) =>
     updateThread(context, data.staff, data.id, data.action, data.last),
   );
-export const downloadAttachment = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(threadSchema.extend({ messageId: z.uuid() }))
-  .handler(({ context, data }) => getAttachment(context, data.id, data.staff, data.messageId));
-export const attachImage = createServerFn({ method: "POST" })
+export const attachPrivateFile = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((value: FormData) => z.instanceof(FormData).parse(value))
   .handler(({ context, data }) =>
@@ -58,6 +53,7 @@ export const attachImage = createServerFn({ method: "POST" })
       z.uuid().parse(data.get("id")),
       data.get("staff") === "true",
       z.instanceof(File).parse(data.get("file")),
+      z.uuid().parse(data.get("idempotencyKey")),
     ),
   );
 

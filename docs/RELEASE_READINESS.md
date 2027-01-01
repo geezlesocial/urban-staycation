@@ -1,5 +1,9 @@
 # Release readiness
 
+## Milestone G.1 — private attachment foundation (exact-head CI pending)
+
+The proposal-only conversation attachment path is covered by synthetic disposable database and browser checks, including quarantine, direct Storage denial, parent authorization, durable inspection, and bounded reference-safe cleanup. No malware scanner is accepted, so end-user downloads remain blocked. Persistent preview, hosted, and production activation are NO-GO; G.2–G.4 are not accepted.
+
 ## Milestone F.1 — secure remote media import (accepted in isolated synthetic CI, 2027-01-01)
 
 Proposal 042 adds a proposal-only durable queue over the existing canonical media catalog. The gated `/admin/media` flow supports property, unit and CMS media-library destinations; CMS-video and unsupported ownership scopes remain unavailable. Sources are encrypted with AES-256-GCM and authenticated against both job ID and destination scope. Only source host and a separate HMAC fingerprint are stored as provenance. Terminal transitions clear encrypted source material.

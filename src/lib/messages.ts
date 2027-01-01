@@ -52,7 +52,15 @@ export function unread(
       (!read || messageAfter(message.created_at, read)),
   ).length;
 }
-export const attachmentName = /^attachment:([a-f0-9-]{36}\.(?:jpg|png|webp))$/;
+export const attachmentName =
+  /^attachment:([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[a-f0-9-]{36}\.(?:jpg|png|webp))$/i;
+export function privateAttachmentId(body: string) {
+  const match =
+    /^attachment:([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.exec(
+      body,
+    );
+  return match?.[1] ?? null;
+}
 export function imageType(bytes: Uint8Array) {
   if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "jpg";
   if ([137, 80, 78, 71, 13, 10, 26, 10].every((value, index) => bytes[index] === value))
