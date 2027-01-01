@@ -40,7 +40,9 @@ function runBounded(
   return new Promise((resolvePromise, reject) => {
     const sandboxArgs = [
       "--die-with-parent",
-      "--new-session",
+      // Node's detached Linux spawn already starts Bubblewrap in a new
+      // session. Passing --new-session here asks it to call setsid() again,
+      // which fails when Bubblewrap is already the session leader.
       "--unshare-all",
       "--ro-bind",
       "/usr",
