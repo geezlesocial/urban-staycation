@@ -3200,8 +3200,14 @@ try {
             restoredConstraints.get(name) !== sourceConstraints.get(name),
         );
         if (missing.length || extra.length || changed.length) {
+          const changedDefinitions = changed.map((name) => ({
+            name,
+            source: sourceConstraints.get(name),
+            restored: restoredConstraints.get(name),
+          }));
           console.error(
-            "Restore constraint differences: " + JSON.stringify({ missing, extra, changed }),
+            "Restore constraint differences: " +
+              JSON.stringify({ missing, extra, changed: changedDefinitions }),
           );
         }
       }
