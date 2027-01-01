@@ -63,6 +63,35 @@ Assert-Result (-not (Test-CodespaceTunnelMarker -Marker $marker -Codespace $mark
 $incompleteMarker = [pscustomobject]@{ schemaVersion = 1; codespace = $marker.codespace; hostAlias = $alias; sshConfigPath = $configPath; processId = 4100; processStartTimeUtcTicks = 638000000000000000L; forwardMarkers = @($forwards[0]) }
 Assert-Result (-not (Test-CodespaceTunnelMarker -Marker $incompleteMarker -Codespace $marker.codespace -HostAlias $alias -SshConfigPath $configPath -ProcessId 4100 -ProcessStartTimeUtcTicks 638000000000000000L -ForwardMarkers $forwards)) 'An incomplete tunnel marker was accepted.'
 
+$markerDirectory = Join-Path ([IO.Path]::GetTempPath()) ('urban-tunnel-marker-test-' + [guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($markerDirectory)
+$markerFile = Join-Path $markerDirectory 'codespace-tunnel-owner.json'
+try {
+    Write-CodespaceTunnelMarkerAtomic -Path $markerFile -Marker $marker
+    $firstWrite = Get-Content -LiteralPath $markerFile -Raw | ConvertFrom-Json
+    Assert-Result (Test-CodespaceTunnelMarker -Marker $firstWrite -Codespace $marker.codespace -HostAlias $alias -SshConfigPath $configPath -ProcessId 4100 -ProcessStartTimeUtcTicks 638000000000000000L -ForwardMarkers $forwards) 'A newly created atomic marker failed ownership validation.'
+
+    $staleMarker = [pscustomobject]@{
+        schemaVersion = 1
+        codespace = $marker.codespace
+        hostAlias = $alias
+        sshConfigPath = $configPath
+        processId = 4099
+        processStartTimeUtcTicks = 637999999999999999L
+        forwardMarkers = $forwards
+    }
+    [IO.File]::WriteAllText($markerFile, ($staleMarker | ConvertTo-Json -Depth 4), (New-Object System.Text.UTF8Encoding($false)))
+    Write-CodespaceTunnelMarkerAtomic -Path $markerFile -Marker $marker
+    $replacedMarker = Get-Content -LiteralPath $markerFile -Raw | ConvertFrom-Json
+    Assert-Result (Test-CodespaceTunnelMarker -Marker $replacedMarker -Codespace $marker.codespace -HostAlias $alias -SshConfigPath $configPath -ProcessId 4100 -ProcessStartTimeUtcTicks 638000000000000000L -ForwardMarkers $forwards) 'A stale existing marker was not atomically replaced with the current owner.'
+    Assert-Result (-not (Test-CodespaceTunnelMarker -Marker $replacedMarker -Codespace $marker.codespace -HostAlias $alias -SshConfigPath $configPath -ProcessId 4099 -ProcessStartTimeUtcTicks 637999999999999999L -ForwardMarkers $forwards)) 'Replacing a stale marker retained its old process identity.'
+    Assert-Result (@([IO.Directory]::GetFiles($markerDirectory)).Count -eq 1) 'Atomic marker replacement left temporary or backup artifacts.'
+}
+finally {
+    if ([IO.File]::Exists($markerFile)) { [IO.File]::Delete($markerFile) }
+    [IO.Directory]::Delete($markerDirectory, $false)
+}
+
 $tcpRows = @(
     [pscustomobject]@{ LocalAddress = '127.0.0.1'; LocalPort = 54321; RemoteAddress = '0.0.0.0'; RemotePort = 0; State = ''; OwningProcess = 4100 },
     [pscustomobject]@{ LocalAddress = '127.0.0.1'; LocalPort = 18080; RemoteAddress = '0.0.0.0'; RemotePort = 0; State = 'Closed'; OwningProcess = 4100 },
@@ -87,6 +116,7 @@ Assert-Result ($launcher.Contains('Test-CodespaceLoopbackForwardListeners')) 'La
 Assert-Result ($launcher.Contains('Stop-OwnedTunnel')) 'Launcher does not scope stale tunnel cleanup to its matching process.'
 Assert-Result ($launcher.Contains('codespace-tunnel-owner.json')) 'Launcher does not persist non-secret process ownership for future stale-tunnel detection.'
 Assert-Result ($launcher.Contains('Write-TunnelMarker')) 'Launcher does not atomically persist the validated tunnel identity.'
+Assert-Result ($launcher.Contains('Write-CodespaceTunnelMarkerAtomic')) 'Launcher does not use the tested Windows PowerShell-compatible atomic marker writer.'
 Assert-Result ($launcher.Contains('Merge-CodespaceForwardListeners')) 'Launcher does not reconcile netstat and TCP-table listener evidence.'
 Assert-Result ($launcher.Contains('$rootOk -and $authOk -and $apiOk')) 'Listener ownership is not followed by all three HTTP health checks.'
 

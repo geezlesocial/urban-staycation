@@ -94,13 +94,7 @@ function Write-TunnelMarker {
         processStartTimeUtcTicks = $startTicks
         forwardMarkers = @($expectedAppForward, $expectedApiForward)
     }
-    $temporaryPath = "$MarkerPath.$PID.$([guid]::NewGuid().ToString('N')).tmp"
-    try {
-        [IO.File]::WriteAllText($temporaryPath, ($marker | ConvertTo-Json -Depth 4), (New-Object System.Text.UTF8Encoding($false)))
-        if ([IO.File]::Exists($MarkerPath)) { [IO.File]::Replace($temporaryPath, $MarkerPath, $null) }
-        else { [IO.File]::Move($temporaryPath, $MarkerPath) }
-    }
-    finally { Remove-Item -LiteralPath $temporaryPath -Force -ErrorAction SilentlyContinue }
+    Write-CodespaceTunnelMarkerAtomic -Path $MarkerPath -Marker $marker
 }
 function Remove-TunnelMarkerForProcess {
     param([string]$MarkerPath, [int]$ProcessId)

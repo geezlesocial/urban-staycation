@@ -65,6 +65,61 @@ function Test-CodespaceTunnelMarker {
     return $true
 }
 
+function Write-CodespaceTunnelMarkerAtomic {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [Parameter(Mandatory = $true)][object]$Marker
+    )
+
+    $fullPath = [IO.Path]::GetFullPath($Path)
+    $directory = [IO.Path]::GetDirectoryName($fullPath)
+    if (-not [IO.Directory]::Exists($directory)) {
+        throw 'The tunnel-marker directory does not exist.'
+    }
+
+    $token = [guid]::NewGuid().ToString('N')
+    $temporaryPath = Join-Path $directory ('.tunnel-owner.' + $token + '.tmp')
+    $backupPath = Join-Path $directory ('.tunnel-owner.' + $token + '.bak')
+    $stream = $null
+    try {
+        $json = ConvertTo-Json -InputObject $Marker -Depth 4
+        $bytes = (New-Object System.Text.UTF8Encoding($false)).GetBytes($json)
+        $stream = New-Object System.IO.FileStream(
+            $temporaryPath,
+            [System.IO.FileMode]::CreateNew,
+            [System.IO.FileAccess]::Write,
+            [System.IO.FileShare]::None
+        )
+        $stream.Write($bytes, 0, $bytes.Length)
+        $stream.Flush($true)
+        $stream.Dispose()
+        $stream = $null
+
+        if ([IO.File]::Exists($fullPath)) {
+            # .NET Framework used by Windows PowerShell 5.1 rejects a null
+            # backup path here. Use a unique same-directory backup so replace
+            # stays atomic, then remove the obsolete non-secret marker copy.
+            [IO.File]::Replace($temporaryPath, $fullPath, $backupPath)
+            if ([IO.File]::Exists($backupPath)) {
+                try { [IO.File]::Delete($backupPath) } catch { }
+            }
+        }
+        else {
+            # Same-directory Move is atomic and does not overwrite a file that
+            # raced into place after the existence check.
+            [IO.File]::Move($temporaryPath, $fullPath)
+        }
+    }
+    finally {
+        if ($stream) { $stream.Dispose() }
+        if ([IO.File]::Exists($temporaryPath)) { [IO.File]::Delete($temporaryPath) }
+        if ([IO.File]::Exists($backupPath)) {
+            try { [IO.File]::Delete($backupPath) } catch { }
+        }
+    }
+}
+
 function ConvertFrom-CodespaceNetstatListeners {
     [CmdletBinding()]
     param(
@@ -124,4 +179,4 @@ function Merge-CodespaceForwardListeners {
     return $listeners
 }
 
-Export-ModuleMember -Function Test-CodespaceLoopbackForwardListeners, Test-CodespaceHelperTunnelCommandLine, Test-CodespaceTunnelMarker, ConvertFrom-CodespaceNetstatListeners, Merge-CodespaceForwardListeners
+Export-ModuleMember -Function Test-CodespaceLoopbackForwardListeners, Test-CodespaceHelperTunnelCommandLine, Test-CodespaceTunnelMarker, Write-CodespaceTunnelMarkerAtomic, ConvertFrom-CodespaceNetstatListeners, Merge-CodespaceForwardListeners
