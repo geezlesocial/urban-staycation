@@ -2310,6 +2310,7 @@ try {
         await publicationControls.getByText("Brand watermark verified", { exact: true }).waitFor();
         const captionContent =
           "WEBVTT\n\n00:00:00.000 --> 00:00:01.500\nA quiet synthetic room walkthrough.\n";
+        await publicationControls.getByLabel("Default caption track").check();
         await publicationControls.getByLabel("Upload UTF-8 WebVTT captions").setInputFiles({
           name: "browser-unit-en.vtt",
           mimeType: "text/vtt",
