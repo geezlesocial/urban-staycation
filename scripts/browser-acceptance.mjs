@@ -4928,7 +4928,7 @@ try {
       await workOrderAttachments.getByRole("img", { name: /Private evidence preview/ }).waitFor();
       const evidenceDownload = manager.page.waitForEvent("download");
       await workOrderAttachments.getByRole("button", { name: "Download" }).click();
-      assert.equal((await evidenceDownload).failure(), null);
+      assert.equal(await (await evidenceDownload).failure(), null);
       log(
         "guest and work-order private evidence passed quarantine, actual ClamAV, scoped delivery and UI preview/download",
       );
