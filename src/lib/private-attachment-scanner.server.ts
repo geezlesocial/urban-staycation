@@ -226,6 +226,7 @@ async function databaseInfo(
   scratch: string,
   env: NodeJS.ProcessEnv,
   bubblewrapPath: string,
+  phase: "preflight" | "post_scan",
 ): Promise<SignatureDatabase> {
   const names = await readdir(databasePath);
   const found = new Map<string, string>();
@@ -263,7 +264,7 @@ async function databaseInfo(
         ? `signal_${run.result.signal.toLowerCase()}`
         : `exit_${run.result.code ?? "unknown"}`;
       throw new Error(
-        `signature_database_invalid_${name}_${status}_${run.stderrClass ?? "unknown"}`,
+        `signature_database_invalid_${phase}_${name}_${status}_${run.stderrClass ?? "unknown"}`,
       );
     }
     const parsed = parseSignatureInfo(run.stdout);
@@ -377,7 +378,14 @@ export class ClamAvPrivateAttachmentScanner implements PrivateAttachmentScanner 
           scratch,
           sandbox: false,
         }),
-        databaseInfo(this.databasePath, this.sigtoolPath, scratch, env, this.bubblewrapPath),
+        databaseInfo(
+          this.databasePath,
+          this.sigtoolPath,
+          scratch,
+          env,
+          this.bubblewrapPath,
+          "preflight",
+        ),
         runBounded(this.bubblewrapPath, this.bubblewrapPath, ["--version"], {
           cwd: scratch,
           env,
@@ -441,6 +449,7 @@ export class ClamAvPrivateAttachmentScanner implements PrivateAttachmentScanner 
         scratch,
         env,
         this.bubblewrapPath,
+        "post_scan",
       );
       if (
         after.identity !== database.identity ||
