@@ -61,7 +61,13 @@ await assert.rejects(
   /signature_database_stale/u,
 );
 console.log("ClamAV acceptance: stale signatures rejected.");
-const timeoutScanner = new ClamAvPrivateAttachmentScanner({ timeoutMs: 1 });
+// Keep enough time for Bubblewrap to start the scan before the deadline. A
+// one-millisecond limit races sandbox startup and can exercise process-launch
+// teardown rather than the ClamAV scan timeout itself.
+const timeoutScanner = new ClamAvPrivateAttachmentScanner({
+  timeoutMs: 4_000,
+  onStage: (stage) => console.log(`ClamAV timeout acceptance checkpoint: ${stage}.`),
+});
 console.log("ClamAV acceptance: verifying bounded scanner timeout rejection.");
 await assert.rejects(
   timeoutScanner.inspect({
