@@ -6,6 +6,9 @@ discounts, account-specific offers, request charges, backups/replication,
 derivative growth unless shown, worker idle time, monitoring, support, and
 provider-specific minimums. Recheck the linked calculators before a purchase.
 
+## Milestone F.2/F.3 acceptance evidence - 2027-01-01
+
+Exact-head GitHub Actions run [53100816370](https://github.com/geezlesocial/urban-staycation/actions/runs/53100816370) passed Linux and Windows validation at implementation commit 7b029fb9d414093494d89854145d4118720e2090. CI exercised synthetic import/embed flows, disposable PostgreSQL contracts, external-player policy and revocation, responsive browser integration, and existing video-processing checks. These synthetic results are not production capacity measurements and do not approve persistent storage, worker, provider, or delivery activation.
 ## Stored originals only
 
 For comparable storage rows, assume an average 100 GB, 500 GB or 1,024 GB held
