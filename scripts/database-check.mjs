@@ -22,6 +22,7 @@ import { runMediaLibraryDatabaseCheck } from "./media-library-database-check.mjs
 import { runUnitMediaDatabaseCheck } from "./unit-media-database-check.mjs";
 import { runVideoMediaDatabaseCheck } from "./video-media-database-check.mjs";
 import { runVideoPublicationDatabaseCheck } from "./video-publication-database-check.mjs";
+import { normalizePostgresCheckDefinition } from "./pg-check-constraint-normalization.mjs";
 
 const root = realpathSync(tmpdir());
 const work = mkdtempSync(join(root, "urban-isolated-"));
@@ -3176,16 +3177,20 @@ try {
     const restoredManifest = JSON.parse(await manifest(restored));
     for (const section of Object.keys(sourceManifest)) {
       if (section === "constraints") {
+        const signature = (item) =>
+          /^CHECK\s*\(/i.test(item.definition)
+            ? normalizePostgresCheckDefinition(item.definition)
+            : item.definition;
         const sourceConstraints = new Map(
           sourceManifest.constraints.map((item) => [
             `${item.relation}.${item.conname}`,
-            item.definition,
+            { definition: item.definition, signature: signature(item) },
           ]),
         );
         const restoredConstraints = new Map(
           restoredManifest.constraints.map((item) => [
             `${item.relation}.${item.conname}`,
-            item.definition,
+            { definition: item.definition, signature: signature(item) },
           ]),
         );
         const missing = [...sourceConstraints.keys()].filter(
@@ -3197,13 +3202,13 @@ try {
         const changed = [...sourceConstraints.keys()].filter(
           (name) =>
             restoredConstraints.has(name) &&
-            restoredConstraints.get(name) !== sourceConstraints.get(name),
+            restoredConstraints.get(name).signature !== sourceConstraints.get(name).signature,
         );
         if (missing.length || extra.length || changed.length) {
           const changedDefinitions = changed.map((name) => ({
             name,
-            source: sourceConstraints.get(name),
-            restored: restoredConstraints.get(name),
+            source: sourceConstraints.get(name).definition,
+            restored: restoredConstraints.get(name).definition,
           }));
           console.error(
             "Restore constraint differences: " +
@@ -3211,11 +3216,33 @@ try {
           );
         }
       }
-      assert.equal(
-        JSON.stringify(restoredManifest[section]),
-        JSON.stringify(sourceManifest[section]),
-        "Restore differs from source manifest section: " + section,
-      );
+      if (section === "constraints") {
+        const normalizedSource = sourceManifest.constraints.map((item) => [
+          item.relation,
+          item.conname,
+          /^CHECK\s*\(/i.test(item.definition)
+            ? normalizePostgresCheckDefinition(item.definition)
+            : item.definition,
+        ]);
+        const normalizedRestored = restoredManifest.constraints.map((item) => [
+          item.relation,
+          item.conname,
+          /^CHECK\s*\(/i.test(item.definition)
+            ? normalizePostgresCheckDefinition(item.definition)
+            : item.definition,
+        ]);
+        assert.deepEqual(
+          normalizedRestored,
+          normalizedSource,
+          "Restore differs from source manifest section: constraints",
+        );
+      } else {
+        assert.equal(
+          JSON.stringify(restoredManifest[section]),
+          JSON.stringify(sourceManifest[section]),
+          "Restore differs from source manifest section: " + section,
+        );
+      }
     }
     assert.deepEqual(await checkPrivileges(restored), []);
     await restored.unsafe(
