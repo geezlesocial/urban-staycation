@@ -29,6 +29,13 @@ type SignatureDatabase = {
   identity: string;
   updatedAt: Date;
 };
+type ScannerStage =
+  | "signature-preflight-start"
+  | "signature-preflight-complete"
+  | "clamav-scan-start"
+  | "clamav-scan-complete"
+  | "signature-recheck-start"
+  | "signature-recheck-complete";
 export type ClamAvInspection = {
   verdict: "clean" | "malicious";
   engineVersion: string;
@@ -294,6 +301,7 @@ export class ClamAvPrivateAttachmentScanner implements PrivateAttachmentScanner 
   private readonly maxAgeMs: number;
   private readonly now: () => number;
   private readonly bubblewrapVersion: string;
+  private readonly onStage: (stage: ScannerStage) => void;
 
   constructor(
     options: {
@@ -305,6 +313,7 @@ export class ClamAvPrivateAttachmentScanner implements PrivateAttachmentScanner 
       timeoutMs?: number;
       maxAgeMs?: number;
       now?: () => number;
+      onStage?: (stage: ScannerStage) => void;
     } = {},
   ) {
     requireLinuxWorker();
@@ -322,6 +331,7 @@ export class ClamAvPrivateAttachmentScanner implements PrivateAttachmentScanner 
     this.timeoutMs = options.timeoutMs ?? defaultTimeoutMs;
     this.maxAgeMs = options.maxAgeMs ?? signatureFreshnessMs;
     this.now = options.now ?? Date.now;
+    this.onStage = options.onStage ?? (() => undefined);
     const expected = process.env["PRIVATE_ATTACHMENTS_CLAMAV_VERSION"];
     if (!expected || !/^\d+\.\d+\.\d+$/u.test(expected))
       throw new Error("scanner_version_not_pinned");
@@ -373,6 +383,7 @@ export class ClamAvPrivateAttachmentScanner implements PrivateAttachmentScanner 
         TMPDIR: scratch,
         LC_ALL: "C",
       } satisfies NodeJS.ProcessEnv;
+      this.onStage("signature-preflight-start");
       // This pinned, no-input version query does not process untrusted bytes.
       // Keep it outside Bubblewrap so signature inspection is the only
       // concurrent user-namespace setup during scanner preflight.
@@ -402,6 +413,7 @@ export class ClamAvPrivateAttachmentScanner implements PrivateAttachmentScanner 
           sandbox: false,
         }),
       ]);
+      this.onStage("signature-preflight-complete");
       const engineVersion = binary.stdout.trim().match(/^ClamAV\s+(\d+\.\d+\.\d+)/u)?.[1];
       if (binary.result.code !== 0 || binary.result.signal || engineVersion !== this.version)
         throw new Error("scanner_version_mismatch");
@@ -417,6 +429,7 @@ export class ClamAvPrivateAttachmentScanner implements PrivateAttachmentScanner 
 
       const filePath = join(scratch, "object.bin");
       await writeFile(filePath, input.bytes, { flag: "wx", mode: 0o600 });
+      this.onStage("clamav-scan-start");
       const scan = await runBounded(
         this.bubblewrapPath,
         "/usr/bin/prlimit",
@@ -450,6 +463,8 @@ export class ClamAvPrivateAttachmentScanner implements PrivateAttachmentScanner 
       );
       if (scan.result.signal || (scan.result.code !== 0 && scan.result.code !== 1))
         throw new Error(scan.result.code === null ? "scanner_timeout" : "scanner_execution_failed");
+      this.onStage("clamav-scan-complete");
+      this.onStage("signature-recheck-start");
       const after = await databaseInfo(
         this.databasePath,
         this.sigtoolPath,
@@ -458,6 +473,7 @@ export class ClamAvPrivateAttachmentScanner implements PrivateAttachmentScanner 
         this.bubblewrapPath,
         "post_scan",
       );
+      this.onStage("signature-recheck-complete");
       if (
         after.identity !== database.identity ||
         after.updatedAt.getTime() !== database.updatedAt.getTime()

@@ -20,19 +20,32 @@ if [[ ! -f "$profile" || -L "$profile" ]]; then
   echo 'ClamAV-owned AppArmor profile file is missing or unsafe; refusing cleanup.' >&2
   exit 3
 fi
-if [[ ! -r /sys/kernel/security/apparmor/profiles ]]; then
-  echo 'Loaded AppArmor profiles cannot be inspected; refusing cleanup.' >&2
-  exit 4
+readonly profiles='/sys/kernel/security/apparmor/profiles'
+profile_is_loaded() {
+  sudo -n grep -Fq -- '/usr/bin/bwrap' "$profiles" 2>/dev/null
+}
+
+if profile_is_loaded; then
+  sudo -n apparmor_parser -R "$profile"
+else
+  inspect_status=$?
+  if [[ "$inspect_status" -ne 1 ]]; then
+    echo 'Loaded AppArmor profiles could not be inspected; refusing cleanup.' >&2
+    exit 4
+  fi
 fi
 
-if grep -q 'bwrap' /sys/kernel/security/apparmor/profiles; then
-  sudo apparmor_parser -R "$profile"
-fi
-if grep -q 'bwrap' /sys/kernel/security/apparmor/profiles; then
+if profile_is_loaded; then
   echo 'Bubblewrap AppArmor profile remains loaded after cleanup.' >&2
   exit 5
+else
+  inspect_status=$?
+  if [[ "$inspect_status" -ne 1 ]]; then
+    echo 'Loaded AppArmor profiles could not be verified after cleanup.' >&2
+    exit 4
+  fi
 fi
 
-sudo rm -f -- "$profile"
+sudo -n rm -f -- "$profile"
 rm -f -- "$marker"
 echo 'Temporary ClamAV AppArmor profile unloaded and removed.'

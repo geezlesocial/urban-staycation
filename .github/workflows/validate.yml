@@ -85,6 +85,7 @@ jobs:
       - name: Prepare pinned ClamAV and signed malware signatures
         run: bash scripts/prepare-pinned-clamav.sh
       - name: Actual ClamAV harmless and clean fixture acceptance
+        timeout-minutes: 8
         run: bun scripts/private-attachment-scanner-acceptance.ts
       - name: Disposable PostgreSQL integration
         run: PG_BIN="$(pg_config --bindir)" node scripts/database-check.mjs
