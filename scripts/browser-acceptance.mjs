@@ -725,6 +725,8 @@ try {
       "039_private_property_video_intake.sql",
       "040_video_processing_worker.sql",
       "041_video_publication_captions_watermark.sql",
+      "042_remote_media_import_queue.sql",
+      "043_video_external_embedding.sql",
     ]) {
       await database.unsafe(
         readFileSync(new URL("../docs/managed-proposals/" + proposal, import.meta.url), "utf8"),
