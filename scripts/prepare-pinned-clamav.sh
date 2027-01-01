@@ -20,9 +20,28 @@ work="$(mktemp -d "${RUNNER_TEMP:-/tmp}/urban-clamav.XXXXXX")"
 archive="${work}/${asset}"
 policy='/usr/sbin/policy-rc.d'
 policy_created=0
+apparmor_profile='/etc/apparmor.d/bwrap-userns-restrict'
+apparmor_profile_created=0
+apparmor_profile_loaded=0
 cleanup() {
-  if [[ "$policy_created" == 1 ]]; then sudo rm -f "$policy"; fi
+  local cleanup_status=$?
+  trap - EXIT
+  if [[ "$apparmor_profile_loaded" == 1 ]]; then
+    if ! sudo apparmor_parser -R "$apparmor_profile"; then
+      echo 'Temporary Bubblewrap AppArmor profile could not be unloaded.' >&2
+      cleanup_status=1
+    fi
+  fi
+  if [[ "$apparmor_profile_created" == 1 ]] && ! sudo rm -f "$apparmor_profile"; then
+    echo 'Temporary Bubblewrap AppArmor profile file could not be removed.' >&2
+    cleanup_status=1
+  fi
+  if [[ "$policy_created" == 1 ]] && ! sudo rm -f "$policy"; then
+    echo 'Temporary package service policy could not be removed.' >&2
+    cleanup_status=1
+  fi
   rm -rf -- "$work"
+  exit "$cleanup_status"
 }
 trap cleanup EXIT
 
@@ -42,12 +61,69 @@ sudo apt-get update -y >/dev/null
 sudo apt-get install -y "bubblewrap=${bubblewrap_package_version}" "$archive" >/dev/null
 [[ "$(bwrap --version | awk '{print $2}')" == "$bubblewrap_version" ]]
 
-# Confirm that the runner permits an unprivileged, networkless namespace and
-# that the exact filesystem view used by the scanner can be constructed.
-bwrap --die-with-parent --new-session --unshare-all \
-  --ro-bind /usr /usr --ro-bind /lib /lib --ro-bind /lib64 /lib64 \
-  --proc /proc --dev /dev --tmpfs /tmp \
-  --setenv PATH /usr/bin -- /usr/bin/true
+run_networkless_bwrap_probe() {
+  local host_net sandbox_net
+  host_net="$(readlink /proc/self/ns/net)"
+  if ! sandbox_net="$(bwrap --die-with-parent --new-session --unshare-all \
+    --ro-bind /usr /usr --ro-bind /lib /lib --ro-bind /lib64 /lib64 \
+    --proc /proc --dev /dev --tmpfs /tmp \
+    --setenv PATH /usr/bin -- /usr/bin/sh -ceu '
+      awk '\''NR > 2 { gsub(/ /, "", $1); print $1 }'\'' /proc/net/dev | grep -qx "lo:"
+      awk '\''NR > 1 { found = 1 } END { exit found }'\'' /proc/net/route
+      readlink /proc/self/ns/net
+    ')"; then
+    return 1
+  fi
+  [[ -n "$sandbox_net" && "$sandbox_net" != "$host_net" ]]
+}
+
+# Ubuntu 24.04 may allow an unprivileged user namespace while AppArmor still
+# denies the CAP_NET_ADMIN operation Bubblewrap needs to bring its isolated
+# loopback interface up. Keep the host-wide restriction enabled and load only
+# Ubuntu's package-provided profile for /usr/bin/bwrap when that exact probe
+# demonstrates the restriction. Never use --share-net or relax a sysctl.
+if ! run_networkless_bwrap_probe >"${work}/bwrap-probe.log" 2>&1; then
+  apparmor_userns_restriction="$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || true)"
+  if [[ "$apparmor_userns_restriction" != 1 ]]; then
+    cat "${work}/bwrap-probe.log" >&2
+    echo 'Bubblewrap networkless namespace probe failed outside the supported Ubuntu AppArmor restriction; refusing to relax isolation.' >&2
+    exit 4
+  fi
+  if [[ ! -r /sys/kernel/security/apparmor/profiles ]]; then
+    echo 'Cannot safely inspect loaded AppArmor profiles; refusing to install another profile.' >&2
+    exit 5
+  fi
+
+  sudo apt-get install -y apparmor-profiles >/dev/null
+  readonly apparmor_profile_source='/usr/share/apparmor/extra-profiles/bwrap-userns-restrict'
+  if [[ ! -r "$apparmor_profile_source" ]]; then
+    echo 'Ubuntu package-provided bwrap-userns-restrict profile is unavailable; refusing to create an unreviewed replacement.' >&2
+    exit 6
+  fi
+  if ! grep -Fq '/usr/bin/bwrap' "$apparmor_profile_source" || ! grep -Eq '^[[:space:]]*userns,' "$apparmor_profile_source"; then
+    echo 'Ubuntu package-provided profile does not explicitly attach to /usr/bin/bwrap and allow userns; refusing to load it.' >&2
+    exit 7
+  fi
+  if grep -q 'bwrap' /sys/kernel/security/apparmor/profiles 2>/dev/null; then
+    echo 'An AppArmor Bubblewrap profile is already loaded but the networkless probe failed; refusing to replace or stack profiles.' >&2
+    exit 8
+  fi
+  if [[ -e "$apparmor_profile" || -L "$apparmor_profile" ]]; then
+    echo 'An AppArmor Bubblewrap profile file already exists; refusing to overwrite it.' >&2
+    exit 9
+  fi
+
+  sudo install -m 0644 "$apparmor_profile_source" "$apparmor_profile"
+  apparmor_profile_created=1
+  apparmor_profile_loaded=1
+  sudo apparmor_parser -r "$apparmor_profile"
+  [[ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)" == 1 ]]
+  if ! run_networkless_bwrap_probe >"${work}/bwrap-probe.log" 2>&1; then
+    cat "${work}/bwrap-probe.log" >&2
+    echo 'Bubblewrap networkless namespace probe still fails with the package-provided profile; refusing weaker network isolation.' >&2
+    exit 10
+  fi
+fi
 sudo freshclam --stdout >/dev/null
 
 readonly db_dir='/var/lib/clamav'
@@ -62,5 +138,5 @@ sudo install -d -o "$(id -un)" -g "$(id -gn)" -m 0700 "$scan_tmp"
 [[ "$(clamscan --version | awk '{print $2}')" == "$version" ]]
 printf 'PRIVATE_ATTACHMENTS_CLAMAV_VERSION=%s\nPRIVATE_ATTACHMENTS_BWRAP_VERSION=%s\nPRIVATE_ATTACHMENTS_BWRAP_BIN=/usr/bin/bwrap\nPRIVATE_ATTACHMENTS_CLAMAV_BIN=/usr/bin/clamscan\nPRIVATE_ATTACHMENTS_SIGTOOL_BIN=/usr/bin/sigtool\nPRIVATE_ATTACHMENTS_SIGNATURE_DB=%s\nPRIVATE_ATTACHMENTS_SCAN_TMPDIR=%s\n' \
   "$version" "$bubblewrap_version" "$db_dir" "$scan_tmp" >> "${GITHUB_ENV:?GITHUB_ENV is required}"
-printf 'Pinned ClamAV %s and bubblewrap %s installed; signature database verified and networkless scanner sandbox smoke test passed.\n' \
+printf 'Pinned ClamAV %s and bubblewrap %s installed; signature database verified and isolated network namespace smoke test passed.\n' \
   "$version" "$bubblewrap_version"
