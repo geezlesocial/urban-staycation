@@ -12,8 +12,11 @@ type SafeStderrClass =
   | "signature"
   | "sandbox_namespace"
   | "sandbox_session"
+  | "sandbox_child"
+  | "sandbox_permission"
   | "sandbox_mount"
   | "sandbox_layout"
+  | "sandbox_platform"
   | "sandbox_resource"
   | "sandbox_argument"
   | "sandbox_other"
@@ -164,11 +167,16 @@ function runBounded(
           if (/namespace|unshare|userns|uid map|gid map/iu.test(stderr))
             stderrClass = "sandbox_namespace";
           else if (/session|setsid/iu.test(stderr)) stderrClass = "sandbox_session";
+          else if (/child process|exited with (?:code|status)/iu.test(stderr))
+            stderrClass = "sandbox_child";
+          else if (/operation not permitted|permission/iu.test(stderr))
+            stderrClass = "sandbox_permission";
           else if (/mount|bind/iu.test(stderr)) stderrClass = "sandbox_mount";
           else if (/root|chdir|working directory/iu.test(stderr)) stderrClass = "sandbox_layout";
           else if (/resource|space|limit|allocat/iu.test(stderr)) stderrClass = "sandbox_resource";
-          else if (/unknown option|invalid option|parse/iu.test(stderr))
+          else if (/unknown option|invalid option|invalid argument|parse/iu.test(stderr))
             stderrClass = "sandbox_argument";
+          else if (/not supported|unsupported/iu.test(stderr)) stderrClass = "sandbox_platform";
           else stderrClass = "sandbox_other";
         } else if (/^\s*(?:libclamav|sigtool|clamscan|clamd|freshclam)[^\n]*:/imu.test(stderr))
           stderrClass = "clamav";
