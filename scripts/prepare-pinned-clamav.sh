@@ -174,12 +174,12 @@ sudo install -d -o "$(id -un)" -g "$(id -gn)" -m 0700 "$scan_tmp"
 
 # Compare the exact per-scan child-directory bind and Node-compatible spawn
 # path under both supported CI runtimes. The probe prints status classes only.
-if node scripts/clamav-spawn-runtime-probe.mjs /usr/bin/bwrap "$sigtool_bin" "$db_dir" "$scan_tmp"; then
+if node scripts/clamav-spawn-runtime-probe.mjs /usr/bin/bwrap "$sigtool_bin" "$clamav_bin" "$db_dir" "$scan_tmp"; then
   node_spawn_probe_status=0
 else
   node_spawn_probe_status=$?
 fi
-if bun scripts/clamav-spawn-runtime-probe.mjs /usr/bin/bwrap "$sigtool_bin" "$db_dir" "$scan_tmp"; then
+if bun scripts/clamav-spawn-runtime-probe.mjs /usr/bin/bwrap "$sigtool_bin" "$clamav_bin" "$db_dir" "$scan_tmp"; then
   bun_spawn_probe_status=0
 else
   bun_spawn_probe_status=$?
