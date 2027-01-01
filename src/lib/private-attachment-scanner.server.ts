@@ -339,6 +339,9 @@ export class ClamAvPrivateAttachmentScanner implements PrivateAttachmentScanner 
         TMPDIR: scratch,
         LC_ALL: "C",
       } satisfies NodeJS.ProcessEnv;
+      // This pinned, no-input version query does not process untrusted bytes.
+      // Keep it outside Bubblewrap so signature inspection is the only
+      // concurrent user-namespace setup during scanner preflight.
       const [binary, database, sandbox] = await Promise.all([
         runBounded(this.bubblewrapPath, this.binaryPath, ["--version"], {
           cwd: scratch,
@@ -346,6 +349,7 @@ export class ClamAvPrivateAttachmentScanner implements PrivateAttachmentScanner 
           timeoutMs: 10_000,
           databasePath: this.databasePath,
           scratch,
+          sandbox: false,
         }),
         databaseInfo(this.databasePath, this.sigtoolPath, scratch, env, this.bubblewrapPath),
         runBounded(this.bubblewrapPath, this.bubblewrapPath, ["--version"], {
