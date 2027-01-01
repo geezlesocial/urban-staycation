@@ -6,7 +6,18 @@ import type { PrivateAttachmentMimeType } from "./private-attachment-policy";
 import type { PrivateAttachmentScanner } from "./private-attachments.server";
 
 type ProcessResult = { code: number | null; signal: NodeJS.Signals | null };
-type SafeStderrClass = "empty" | "filesystem" | "signature" | "sandbox" | "clamav" | "other";
+type SafeStderrClass =
+  | "empty"
+  | "filesystem"
+  | "signature"
+  | "sandbox_namespace"
+  | "sandbox_session"
+  | "sandbox_mount"
+  | "sandbox_resource"
+  | "sandbox_argument"
+  | "sandbox_other"
+  | "clamav"
+  | "other";
 type SignatureDatabase = {
   identity: string;
   updatedAt: Date;
@@ -40,9 +51,7 @@ function runBounded(
   return new Promise((resolvePromise, reject) => {
     const sandboxArgs = [
       "--die-with-parent",
-      // Node's detached Linux spawn already starts Bubblewrap in a new
-      // session. Passing --new-session here asks it to call setsid() again,
-      // which fails when Bubblewrap is already the session leader.
+      "--new-session",
       "--unshare-all",
       "--ro-bind",
       "/usr",
@@ -150,8 +159,15 @@ function runBounded(
         )
           stderrClass = "filesystem";
         else if (/signature|verification|database/iu.test(stderr)) stderrClass = "signature";
-        else if (/^\s*bwrap:/imu.test(stderr)) stderrClass = "sandbox";
-        else if (/^\s*(?:libclamav|sigtool|clamscan|clamd|freshclam)[^\n]*:/imu.test(stderr))
+        else if (/^\s*bwrap:/imu.test(stderr)) {
+          if (/namespace|unshare/iu.test(stderr)) stderrClass = "sandbox_namespace";
+          else if (/session|setsid/iu.test(stderr)) stderrClass = "sandbox_session";
+          else if (/mount|bind/iu.test(stderr)) stderrClass = "sandbox_mount";
+          else if (/resource|space|limit|allocat/iu.test(stderr)) stderrClass = "sandbox_resource";
+          else if (/unknown option|invalid option|parse/iu.test(stderr))
+            stderrClass = "sandbox_argument";
+          else stderrClass = "sandbox_other";
+        } else if (/^\s*(?:libclamav|sigtool|clamscan|clamd|freshclam)[^\n]*:/imu.test(stderr))
           stderrClass = "clamav";
         else stderrClass = "other";
       }
