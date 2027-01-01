@@ -442,24 +442,27 @@ async function exerciseRemoteMediaImportDatabaseCheck(db, { property, unit }) {
     from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid=c.relnamespace
     where n.nspname='public' and c.relname in ('media_remote_import_jobs','media_remote_import_events')
     order by c.relname`;
-  assert.deepEqual([...queueAcl], [
-    {
-      relname: "media_remote_import_events",
-      relrowsecurity: true,
-      relforcerowsecurity: true,
-      anon_select: false,
-      authenticated_select: false,
-      service_select: true,
-    },
-    {
-      relname: "media_remote_import_jobs",
-      relrowsecurity: true,
-      relforcerowsecurity: true,
-      anon_select: false,
-      authenticated_select: false,
-      service_select: true,
-    },
-  ]);
+  assert.deepEqual(
+    [...queueAcl],
+    [
+      {
+        relname: "media_remote_import_events",
+        relrowsecurity: true,
+        relforcerowsecurity: true,
+        anon_select: false,
+        authenticated_select: false,
+        service_select: true,
+      },
+      {
+        relname: "media_remote_import_jobs",
+        relrowsecurity: true,
+        relforcerowsecurity: true,
+        anon_select: false,
+        authenticated_select: false,
+        service_select: true,
+      },
+    ],
+  );
   const rpcAcl = await db`select p.proname,
       has_function_privilege('anon',p.oid,'execute') as anon_execute,
       has_function_privilege('authenticated',p.oid,'execute') as authenticated_execute,

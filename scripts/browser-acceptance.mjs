@@ -1526,6 +1526,13 @@ try {
         await panel.getByRole("heading", { name: "Media library", exact: true }).waitFor();
         await panel.getByRole("heading", { name: "Property gallery assets" }).waitFor();
         await panel.getByRole("region", { name: "Media library management" }).waitFor();
+        await panel.getByRole("heading", { name: "Import media from an approved URL" }).waitFor();
+        await panel.getByText(/URL imports are unavailable/).waitFor();
+        assert.equal(
+          await panel.getByLabel("HTTPS media URL").count(),
+          0,
+          "Remote-import input must remain absent while its worker, schema, and network gates are closed.",
+        );
       }
       if (path === "/admin/reports") {
         const download = panel.waitForEvent("download");
