@@ -165,6 +165,38 @@ chmod -R a-w "$db_dir"
 scan_tmp="${RUNNER_TEMP:-/tmp}/urban-private-attachment-scan"
 sudo install -d -o "$(id -un)" -g "$(id -gn)" -m 0700 "$scan_tmp"
 [[ "$(stat -c '%a' "$scan_tmp")" == 700 ]]
+
+# Exercise the same read-only signature inspection under the exact Bubblewrap
+# filesystem and environment used by the application. This keeps CI failures
+# actionable without logging scanner output or changing the application’s
+# fail-closed diagnostics.
+checked_databases=0
+for signature_file in "$db_dir"/{main,daily,bytecode}.{cvd,cld}; do
+  [[ -f "$signature_file" ]] || continue
+  signature_name="$(basename "$signature_file")"
+  checked_databases=$((checked_databases + 1))
+  if diagnostic_output="$(bwrap \
+    --die-with-parent --new-session --unshare-all \
+    --ro-bind /usr /usr --ro-bind /lib /lib --ro-bind /lib64 /lib64 \
+    --proc /proc --dev /dev --tmpfs /tmp \
+    --ro-bind "$db_dir" /scanner-db --bind "$scan_tmp" /work \
+    --chdir /work --clearenv \
+    --setenv PATH /usr/bin --setenv HOME /work --setenv TMPDIR /tmp \
+    --setenv LC_ALL C -- /usr/bin/sigtool --info "/scanner-db/$signature_name" 2>&1)"; then
+    if ! grep -Fq 'Verification OK.' <<<"$diagnostic_output"; then
+      printf 'Sandboxed signature inspection did not confirm verification: database=%s\n' "$signature_name" >&2
+      exit 12
+    fi
+  else
+    diagnostic_status=$?
+    printf 'Sandboxed signature inspection failed: database=%s exit=%s\n' \
+      "$signature_name" "$diagnostic_status" >&2
+    printf '%s\n' "$diagnostic_output" | sed "s|$db_dir|<signature-db>|g" | tail -n 8 >&2
+    exit 13
+  fi
+done
+[[ "$checked_databases" -ge 2 ]]
+
 [[ "$(clamscan --version | awk '{print $2}')" == "$version" ]]
 printf 'PRIVATE_ATTACHMENTS_CLAMAV_VERSION=%s\nPRIVATE_ATTACHMENTS_BWRAP_VERSION=%s\nPRIVATE_ATTACHMENTS_BWRAP_BIN=/usr/bin/bwrap\nPRIVATE_ATTACHMENTS_CLAMAV_BIN=/usr/bin/clamscan\nPRIVATE_ATTACHMENTS_SIGTOOL_BIN=/usr/bin/sigtool\nPRIVATE_ATTACHMENTS_SIGNATURE_DB=%s\nPRIVATE_ATTACHMENTS_SCAN_TMPDIR=%s\n' \
   "$version" "$bubblewrap_version" "$db_dir" "$scan_tmp" >> "${GITHUB_ENV:?GITHUB_ENV is required}"
