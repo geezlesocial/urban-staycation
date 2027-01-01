@@ -3175,6 +3175,37 @@ try {
     const sourceManifest = JSON.parse(original);
     const restoredManifest = JSON.parse(await manifest(restored));
     for (const section of Object.keys(sourceManifest)) {
+      if (section === "constraints") {
+        const sourceConstraints = new Map(
+          sourceManifest.constraints.map((item) => [
+            `${item.relation}.${item.conname}`,
+            item.definition,
+          ]),
+        );
+        const restoredConstraints = new Map(
+          restoredManifest.constraints.map((item) => [
+            `${item.relation}.${item.conname}`,
+            item.definition,
+          ]),
+        );
+        const missing = [...sourceConstraints.keys()].filter(
+          (name) => !restoredConstraints.has(name),
+        );
+        const extra = [...restoredConstraints.keys()].filter(
+          (name) => !sourceConstraints.has(name),
+        );
+        const changed = [...sourceConstraints.keys()].filter(
+          (name) =>
+            restoredConstraints.has(name) &&
+            restoredConstraints.get(name) !== sourceConstraints.get(name),
+        );
+        if (missing.length || extra.length || changed.length) {
+          console.error(
+            "Restore constraint differences: " +
+              JSON.stringify({ missing, extra, changed }),
+          );
+        }
+      }
       assert.equal(
         JSON.stringify(restoredManifest[section]),
         JSON.stringify(sourceManifest[section]),
