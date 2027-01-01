@@ -83,6 +83,51 @@ function isRequest(value: unknown): value is GuestUnitServiceRequest {
   );
 }
 
+/** Normalize the managed RPC's `request_id` column into the UI's `id` field. */
+export function normalizeGuestUnitServiceRequest(value: unknown): GuestUnitServiceRequest | null {
+  if (!value || typeof value !== "object") return null;
+  const row = value as Record<string, unknown>;
+  const hasId = Object.prototype.hasOwnProperty.call(row, "id");
+  const hasRequestId = Object.prototype.hasOwnProperty.call(row, "request_id");
+  const id = row["id"];
+  const requestId = row["request_id"];
+
+  if (
+    (hasId && typeof id !== "string") ||
+    (hasRequestId && typeof requestId !== "string") ||
+    (!hasId && !hasRequestId) ||
+    (typeof id === "string" && typeof requestId === "string" && id !== requestId)
+  ) {
+    return null;
+  }
+
+  const history = Array.isArray(row["history"])
+    ? row["history"].map((event) => {
+        if (!event || typeof event !== "object") return event;
+        const eventRow = event as Record<string, unknown>;
+        return {
+          action: eventRow["action"],
+          status: eventRow["status"],
+          created_at: eventRow["created_at"],
+        };
+      })
+    : row["history"];
+
+  const normalized = {
+    id: typeof id === "string" ? id : requestId,
+    booking_id: row["booking_id"],
+    unit_id: row["unit_id"],
+    request_type: row["request_type"],
+    description: row["description"],
+    status: row["status"],
+    created_at: row["created_at"],
+    updated_at: row["updated_at"],
+    history,
+  };
+
+  return isRequest(normalized) ? normalized : null;
+}
+
 function isRequestEvent(value: unknown): value is GuestUnitServiceRequestEvent {
   if (!value || typeof value !== "object") return false;
   const row = value as Record<string, unknown>;
@@ -126,9 +171,12 @@ export async function readGuestUnitOperations(
         const result = await clientDb.rpc("read_my_unit_service_request_history", {
           p_booking: booking.id,
         });
-        if (result.error || !Array.isArray(result.data) || !result.data.every(isRequest))
+        if (result.error || !Array.isArray(result.data))
           throw new Error("Stay service requests could not be loaded.");
-        return result.data;
+        const requests = result.data.map(normalizeGuestUnitServiceRequest);
+        if (!requests.every((request) => request !== null))
+          throw new Error("Stay service request response was invalid.");
+        return requests;
       }),
     ),
   ]);
