@@ -288,6 +288,14 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
       copyFileSync(workerEnvironment.FFPROBE_BIN, accessibleFfprobe, constants.COPYFILE_EXCL);
       chmodSync(accessibleFfprobe, 0o755);
       workerEnvironment.FFPROBE_BIN = accessibleFfprobe;
+      const accessibleWatermark = join(lifecycle.runtime, "watermark.svg");
+      copyFileSync(
+        workerEnvironment.VIDEO_WATERMARK_ASSET_PATH,
+        accessibleWatermark,
+        constants.COPYFILE_EXCL,
+      );
+      chmodSync(accessibleWatermark, 0o644);
+      workerEnvironment.VIDEO_WATERMARK_ASSET_PATH = accessibleWatermark;
       lifecycle.bundle = join(lifecycle.runtime, "video-processing-worker.js");
       try {
         execFileSync(
@@ -345,13 +353,14 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
         "except Exception:",
         "    code='worker_environment_file_invalid'",
         "else:",
-        "    root,runtime,bundle,bun,ffmpeg,ffprobe,temp_root=sys.argv[2:]",
+        "    root,runtime,bundle,bun,ffmpeg,ffprobe,temp_root,watermark=sys.argv[2:]",
         "    if not os.access(root, os.X_OK): code='worker_runtime_directory_traverse_denied'",
         "    elif os.access(root, os.R_OK): code='worker_runtime_directory_listing_allowed'",
         "    elif not os.access(runtime, os.R_OK|os.X_OK): code='worker_runtime_directory_access_denied'",
         "    elif not os.access(bundle, os.R_OK): code='worker_bundle_read_denied'",
         "    elif not os.access(ffmpeg, os.R_OK|os.X_OK) or not os.access(ffprobe, os.R_OK|os.X_OK): code='worker_media_tool_access_denied'",
         "    elif not os.access('/usr/bin/prlimit', os.R_OK|os.X_OK): code='worker_resource_limiter_access_denied'",
+        "    elif not os.path.isfile(watermark) or not os.access(watermark, os.R_OK): code='worker_watermark_asset_access_denied'",
         "    elif not os.access(env.get('HOME',''), os.W_OK|os.X_OK): code='worker_home_access_denied'",
         "    elif not os.access(env.get('XDG_CACHE_HOME',''), os.W_OK|os.X_OK): code='worker_cache_access_denied'",
         "    elif os.path.lexists(temp_root): code='worker_temp_root_collision'",
@@ -394,6 +403,7 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
           accessibleFfmpeg,
           accessibleFfprobe,
           workerEnvironment.VIDEO_WORKER_TEMP_DIR,
+          accessibleWatermark,
         ],
         { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
       );
