@@ -3200,10 +3200,7 @@ try {
             restoredConstraints.get(name) !== sourceConstraints.get(name),
         );
         if (missing.length || extra.length || changed.length) {
-          console.error(
-            "Restore constraint differences: " +
-              JSON.stringify({ missing, extra, changed }),
-          );
+          console.error("Restore constraint differences: " + JSON.stringify({ missing, extra, changed }));
         }
       }
       assert.equal(
