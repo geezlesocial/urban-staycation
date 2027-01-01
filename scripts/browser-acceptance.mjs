@@ -126,7 +126,7 @@ function observeBrowserPage(page, viewport) {
       `${request.method()} ${endpoint}: ${request.failure()?.errorText ?? "unknown failure"}`,
     );
   });
-  page.on("response", (response) => {
+  page.on("response", async (response) => {
     if (response.status() < 400) return;
     const request = response.request();
     let endpoint = "[invalid-url]";
@@ -137,10 +137,23 @@ function observeBrowserPage(page, viewport) {
       // Keep the diagnostic limited to a safe endpoint identifier.
     }
     const exportedFunction = serverFunctionExport(request);
-    record(
-      "response",
-      `${request.method()} ${endpoint} status=${response.status()}${exportedFunction ? ` serverFn=${exportedFunction}` : ""}`,
-    );
+    const diagnostic = `${request.method()} ${endpoint} status=${response.status()}${exportedFunction ? ` serverFn=${exportedFunction}` : ""}`;
+    record("response", diagnostic);
+    if (response.status() === 403 && endpoint.endsWith("/auth/v1/user")) {
+      try {
+        const payload = await response.json();
+        const code =
+          payload && typeof payload === "object" && "code" in payload
+            ? String(payload.code)
+            : "unavailable";
+        record(
+          "auth-rejection",
+          `GET ${endpoint} status=403 code=${code.replace(/[^a-z0-9_-]/gi, "").slice(0, 48) || "unavailable"}`,
+        );
+      } catch {
+        record("auth-rejection", `GET ${endpoint} status=403 code=unavailable`);
+      }
+    }
   });
 }
 function serverFunctionExport(request) {
@@ -4387,8 +4400,9 @@ try {
         404,
         "Quarantined bytes must not be served by the app route.",
       );
-      await customerStorage.auth.signOut();
-      await anonymousStorage.auth.signOut();
+      // Supabase defaults to global sign-out; these probe clients must not revoke the page's session.
+      await customerStorage.auth.signOut({ scope: "local" });
+      await anonymousStorage.auth.signOut({ scope: "local" });
       log(
         "private conversation bytes, quarantine, and anonymous/authenticated direct Storage denial passed",
       );
@@ -4487,6 +4501,13 @@ try {
       .waitFor();
     log(width + " messaging, unread count, assignment, realtime frame and receipt passed");
     step = "network recovery and persistence";
+    const sessionBeforeDisconnect = await guest.evaluate(() =>
+      Object.keys(localStorage).some((key) => key.endsWith("-auth-token")),
+    );
+    assert(
+      sessionBeforeDisconnect,
+      "The renter auth session must be persisted before network recovery.",
+    );
     await customer.context.setOffline(true);
     const offline = "While offline " + randomUUID();
     await send(desk, offline);
@@ -4503,6 +4524,13 @@ try {
       receiptResponse.ok(),
       "The guest read receipt must finish successfully before reloading the conversation.",
     );
+    const sessionBeforeReload = await guest.evaluate(() =>
+      Object.keys(localStorage).some((key) => key.endsWith("-auth-token")),
+    );
+    assert(
+      sessionBeforeReload,
+      "The renter auth session was cleared before the post-recovery reload.",
+    );
     await guest.reload();
     await guest.waitForFunction(
       () => {
@@ -4517,17 +4545,22 @@ try {
       undefined,
       { timeout: 45000 },
     );
-    const reloadedInbox = await guest.evaluate(() => ({
-      path: window.location.pathname,
-      hasRedirectQuery: window.location.search.length > 0,
-      newConversation: [...document.querySelectorAll("button")].some(
-        (button) => button.textContent?.trim() === "New conversation",
-      ),
-      inboxError: [...document.querySelectorAll('[role="alert"]')]
-        .map((alert) => alert.textContent?.trim() ?? "")
-        .some((text) => text.includes("Could not open inbox")),
-      hasPersistedAuthSession: Object.keys(localStorage).some((key) => key.endsWith("-auth-token")),
-    }));
+    const reloadedInbox = {
+      ...(await guest.evaluate(() => ({
+        path: window.location.pathname,
+        hasRedirectQuery: window.location.search.length > 0,
+        newConversation: [...document.querySelectorAll("button")].some(
+          (button) => button.textContent?.trim() === "New conversation",
+        ),
+        inboxError: [...document.querySelectorAll('[role="alert"]')]
+          .map((alert) => alert.textContent?.trim() ?? "")
+          .some((text) => text.includes("Could not open inbox")),
+        hasPersistedAuthSession: Object.keys(localStorage).some((key) =>
+          key.endsWith("-auth-token"),
+        ),
+      }))),
+      hasSessionBeforeReload: sessionBeforeReload,
+    };
     assert(
       reloadedInbox.newConversation,
       "The authenticated renter inbox did not recover after reload: " +
@@ -4555,7 +4588,7 @@ try {
       const result = await stranger.from(table).select("id").eq(column, thread.id);
       assert(!result.error && result.data?.length === 0);
     }
-    await stranger.auth.signOut();
+    await stranger.auth.signOut({ scope: "local" });
     step = "staff grant revocation";
     await database`delete from user_roles where user_id=${support.userId} and role='support'`;
     await support.page.goto("/admin/messages");
