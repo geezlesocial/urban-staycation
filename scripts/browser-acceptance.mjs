@@ -4315,7 +4315,7 @@ try {
       );
       const storedBytes = Buffer.from(await privilegedStored.data.arrayBuffer());
       assert.equal(
-        attachment.actual_size_bytes,
+        Number(attachment.actual_size_bytes),
         storedBytes.length,
         "Attachment metadata must describe the sanitized stored byte length.",
       );
