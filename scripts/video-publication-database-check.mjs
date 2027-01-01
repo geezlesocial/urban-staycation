@@ -34,7 +34,7 @@ export async function runVideoPublicationDatabaseCheck(
     128,${galleryImageTicketHash},'uploaded',clock_timestamp()+interval '10 minutes'
   )`;
   const galleryImageExpectedVersion = (
-    await db`select updated_at from public.properties where id=${property}`
+    await db`select updated_at::text as updated_at from public.properties where id=${property}`
   )[0].updated_at;
   const finalizedGalleryImage = await db.begin(async (tx) => {
     await tx`set local role service_role`;
