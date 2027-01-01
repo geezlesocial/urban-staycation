@@ -6,7 +6,7 @@ import type { PrivateAttachmentMimeType } from "./private-attachment-policy";
 import type { PrivateAttachmentScanner } from "./private-attachments.server";
 
 type ProcessResult = { code: number | null; signal: NodeJS.Signals | null };
-type SafeStderrClass = "empty" | "filesystem" | "signature" | "other";
+type SafeStderrClass = "empty" | "filesystem" | "signature" | "sandbox" | "clamav" | "other";
 type SignatureDatabase = {
   identity: string;
   updatedAt: Date;
@@ -157,6 +157,9 @@ function runBounded(
         )
           stderrClass = "filesystem";
         else if (/signature|verification|database/iu.test(stderr)) stderrClass = "signature";
+        else if (/^\s*bwrap:/imu.test(stderr)) stderrClass = "sandbox";
+        else if (/^\s*(?:libclamav|sigtool|clamscan|clamd|freshclam)[^\n]*:/imu.test(stderr))
+          stderrClass = "clamav";
         else stderrClass = "other";
       }
       resolvePromise({
