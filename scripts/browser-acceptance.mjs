@@ -2403,10 +2403,36 @@ try {
         const publicPage = await publicContext.newPage();
         observeBrowserPage(publicPage, 390);
         publicPage.setDefaultTimeout(45000);
-        await publicPage.goto("/stays/qa-stay", { waitUntil: "domcontentloaded" });
-        await publicPage.getByRole("button", { name: "Open unit gallery for QA unit" }).click();
+        await publicPage.goto("/stays/qa-stay", { waitUntil: "load" });
+        await publicPage.waitForLoadState("networkidle", { timeout: 10_000 });
+        const openUnitGallery = publicPage.getByRole("button", {
+          name: "Open unit gallery for QA unit",
+        });
+        await openUnitGallery.waitFor({ state: "visible" });
+        await openUnitGallery.click();
         const publicGallery = publicPage.getByRole("dialog");
-        await publicGallery.getByRole("heading", { name: "QA unit gallery" }).waitFor();
+        await publicGallery.waitFor({ state: "visible" });
+        const publicGalleryHeading = publicGallery.getByRole("heading", {
+          name: "QA unit gallery",
+        });
+        try {
+          await publicGalleryHeading.waitFor({ state: "visible", timeout: 10_000 });
+        } catch (error) {
+          const galleryState = await publicPage.evaluate(() => ({
+            dialogs: Array.from(document.querySelectorAll('[role="dialog"]')).map((dialog) => ({
+              visible: dialog.getBoundingClientRect().width > 0,
+              headings: Array.from(dialog.querySelectorAll("h1,h2,h3"))
+                .map((heading) => heading.textContent?.trim() ?? "")
+                .filter(Boolean),
+            })),
+            galleryButtons: Array.from(document.querySelectorAll("button[aria-label*='gallery']"))
+              .map((button) => button.getAttribute("aria-label"))
+              .filter(Boolean),
+          }));
+          throw new Error(
+            `Published unit gallery dialog heading was not available: ${JSON.stringify(galleryState)}; ${error instanceof Error ? error.message : "unknown browser error"}`,
+          );
+        }
         await publicGallery.getByRole("button", { name: "Next slide" }).click();
         await publicGallery.getByRole("button", { name: "Next slide" }).click();
         const publicVideo = publicGallery.getByLabel("Synthetic silent unit walkthrough");
