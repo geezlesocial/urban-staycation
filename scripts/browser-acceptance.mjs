@@ -883,6 +883,7 @@ try {
           new URL("../public/favicon.svg", import.meta.url),
         ),
         VIDEO_PUBLICATION_ENABLED: hardenedContract ? "true" : "false",
+        VIDEO_EXTERNAL_EMBED_ENABLED: hardenedContract ? "true" : "false",
         VIDEO_WORKER_FFMPEG_BUILD: hardenedContract ? "n9.1-69-g8cae55430e" : "",
         PROPERTY_MEDIA_UPLOAD_SIGNING_KEY: randomBytes(32).toString("base64url"),
         PROPERTY_UPLOADS_ENABLED: "true",
@@ -1532,6 +1533,11 @@ try {
           await panel.getByLabel("HTTPS media URL").count(),
           0,
           "Remote-import input must remain absent while its worker, schema, and network gates are closed.",
+        );
+        assert.equal(
+          (await fetch(baseURL + "/embed/videos/" + randomUUID())).status,
+          404,
+          "The first-party player stays unavailable without an enabled published asset.",
         );
       }
       if (path === "/admin/reports") {
@@ -2360,6 +2366,97 @@ try {
         await publicationControls.getByRole("button", { name: "Publish video" }).click();
         await publicationControls.getByText("Publication: published", { exact: true }).waitFor();
         const savedCaptionId = captionRows[0].id;
+        if (hardenedContract) {
+          step = "authorized branded external player and frame-origin policy";
+          const embedControls = publicationControls.getByRole("region", {
+            name: "External video embed settings",
+          });
+          await embedControls
+            .getByLabel("Allow the branded, watermarked player on approved domains")
+            .check();
+          await embedControls
+            .getByLabel("Approved external embed domains")
+            .fill("https://embed.partner.example.com");
+          await embedControls.getByRole("button", { name: "Save embed settings" }).click();
+          await embedControls.getByRole("button", { name: "Copy iframe code" }).waitFor();
+          const generatedEmbedCode = await embedControls
+            .getByLabel("Embeddable iframe code")
+            .innerText();
+          assert.match(generatedEmbedCode, /loading="lazy"/);
+          assert.match(generatedEmbedCode, /aspect-ratio:16\/9/);
+          assert.match(generatedEmbedCode, /strict-origin-when-cross-origin/);
+          const embedResponse = await fetch(baseURL + "/embed/videos/" + videoRow.id);
+          assert.equal(embedResponse.status, 200);
+          assert.match(
+            embedResponse.headers.get("content-security-policy") ?? "",
+            /frame-ancestors 'self' https:\/\/embed\.partner\.example\.com/,
+          );
+          const embedPolicy = embedResponse.headers.get("content-security-policy") ?? "";
+          assert.match(embedPolicy, /style-src 'nonce-[A-Za-z0-9+/]+=*'/);
+          assert.doesNotMatch(embedPolicy, /unsafe-inline/);
+          assert.match(embedResponse.headers.get("cache-control") ?? "", /no-store/);
+          const embedDocument = await embedResponse.text();
+          assert.match(embedDocument, /My Urban Staycation/);
+          assert.match(embedDocument, new RegExp("/captions/" + savedCaptionId));
+          assert.doesNotMatch(embedDocument, /video-original|storage\/v1\/object\/sign/i);
+          const firstPartyFrame = publicationControls.frameLocator(
+            'iframe[title="Preview of Synthetic silent unit walkthrough external player"]',
+          );
+          const embeddedPlayback = await verifyVideoPlaybackAndSeek(
+            firstPartyFrame.getByLabel("Synthetic silent unit walkthrough"),
+          );
+          assert(
+            embeddedPlayback.progressed && embeddedPlayback.seeked,
+            "The first-party player must play and seek the processed watermarked derivative.",
+          );
+          const partnerOriginPage = await page.context().newPage();
+          await partnerOriginPage.route("https://embed.partner.example.com/fixture", (route) =>
+            route.fulfill({
+              status: 200,
+              contentType: "text/html; charset=utf-8",
+              body: `<!doctype html><html><body><iframe title="Approved partner player" src="https://player.myurban.test/embed/videos/${videoRow.id}" allow="fullscreen; picture-in-picture" allowfullscreen></iframe></body></html>`,
+            }),
+          );
+          await partnerOriginPage.route("https://player.myurban.test/**", async (route) => {
+            const requested = new URL(route.request().url());
+            const headers = route.request().headers();
+            const upstream = await fetch(baseURL + requested.pathname + requested.search, {
+              headers: headers.range ? { range: headers.range } : {},
+            });
+            const responseHeaders = {};
+            for (const name of [
+              "accept-ranges",
+              "cache-control",
+              "content-length",
+              "content-range",
+              "content-security-policy",
+              "content-type",
+              "pragma",
+              "referrer-policy",
+              "x-content-type-options",
+            ]) {
+              const value = upstream.headers.get(name);
+              if (value) responseHeaders[name] = value;
+            }
+            await route.fulfill({
+              status: upstream.status,
+              headers: responseHeaders,
+              body: Buffer.from(await upstream.arrayBuffer()),
+            });
+          });
+          await partnerOriginPage.goto("https://embed.partner.example.com/fixture");
+          const approvedPartnerFrame = partnerOriginPage.frameLocator(
+            'iframe[title="Approved partner player"]',
+          );
+          const partnerPlayback = await verifyVideoPlaybackAndSeek(
+            approvedPartnerFrame.getByLabel("Synthetic silent unit walkthrough"),
+          );
+          assert(
+            partnerPlayback.progressed && partnerPlayback.seeked,
+            "The approved HTTPS partner origin must load and play the first-party watermarked player.",
+          );
+          await partnerOriginPage.close();
+        }
         const rangeResponse = await fetch(baseURL + "/api/public/videos/" + videoRow.id, {
           headers: { Range: "bytes=0-127" },
         });
@@ -2551,6 +2648,11 @@ try {
           (await fetch(baseURL + "/api/public/videos/" + videoRow.id)).status,
           404,
           "Atomic replacement must stop new access to the prior published video.",
+        );
+        assert.equal(
+          (await fetch(baseURL + "/embed/videos/" + videoRow.id)).status,
+          404,
+          "Atomic replacement must revoke new first-party embed documents for the previous video.",
         );
         assert.equal(
           (

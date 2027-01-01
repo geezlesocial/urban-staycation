@@ -14,12 +14,33 @@ describe("property media URL classification", () => {
     expect(propertyMedia("https://cdn.example.com/walkthrough.mp4?version=2").kind).toBe("video");
     expect(propertyMedia("https://youtu.be/abcDEF12345")).toEqual({
       kind: "embed",
+      provider: "youtube",
+      videoId: "abcDEF12345",
       src: "https://www.youtube-nocookie.com/embed/abcDEF12345",
     });
     expect(propertyMedia("https://vimeo.com/12345678")).toEqual({
       kind: "embed",
+      provider: "vimeo",
+      videoId: "12345678",
       src: "https://player.vimeo.com/video/12345678",
     });
+  });
+
+  it("accepts only exact provider hosts and provider-specific video paths", () => {
+    expect(propertyMedia("https://youtube.com.attacker.example/watch?v=abcDEF12345").kind).not.toBe(
+      "embed",
+    );
+    for (const value of [
+      "https://youtube.com/redirect?v=abcDEF12345",
+      "https://youtube.com/watch?v=short",
+      "https://youtube.com/watch?v=abcDEF12345&list=playlist",
+      "https://vimeo.com/channels/staffpicks/12345678",
+      "https://vimeo.com/12345678/secret-hash",
+      '<iframe src="https://youtube.com/embed/abcDEF12345"></iframe>',
+      "javascript:alert(1)",
+    ]) {
+      expect(propertyMedia(value), value).toEqual({ kind: "unavailable", src: "" });
+    }
   });
 
   it("fails closed for insecure, credential-bearing, loopback and nonstandard-port URLs", () => {

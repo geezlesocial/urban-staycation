@@ -35,6 +35,7 @@ import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authentic
 import { Route as AuthenticatedAdminSectionRouteImport } from './routes/_authenticated/admin/$section'
 import { Route as AuthenticatedAdminVendorApplicationsRouteImport } from './routes/_authenticated/admin/vendor-applications'
 import { Route as ApiInternalEmailWorkerRouteImport } from './routes/api/internal/email-worker'
+import { Route as EmbedVideosAssetIdRouteImport } from './routes/embed/videos/$assetId'
 import { Route as ApiPublicCmsMediaIdRouteImport } from './routes/api/public/cms-media/$id'
 import { Route as ApiPublicVideosAssetIdRouteImport } from './routes/api/public/videos/$assetId'
 import { Route as ApiPublicWebhooksPaymongoRouteImport } from './routes/api/public/webhooks/paymongo'
@@ -184,6 +185,11 @@ const ApiInternalEmailWorkerRoute = ApiInternalEmailWorkerRouteImport.update({
   path: '/api/internal/email-worker',
   getParentRoute: () => rootRouteImport,
 } as any)
+const EmbedVideosAssetIdRoute = EmbedVideosAssetIdRouteImport.update({
+  id: '/embed/videos/$assetId',
+  path: '/embed/videos/$assetId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicCmsMediaIdRoute = ApiPublicCmsMediaIdRouteImport.update({
   id: '/api/public/cms-media/$id',
   path: '/api/public/cms-media/$id',
@@ -261,6 +267,7 @@ export interface FileRoutesByFullPath {
   '/admin/$section': typeof AuthenticatedAdminSectionRoute
   '/admin/vendor-applications': typeof AuthenticatedAdminVendorApplicationsRoute
   '/api/internal/email-worker': typeof ApiInternalEmailWorkerRoute
+  '/embed/videos/$assetId': typeof EmbedVideosAssetIdRoute
   '/account/': typeof AuthenticatedAccountIndexRoute
   '/admin/': typeof AuthenticatedAdminIndexRoute
   '/api/public/cms-media/$id': typeof ApiPublicCmsMediaIdRoute
@@ -296,6 +303,7 @@ export interface FileRoutesByTo {
   '/admin/$section': typeof AuthenticatedAdminSectionRoute
   '/admin/vendor-applications': typeof AuthenticatedAdminVendorApplicationsRoute
   '/api/internal/email-worker': typeof ApiInternalEmailWorkerRoute
+  '/embed/videos/$assetId': typeof EmbedVideosAssetIdRoute
   '/account': typeof AuthenticatedAccountIndexRoute
   '/admin': typeof AuthenticatedAdminIndexRoute
   '/api/public/cms-media/$id': typeof ApiPublicCmsMediaIdRoute
@@ -334,6 +342,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/$section': typeof AuthenticatedAdminSectionRoute
   '/_authenticated/admin/vendor-applications': typeof AuthenticatedAdminVendorApplicationsRoute
   '/api/internal/email-worker': typeof ApiInternalEmailWorkerRoute
+  '/embed/videos/$assetId': typeof EmbedVideosAssetIdRoute
   '/_authenticated/account/': typeof AuthenticatedAccountIndexRoute
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
   '/api/public/cms-media/$id': typeof ApiPublicCmsMediaIdRoute
@@ -372,6 +381,7 @@ export interface FileRouteTypes {
     | '/admin/$section'
     | '/admin/vendor-applications'
     | '/api/internal/email-worker'
+    | '/embed/videos/$assetId'
     | '/account/'
     | '/admin/'
     | '/api/public/cms-media/$id'
@@ -407,6 +417,7 @@ export interface FileRouteTypes {
     | '/admin/$section'
     | '/admin/vendor-applications'
     | '/api/internal/email-worker'
+    | '/embed/videos/$assetId'
     | '/account'
     | '/admin'
     | '/api/public/cms-media/$id'
@@ -444,6 +455,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/$section'
     | '/_authenticated/admin/vendor-applications'
     | '/api/internal/email-worker'
+    | '/embed/videos/$assetId'
     | '/_authenticated/account/'
     | '/_authenticated/admin/'
     | '/api/public/cms-media/$id'
@@ -471,6 +483,7 @@ export interface RootRouteChildren {
   PagesSlugRoute: typeof PagesSlugRoute
   StaysSlugRoute: typeof StaysSlugRoute
   ApiInternalEmailWorkerRoute: typeof ApiInternalEmailWorkerRoute
+  EmbedVideosAssetIdRoute: typeof EmbedVideosAssetIdRoute
   ApiPublicCmsMediaIdRoute: typeof ApiPublicCmsMediaIdRoute
   ApiPublicVideosAssetIdRoute: typeof ApiPublicVideosAssetIdRouteWithChildren
   ApiPublicWebhooksPaymongoRoute: typeof ApiPublicWebhooksPaymongoRoute
@@ -664,6 +677,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiInternalEmailWorkerRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/embed/videos/$assetId': {
+      id: '/embed/videos/$assetId'
+      path: '/embed/videos/$assetId'
+      fullPath: '/embed/videos/$assetId'
+      preLoaderRoute: typeof EmbedVideosAssetIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/cms-media/$id': {
       id: '/api/public/cms-media/$id'
       path: '/api/public/cms-media/$id'
@@ -818,6 +838,7 @@ const rootRouteChildren: RootRouteChildren = {
   PagesSlugRoute: PagesSlugRoute,
   StaysSlugRoute: StaysSlugRoute,
   ApiInternalEmailWorkerRoute: ApiInternalEmailWorkerRoute,
+  EmbedVideosAssetIdRoute: EmbedVideosAssetIdRoute,
   ApiPublicCmsMediaIdRoute: ApiPublicCmsMediaIdRoute,
   ApiPublicVideosAssetIdRoute: ApiPublicVideosAssetIdRouteWithChildren,
   ApiPublicWebhooksPaymongoRoute: ApiPublicWebhooksPaymongoRoute,

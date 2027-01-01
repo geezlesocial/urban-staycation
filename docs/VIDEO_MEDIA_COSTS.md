@@ -60,6 +60,32 @@ and retention change this amount.
 ### Remote-import capacity boundary
 
 F.1 enforces 25 MiB per video source and 5 MiB per image source; sanitized images remain at or below 5 MiB. The durable queue caps live leases at two globally and retries at five. These are application limits, not measured throughput or cost results. No end-to-end throughput, peak worker memory, provider egress, or real workload storage amplification has been measured. Each accepted video retains a private original and later receives the existing E.2 derivatives, so future storage models must include both. The import worker has no persistent deployment, and the required egress firewall, CPU/memory/temp-space limits and service budget remain unverified. Use these ceilings as abuse-control bounds, not a capacity forecast.
+
+### F.2 external player and remote-import accounting
+
+F.1 imports consume outbound bytes up to the enforced per-file ceilings, plus
+temporary decode/re-encode space and the canonical stored object. Video imports
+then enter the existing processing queue, which retains the private original
+and creates the E.2 WebM, poster and thumbnail derivatives. Rejected, cancelled,
+partial and retry paths must be included in any real workload measurement; no
+F.1 throughput, egress, worker peak-memory or storage-amplification forecast is
+available from the small synthetic fixtures.
+
+The F.2 first-party player serves HTML/config, poster, caption and the existing
+watermarked derivative through the current no-store application proxy. These
+bytes add origin and network egress per playback; disabling shared caching can
+increase repeated origin reads. The player does not create a second video copy.
+YouTube/Vimeo media stays at the provider and loads only after the viewer selects
+the player, so that media bandwidth is provider-side; provider behavior, terms
+and their own privacy controls continue to apply. No provider API, paid plan,
+CDN or external billing integration is enabled.
+
+The application limiter is process-local and cannot establish a deployment-wide
+quota. The feature gate remains off. Before any persistent use, measure actual
+viewer requests and byte ranges, use an ingress that strips and sets the
+configured trusted client-IP header, and add a distributed edge rate limit,
+egress monitoring, storage quotas and alerting. No performance or cost claim is
+made from current CI runs, and no paid infrastructure is approved.
 ## Architecture decision
 
 ### Synthetic processing benchmark

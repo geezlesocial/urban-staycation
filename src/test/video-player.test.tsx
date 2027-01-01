@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { VideoPlayer } from "@/components/media/VideoPlayer";
+import { PropertyMedia } from "@/components/stays/PropertyMedia";
 
 describe("VideoPlayer", () => {
   afterEach(() => vi.restoreAllMocks());
@@ -59,5 +60,17 @@ describe("VideoPlayer", () => {
     expect(screen.getByText(/autoplay paused for reduced motion/)).toBeInTheDocument();
     fireEvent.error(screen.getByLabelText("Unsupported walkthrough"));
     expect(screen.getByRole("alert")).toHaveTextContent(/could not be played on this device/i);
+  });
+
+  it("does not contact an approved third-party player until the user requests it", () => {
+    const { container } = render(
+      <PropertyMedia src="https://youtu.be/abcDEF12345" alt="Synthetic property walkthrough" />,
+    );
+    expect(container.querySelector("iframe")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /load youtube player/i }));
+    const frame = container.querySelector("iframe");
+    expect(frame?.src).toBe("https://www.youtube-nocookie.com/embed/abcDEF12345");
+    expect(frame?.getAttribute("allow")).toBe("encrypted-media; picture-in-picture; fullscreen");
+    expect(frame?.getAttribute("referrerpolicy")).toBe("strict-origin-when-cross-origin");
   });
 });

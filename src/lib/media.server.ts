@@ -1,4 +1,5 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import { isIP } from "node:net";
 import { createClient } from "@supabase/supabase-js";
 import sharp from "sharp";
 import { z } from "zod";
@@ -8,7 +9,7 @@ import { includeDemoData } from "./env.server";
 import { publicClient } from "./supabase-public.server";
 import { imageType } from "./messages";
 import { propertyImageMetadataError } from "./property-upload-policy";
-import { limitActions, securityEvent } from "./policy.server";
+import { createLimiter, limitActions, securityEvent } from "./policy.server";
 import { isServiceRoleSupabaseKey } from "./supabase-key";
 import {
   issueMediaUploadTicket,
@@ -25,9 +26,12 @@ import {
   type VideoUploadMimeType,
 } from "./video-media-policy";
 import { maximumWebVttBytes, validateWebVtt } from "./video-captions";
+import { validateVideoEmbedOrigins } from "./video-embed-policy";
 
 const maxImagePixels = 25_000_000;
 const maxImageDimension = 8192;
+const externalEmbedDocumentLimiter = createLimiter(8192);
+const externalEmbedMediaLimiter = createLimiter(8192);
 const allowedPropertyBucketMimeTypes = [
   "image/jpeg",
   "image/png",
@@ -256,6 +260,46 @@ function videoProcessingWorkerAvailable() {
 
 function videoPublicationEnabled() {
   return propertyMediaServerReady() && process.env["VIDEO_PUBLICATION_ENABLED"] === "true";
+}
+
+function externalVideoEmbeddingEnabled() {
+  const trustedProxyConfigured = ["cf-connecting-ip", "x-real-ip"].includes(
+    process.env["VIDEO_EMBED_TRUSTED_CLIENT_IP_HEADER"]?.toLowerCase() ?? "",
+  );
+  return (
+    videoPublicationEnabled() &&
+    process.env["VIDEO_EXTERNAL_EMBED_ENABLED"] === "true" &&
+    (process.env["URBAN_ENV"] === "test" || trustedProxyConfigured)
+  );
+}
+
+function externalEmbedClientKey(request: Request) {
+  if (process.env["URBAN_ENV"] === "test") return "isolated-browser-test";
+  const header = process.env["VIDEO_EMBED_TRUSTED_CLIENT_IP_HEADER"]?.toLowerCase();
+  if (header !== "cf-connecting-ip" && header !== "x-real-ip") return null;
+  const address = request.headers.get(header)?.trim();
+  return address && isIP(address) ? address : null;
+}
+
+function enforceExternalEmbedRateLimit(
+  request: Request,
+  limiter: (key: string, limit: number) => boolean,
+  limit: number,
+) {
+  const clientKey = externalEmbedClientKey(request);
+  if (!clientKey)
+    return new Response(null, {
+      status: 503,
+      headers: { "Cache-Control": "private, no-store", "Retry-After": "60" },
+    });
+  if (!limiter(clientKey, limit)) {
+    securityEvent("rate_limit", "video_external_embed");
+    return new Response(null, {
+      status: 429,
+      headers: { "Cache-Control": "private, no-store", "Retry-After": "60" },
+    });
+  }
+  return null;
 }
 
 async function videoBucketReady() {
@@ -905,6 +949,14 @@ export async function publicVideoDerivative(
     .object({ assetId: z.uuid(), variant: z.enum(["poster", "thumbnail"]).optional() })
     .safeParse(params);
   if (!parsed.success || !videoPublicationEnabled()) return new Response(null, { status: 404 });
+  if (externalVideoEmbeddingEnabled()) {
+    const rateLimitResponse = enforceExternalEmbedRateLimit(
+      request,
+      externalEmbedMediaLimiter,
+      process.env["URBAN_ENV"] === "test" ? 600 : 300,
+    );
+    if (rateLimitResponse) return rateLimitResponse;
+  }
   const variant =
     forcedVariant ??
     (parsed.data.variant === "poster"
@@ -922,9 +974,17 @@ export async function publicVideoDerivative(
   }
 }
 
-export async function publicVideoCaption(params: unknown) {
+export async function publicVideoCaption(params: unknown, request: Request) {
   const parsed = z.object({ assetId: z.uuid(), trackId: z.uuid() }).safeParse(params);
   if (!parsed.success || !videoPublicationEnabled()) return new Response(null, { status: 404 });
+  if (externalVideoEmbeddingEnabled()) {
+    const rateLimitResponse = enforceExternalEmbedRateLimit(
+      request,
+      externalEmbedMediaLimiter,
+      process.env["URBAN_ENV"] === "test" ? 600 : 300,
+    );
+    if (rateLimitResponse) return rateLimitResponse;
+  }
   try {
     const rows = z
       .array(
@@ -951,6 +1011,176 @@ export async function publicVideoCaption(params: unknown) {
         "Referrer-Policy": "no-referrer",
         "X-Content-Type-Options": "nosniff",
         "Content-Security-Policy": "default-src 'none'",
+      },
+    });
+  } catch {
+    return new Response(null, { status: 404, headers: { "Cache-Control": "private, no-store" } });
+  }
+}
+
+const videoEmbedAdminConfigSchema = z.object({
+  asset_id: z.uuid(),
+  property_id: z.uuid(),
+  unit_id: z.uuid().nullable(),
+  title: z.string().min(1).max(180),
+  publication_status: z.string(),
+  processing_status: z.string(),
+  watermark_verified: z.boolean(),
+  external_embed_enabled: z.boolean(),
+  frame_origins: z.array(z.string().max(320)).max(50),
+  updated_at: z.iso.datetime({ offset: true }),
+});
+
+export async function getVideoExternalEmbedConfig(caller: Caller, input: unknown) {
+  await requireStaff(caller, "properties");
+  requireFreshAal2(caller);
+  if (!externalVideoEmbeddingEnabled()) return { available: false as const };
+  const request = z.object({ assetId: z.uuid() }).parse(input);
+  const rows = z
+    .array(videoEmbedAdminConfigSchema)
+    .max(1)
+    .parse(
+      await trustedVideoRpc("media_video_embedding_staff_config", {
+        p_actor: caller.userId,
+        p_asset: request.assetId,
+      }),
+    );
+  const row = rows[0];
+  if (!row) throw new Error("The selected video is not available for embedding settings.");
+  return {
+    available: true as const,
+    assetId: row.asset_id,
+    propertyId: row.property_id,
+    unitId: row.unit_id,
+    title: row.title,
+    publicationStatus: row.publication_status,
+    processingStatus: row.processing_status,
+    watermarkVerified: row.watermark_verified,
+    enabled: row.external_embed_enabled,
+    origins: row.frame_origins,
+    updatedAt: row.updated_at,
+  };
+}
+
+export async function updateVideoExternalEmbedConfig(caller: Caller, input: unknown) {
+  await requireStaff(caller, "properties");
+  requireFreshAal2(caller);
+  if (!externalVideoEmbeddingEnabled()) throw new Error("External video embedding is not enabled.");
+  const request = z
+    .object({
+      assetId: z.uuid(),
+      expectedUpdatedAt: z.iso.datetime({ offset: true }),
+      enabled: z.boolean(),
+      origins: z.array(z.string()).max(50),
+    })
+    .parse(input);
+  const origins = validateVideoEmbedOrigins(request.origins);
+  limitActions("mutation", caller.userId, 12, "video-external-embedding");
+  const rows = z
+    .array(
+      z.object({
+        updated_at: z.iso.datetime({ offset: true }),
+        external_embed_enabled: z.boolean(),
+        frame_origins: z.array(z.string()).max(50),
+      }),
+    )
+    .length(1)
+    .parse(
+      await trustedVideoRpc("media_video_embedding_update", {
+        p_actor: caller.userId,
+        p_asset: request.assetId,
+        p_expected_updated_at: request.expectedUpdatedAt,
+        p_enabled: request.enabled,
+        p_frame_origins: origins,
+      }),
+    );
+  securityEvent("staff_write", "video_external_embedding_updated");
+  return {
+    updatedAt: rows[0]!.updated_at,
+    enabled: rows[0]!.external_embed_enabled,
+    origins: rows[0]!.frame_origins,
+  };
+}
+
+const publicVideoEmbedConfigSchema = z.object({
+  asset_id: z.uuid(),
+  title: z.string().min(1).max(180),
+  description: z.string().max(2000),
+  property_slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+  muted_autoplay: z.boolean(),
+  frame_origins: z.array(z.string().max(320)).min(1).max(50),
+  poster_ready: z.boolean(),
+  caption_tracks: z
+    .array(
+      z.object({
+        track_id: z.uuid(),
+        language_tag: z.string().regex(/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/),
+        label: z.string().min(1).max(80),
+        is_default: z.boolean(),
+      }),
+    )
+    .max(16),
+});
+
+function escapeEmbedHtml(value: string) {
+  return value.replace(/[&<>"']/g, (character) => {
+    switch (character) {
+      case "&":
+        return "&amp;";
+      case "<":
+        return "&lt;";
+      case ">":
+        return "&gt;";
+      case '"':
+        return "&quot;";
+      default:
+        return "&#39;";
+    }
+  });
+}
+
+export async function publicVideoEmbed(params: unknown, request: Request) {
+  const parsed = z.object({ assetId: z.uuid() }).safeParse(params);
+  if (!parsed.success || !externalVideoEmbeddingEnabled())
+    return new Response(null, { status: 404 });
+  const rateLimitResponse = enforceExternalEmbedRateLimit(
+    request,
+    externalEmbedDocumentLimiter,
+    process.env["URBAN_ENV"] === "test" ? 600 : 60,
+  );
+  if (rateLimitResponse) return rateLimitResponse;
+  try {
+    const rows = z
+      .array(publicVideoEmbedConfigSchema)
+      .max(1)
+      .parse(
+        await trustedVideoRpc("media_video_public_embed_config", { p_asset: parsed.data.assetId }),
+      );
+    const row = rows[0];
+    if (!row) return new Response(null, { status: 404 });
+    const origins = validateVideoEmbedOrigins(row.frame_origins);
+    const assetId = row.asset_id;
+    const title = escapeEmbedHtml(row.title);
+    const description = escapeEmbedHtml(row.description);
+    const captionTracks = row.caption_tracks
+      .map(
+        (track) =>
+          `<track kind="captions" src="/api/public/videos/${assetId}/captions/${track.track_id}" srclang="${escapeEmbedHtml(track.language_tag)}" label="${escapeEmbedHtml(track.label)}"${track.is_default ? " default" : ""}>`,
+      )
+      .join("");
+    const nonce = randomBytes(18).toString("base64");
+    const autoplay = row.muted_autoplay
+      ? `<script nonce="${nonce}">(()=>{const v=document.querySelector('video');if(v&&!matchMedia('(prefers-reduced-motion: reduce)').matches){void v.play().catch(()=>{})}})()</script>`
+      : "";
+    const body = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · My Urban Staycation</title><style nonce="${nonce}">html,body{margin:0;background:#0d2942;color:#f8f6f1;font:16px system-ui,sans-serif}main{padding:8px}.frame{position:relative;aspect-ratio:16/9;background:#0d2942;min-width:200px;min-height:200px}video{width:100%;height:100%;object-fit:contain;background:#071b2d}.brand{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 2px}.brand a{color:#edc779;text-decoration:underline}.description{font-size:.875rem;color:#e8e5df;margin:4px 2px}</style></head><body><main><div class="frame"><video controls playsinline preload="metadata"${row.muted_autoplay ? " muted" : ""}${row.poster_ready ? ` poster="/api/public/videos/${assetId}/poster"` : ""} aria-label="${title}"><source src="/api/public/videos/${assetId}" type="video/webm">${captionTracks}Your browser does not support HTML video.</video></div><div class="brand"><strong>My Urban Staycation</strong><a href="/stays/${row.property_slug}" target="_blank" rel="noopener noreferrer">View this stay</a></div>${description ? `<p class="description">${description}</p>` : ""}</main>${autoplay}</body></html>`;
+    return new Response(body, {
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "private, no-store, max-age=0",
+        Pragma: "no-cache",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": `default-src 'none'; media-src 'self'; img-src 'self'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; frame-ancestors 'self' ${origins.join(" ")}; base-uri 'none'; form-action 'none'; object-src 'none'`,
       },
     });
   } catch {

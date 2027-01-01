@@ -317,7 +317,8 @@ export function UnitGalleryEditor({ unitId, propertyId }: { unitId: string; prop
         <h4 className="font-semibold">Unit images</h4>
         <p className="text-xs text-muted-foreground">
           Images attached here describe this unit. Same-property assets can be reused without
-          copying bytes. Video and external imports are not available.
+          copying bytes. Video uploads and URL imports are managed separately through the shared
+          Media Library and remain behind their existing storage and processing gates.
         </p>
       </header>
       <VideoUploadPanel propertyId={propertyId} unitId={unitId} />

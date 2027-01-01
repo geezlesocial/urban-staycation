@@ -28,6 +28,8 @@ import {
   unpublishPropertyVideo,
   replacePropertyVideo,
   adminVideoPlaybackUrl,
+  getVideoExternalEmbedConfig,
+  updateVideoExternalEmbedConfig,
 } from "./media.server";
 import { reportFilter } from "./reports";
 import { report } from "./reports.server";
@@ -240,6 +242,21 @@ export const getAdminVideoPlaybackUrlFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(z.object({ assetId: z.uuid() }))
   .handler(({ context, data }) => adminVideoPlaybackUrl(context, data));
+export const getVideoExternalEmbedConfigFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(z.object({ assetId: z.uuid() }))
+  .handler(({ context, data }) => getVideoExternalEmbedConfig(context, data));
+export const updateVideoExternalEmbedConfigFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    z.object({
+      assetId: z.uuid(),
+      expectedUpdatedAt: z.iso.datetime({ offset: true }),
+      enabled: z.boolean(),
+      origins: z.array(z.string().trim().min(1).max(320)).max(50),
+    }),
+  )
+  .handler(({ context, data }) => updateVideoExternalEmbedConfig(context, data));
 
 export const getStaff = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -6,12 +6,14 @@ import { Input } from "@/components/ui/input";
 import { VideoPlayer } from "@/components/media/VideoPlayer";
 import {
   getAdminVideoPlaybackUrlFn,
+  getVideoExternalEmbedConfigFn,
   getVideoCaptionTracksFn,
   publishPropertyVideoFn,
   removeVideoCaptionFn,
   replacePropertyVideoFn,
   saveVideoCaptionFn,
   unpublishPropertyVideoFn,
+  updateVideoExternalEmbedConfigFn,
 } from "@/lib/admin.functions";
 
 type VideoItem = {
@@ -55,6 +57,8 @@ export function VideoPublicationControls({
   const [isDefault, setIsDefault] = useState(false);
   const [mutedAutoplay, setMutedAutoplay] = useState(item.muted_autoplay);
   const [replacementAssetId, setReplacementAssetId] = useState("");
+  const [externalEmbedEnabled, setExternalEmbedEnabled] = useState(false);
+  const [externalEmbedOrigins, setExternalEmbedOrigins] = useState("");
   const [replaceTrack, setReplaceTrack] = useState<{
     id: string;
     version: number;
@@ -68,11 +72,25 @@ export function VideoPublicationControls({
     enabled: enabled && item.processing_status === "ready",
     retry: false,
   });
+  const embedConfig = useQuery({
+    queryKey: ["video-external-embed", item.asset_id],
+    queryFn: () => getVideoExternalEmbedConfigFn({ data: { assetId: item.asset_id } }),
+    enabled: enabled && item.processing_status === "ready",
+    retry: false,
+  });
+
+  useEffect(() => {
+    if (embedConfig.data?.available) {
+      setExternalEmbedEnabled(embedConfig.data.enabled);
+      setExternalEmbedOrigins(embedConfig.data.origins.join("\n"));
+    }
+  }, [embedConfig.data]);
 
   async function refresh() {
     await Promise.all([
       cache.invalidateQueries({ queryKey: ["video-caption-tracks", item.asset_id] }),
       cache.invalidateQueries({ queryKey: ["property-videos", propertyId] }),
+      cache.invalidateQueries({ queryKey: ["video-external-embed", item.asset_id] }),
     ]);
   }
 
@@ -196,6 +214,54 @@ export function VideoPublicationControls({
       toast.error(
         "Video replacement failed or either version changed. Refresh before trying again.",
       );
+    }
+  }
+
+  async function saveExternalEmbedSettings() {
+    if (!embedConfig.data?.available) return;
+    const origins = externalEmbedOrigins
+      .split(/\r?\n/)
+      .map((origin) => origin.trim())
+      .filter(Boolean);
+    try {
+      await updateVideoExternalEmbedConfigFn({
+        data: {
+          assetId: item.asset_id,
+          expectedUpdatedAt: embedConfig.data.updatedAt,
+          enabled: externalEmbedEnabled,
+          origins,
+        },
+      });
+      toast.success(
+        externalEmbedEnabled
+          ? "External player enabled for the approved domains."
+          : "External player access revoked.",
+      );
+      await refresh();
+    } catch {
+      toast.error(
+        "Embedding settings were not saved. Check exact HTTPS origins, publication status, watermark verification, and the video version.",
+      );
+      await refresh();
+    }
+  }
+
+  function embedCode() {
+    if (!embedConfig.data?.available || !embedConfig.data.enabled || typeof window === "undefined")
+      return "";
+    const title = `${item.title} · My Urban Staycation`.replace(/[&<>"']/g, "");
+    const source = `${window.location.origin}/embed/videos/${item.asset_id}`;
+    return `<iframe src="${source}" title="${title}" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="fullscreen; picture-in-picture" allowfullscreen width="1280" height="720" style="display:block;width:100%;aspect-ratio:16/9;height:auto;border:0"></iframe>`;
+  }
+
+  async function copyEmbedCode() {
+    const code = embedCode();
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      toast.success("Embed code copied.");
+    } catch {
+      toast.error("Clipboard access is unavailable. Select and copy the displayed code.");
     }
   }
 
@@ -429,6 +495,93 @@ export function VideoPublicationControls({
           Muted autoplay is {item.muted_autoplay ? "enabled" : "disabled"}; playback still respects
           reduced-motion and browser policy.
         </p>
+      )}
+      {item.processing_status === "ready" && item.publication_status === "published" && (
+        <div
+          role="region"
+          className="grid gap-2 rounded-md border p-3"
+          aria-label="External video embed settings"
+        >
+          <h5 className="text-sm font-medium">My Urban Staycation external player</h5>
+          {embedConfig.isError ? (
+            <p role="alert" className="text-sm text-destructive">
+              External embed settings could not be loaded.
+            </p>
+          ) : embedConfig.data?.available === false ? (
+            <p className="text-sm text-muted-foreground">
+              External embedding is disabled by the deployment security gate.
+            </p>
+          ) : embedConfig.isPending ? (
+            <p className="text-sm text-muted-foreground">Loading secure embed settings…</p>
+          ) : embedConfig.data?.available ? (
+            <>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={externalEmbedEnabled}
+                  onChange={(event) => setExternalEmbedEnabled(event.currentTarget.checked)}
+                  disabled={!item.watermark_verified}
+                />
+                Allow the branded, watermarked player on approved domains
+              </label>
+              <label className="grid gap-1 text-xs">
+                Approved HTTPS site origins, one per line (exact origin; no path or wildcard)
+                <textarea
+                  className="min-h-24 rounded-md border bg-background p-2 text-sm"
+                  value={externalEmbedOrigins}
+                  onChange={(event) => setExternalEmbedOrigins(event.currentTarget.value)}
+                  placeholder="https://partner.example.com"
+                  maxLength={16000}
+                  aria-label="Approved external embed domains"
+                />
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => void saveExternalEmbedSettings()}
+                  disabled={!item.watermark_verified || !embedConfig.data.updatedAt}
+                >
+                  Save embed settings
+                </Button>
+                {embedConfig.data.enabled && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void copyEmbedCode()}
+                  >
+                    Copy iframe code
+                  </Button>
+                )}
+              </div>
+              {embedConfig.data.enabled && (
+                <>
+                  <pre
+                    className="overflow-x-auto rounded bg-muted p-2 text-xs"
+                    aria-label="Embeddable iframe code"
+                  >
+                    <code>{embedCode()}</code>
+                  </pre>
+                  <iframe
+                    className="aspect-video w-full rounded-md border"
+                    src={`/embed/videos/${item.asset_id}`}
+                    title={`Preview of ${item.title} external player`}
+                    loading="lazy"
+                    allow="fullscreen; picture-in-picture"
+                    allowFullScreen
+                    referrerPolicy="strict-origin-when-cross-origin"
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Playback and captions use the verified watermarked derivatives. Unpublishing the
+                    video or property, deactivating its unit, or disabling embedding makes this
+                    player unavailable. Previously downloaded media cannot be revoked.
+                  </p>
+                </>
+              )}
+            </>
+          ) : null}
+        </div>
       )}
       {item.publication_status === "archived" && (
         <p className="text-xs text-muted-foreground">
