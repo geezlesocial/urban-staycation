@@ -6,6 +6,7 @@ import type { PrivateAttachmentMimeType } from "./private-attachment-policy";
 import type { PrivateAttachmentScanner } from "./private-attachments.server";
 
 type ProcessResult = { code: number | null; signal: NodeJS.Signals | null };
+type SafeStderrClass = "empty" | "filesystem" | "signature" | "other";
 type SignatureDatabase = {
   identity: string;
   updatedAt: Date;
@@ -33,8 +34,9 @@ function runBounded(
     databasePath: string;
     scratch: string;
     sandbox?: boolean;
+    captureStderrClass?: boolean;
   },
-): Promise<{ result: ProcessResult; stdout: string }> {
+): Promise<{ result: ProcessResult; stdout: string; stderrClass?: SafeStderrClass }> {
   return new Promise((resolvePromise, reject) => {
     const sandboxArgs = [
       "--die-with-parent",
@@ -102,6 +104,7 @@ function runBounded(
       },
     );
     let stdout = "";
+    let stderr = "";
     let outputBytes = 0;
     let settled = false;
     const killTree = () => {
@@ -133,7 +136,9 @@ function runBounded(
         return;
       }
       if (isStdout) stdout += chunk.toString();
-      // Scanner output can contain filenames and signature labels. Discard stderr.
+      else if (options.captureStderrClass) stderr += chunk.toString();
+      // Scanner output can contain filenames and signature labels. Only an
+      // allowlisted failure class is returned for the signature-tool preflight.
     };
     child.stdout.on("data", (chunk: Buffer | string) => consume(chunk, true));
     child.stderr.on("data", (chunk: Buffer | string) => consume(chunk, false));
@@ -142,7 +147,23 @@ function runBounded(
       if (settled) return;
       settled = true;
       clearTimeout(timeout);
-      resolvePromise({ result: { code, signal }, stdout });
+      let stderrClass: SafeStderrClass | undefined;
+      if (options.captureStderrClass) {
+        if (!stderr.trim()) stderrClass = "empty";
+        else if (
+          /permission denied|no such file|cannot open|can't open|failed to open|not found/iu.test(
+            stderr,
+          )
+        )
+          stderrClass = "filesystem";
+        else if (/signature|verification|database/iu.test(stderr)) stderrClass = "signature";
+        else stderrClass = "other";
+      }
+      resolvePromise({
+        result: { code, signal },
+        stdout,
+        ...(stderrClass ? { stderrClass } : {}),
+      });
     });
   });
 }
@@ -205,9 +226,17 @@ async function databaseInfo(
         timeoutMs: 10_000,
         databasePath,
         scratch,
+        captureStderrClass: true,
       },
     );
-    if (run.result.code !== 0 || run.result.signal) throw new Error("signature_database_invalid");
+    if (run.result.code !== 0 || run.result.signal) {
+      const status = run.result.signal
+        ? `signal_${run.result.signal.toLowerCase()}`
+        : `exit_${run.result.code ?? "unknown"}`;
+      throw new Error(
+        `signature_database_invalid_${name}_${status}_${run.stderrClass ?? "unknown"}`,
+      );
+    }
     const parsed = parseSignatureInfo(run.stdout);
     versions.push(`${name}-${parsed.version}`);
     if (name === "daily") dailyUpdatedAt = parsed.updatedAt;
