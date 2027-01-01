@@ -172,6 +172,21 @@ scan_tmp="${RUNNER_TEMP:-/tmp}/urban-private-attachment-scan"
 sudo install -d -o "$(id -un)" -g "$(id -gn)" -m 0700 "$scan_tmp"
 [[ "$(stat -c '%a' "$scan_tmp")" == 700 ]]
 
+# Compare the exact per-scan child-directory bind and Node-compatible spawn
+# path under both supported CI runtimes. The probe prints status classes only.
+if node scripts/clamav-spawn-runtime-probe.mjs /usr/bin/bwrap "$sigtool_bin" "$db_dir" "$scan_tmp"; then
+  node_spawn_probe_status=0
+else
+  node_spawn_probe_status=$?
+fi
+if bun scripts/clamav-spawn-runtime-probe.mjs /usr/bin/bwrap "$sigtool_bin" "$db_dir" "$scan_tmp"; then
+  bun_spawn_probe_status=0
+else
+  bun_spawn_probe_status=$?
+fi
+printf 'ClamAV child-spawn comparison complete: node=%s bun=%s\n' \
+  "$node_spawn_probe_status" "$bun_spawn_probe_status"
+
 # Exercise the same read-only signature inspection under the exact Bubblewrap
 # filesystem and environment used by the application. This keeps CI failures
 # actionable without logging scanner output or changing the application’s
