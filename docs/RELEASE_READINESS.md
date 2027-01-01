@@ -1,8 +1,8 @@
 # Release readiness
 
-## Milestone E.3 — implementation pending exact-head CI
+## Milestone E.3 — accepted in isolated synthetic CI (2027-01-01)
 
-Proposal 041 and E.3 routes/UI are not accepted until required Linux and Windows exact-head Actions pass. Disposable scope covers responsive native playback, captions, private AAL2 preview, watermarked publication/replacement and published-only range delivery. Archive retains bytes; reference-safe permanent video purge is missing. Apple physical-device playback is not tested. Persistent preview, hosted activation, production and provider operations remain NO-GO; readiness flags remain unchanged.
+Proposal 041 and E.3 routes/UI passed required Linux and Windows exact-head Actions in [run 53075773997](https://github.com/geezlesocial/urban-staycation/actions/runs/53075773997) at `df21bbf5e0483300c4a6591418d5db47de0c32cc`. Disposable scope covers responsive playback, captions, private AAL2 preview, permanent watermarking, publication/replacement, byte-range delivery and unpublish revocation. Archive retains bytes; reference-safe permanent video purge is missing. Apple physical-device playback is not tested. Persistent preview, hosted activation, production and provider operations remain NO-GO; readiness flags remain unchanged.
 
 ## Milestone E.1 — private video intake (accepted in isolated synthetic development, 2026-12-31)
 
@@ -12,7 +12,7 @@ Operator-provided exact-head run `52882321241` passed E.1 at commit `b9592618f6d
 
 ## Milestone E.2 — private video inspection and derivative processing (accepted in isolated synthetic CI, 2027-01-01)
 
-Proposal 040 reuses the E.1 queue and canonical catalog. Exact-head run [53019931288](https://github.com/geezlesocial/urban-staycation/actions/runs/53019931288) passed Linux and Windows jobs at commit `cc11c0776cc73784cc368a9154c6ac34dafea2b6`. It covered pinned FFprobe/FFmpeg inspection and decoding, private WebM/JPEG derivative output and integrity, the disposable PostgreSQL contract, application/native builds, browser processing and persistence after refresh, and private-object authorization. This is isolated synthetic acceptance only. Persistent preview, hosted services and production remain NO-GO; the upload/worker gates and readiness flags remain disabled. Playback, captions, permanent watermarking and publication are E.3 scope.
+Proposal 040 reuses the E.1 queue and canonical catalog. Exact-head run [53019931288](https://github.com/geezlesocial/urban-staycation/actions/runs/53019931288) passed Linux and Windows jobs at commit `cc11c0776cc73784cc368a9154c6ac34dafea2b6`. It covered pinned FFprobe/FFmpeg inspection and decoding, private WebM/JPEG derivative output and integrity, the disposable PostgreSQL contract, application/native builds, browser processing and persistence after refresh, and private-object authorization. This is isolated synthetic acceptance only. Persistent preview, hosted services and production remain NO-GO; the upload/worker gates and readiness flags remain disabled. Playback, captions, permanent watermarking and publication subsequently passed E.3 in exact-head run [53075773997](https://github.com/geezlesocial/urban-staycation/actions/runs/53075773997).
 
 The current provider cost snapshot and exclusions are recorded in [VIDEO_MEDIA_COSTS.md](VIDEO_MEDIA_COSTS.md). Pricing is not deployment approval.
 
@@ -34,7 +34,8 @@ synthetic development is the only intended GO. Hosted authorization, persistent
 preview media activation and production remain NO-GO. E.1 private video intake
 and E.2 private inspection/derivative processing are tracked above. Remote
 imports and operational attachments remain unimplemented; public playback,
-captions, permanent watermarking and publication require E.3 acceptance.
+captions, permanent watermarking and publication passed E.3 in exact-head run
+`53075773997` at commit `df21bbf5e0483300c4a6591418d5db47de0c32cc`.
 
 ## Milestone C centralized media library — image inventory increment
 
