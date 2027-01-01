@@ -27,6 +27,7 @@ import { CurrencyRates } from "@/components/admin/CurrencyRates";
 import { ContentManager } from "@/components/admin/ContentManager";
 import { MediaLibraryDashboard } from "@/components/admin/MediaLibraryDashboard";
 import { RefundReviewQueue } from "@/components/admin/RefundReviewQueue";
+import { OperationalAttachments } from "@/components/private/OperationalAttachments";
 import type { OperationsScheduleEntry } from "@/lib/admin-operations-schedule";
 import {
   emailTemplateVariables,
@@ -894,6 +895,11 @@ function UnitOperationsQueue({
                   {request.status.replaceAll("_", " ")} · version {request.version} ·{" "}
                   {new Date(request.created_at).toLocaleString()}
                 </p>
+                <OperationalAttachments
+                  contextKind="guest_service_request"
+                  contextId={request.id}
+                  allowChanges={["open", "acknowledged", "in_progress"].includes(request.status)}
+                />
                 {request.history.length > 0 && (
                   <details>
                     <summary className="cursor-pointer text-sm font-semibold">
@@ -1055,6 +1061,13 @@ function UnitOperationsQueue({
               {new Date(task.scheduled_for).toLocaleString()} · {task.status.replaceAll("_", " ")} ·
               version {task.version}
             </p>
+            <OperationalAttachments
+              contextKind="unit_task"
+              contextId={task.id}
+              allowChanges={
+                !["completed", "cancelled"].includes(task.work_order_state ?? task.status)
+              }
+            />
             {operations.advancedReady && task.task_type === "maintenance" && (
               <div className="grid gap-1 rounded-lg bg-secondary/40 p-3 text-sm sm:grid-cols-2">
                 <p>
@@ -1742,6 +1755,34 @@ function CheckPayment({ id }: { id: string }) {
   );
 }
 
+function BookingRequestAttachments({ operations }: { operations: UnitOperationsData }) {
+  if (!operations.lifecycleReady || operations.serviceRequests.length === 0) return null;
+  return (
+    <section className={`${card} mb-5`} aria-label="Guest request attachments">
+      <h2 className="text-lg font-semibold">Guest request evidence</h2>
+      <p className="text-muted-foreground">
+        Access is rechecked against the current request, property role and authentication assurance.
+      </p>
+      <div className="grid gap-3">
+        {operations.serviceRequests.map((request) => (
+          <article key={request.id} className="space-y-2 rounded-xl border p-3">
+            <h3 className="font-semibold">
+              {request.property_name} · {request.unit_name} ·{" "}
+              {request.request_type.replaceAll("_", " ")}
+            </h3>
+            <p className="text-sm">{request.description}</p>
+            <OperationalAttachments
+              contextKind="guest_service_request"
+              contextId={request.id}
+              allowChanges={["open", "acknowledged", "in_progress"].includes(request.status)}
+            />
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function Content({
   data,
   save,
@@ -1796,6 +1837,9 @@ function Content({
         <>
           {data.section === "bookings" && data.operationsSchedule && (
             <OperationsSchedule schedule={data.operationsSchedule} />
+          )}
+          {data.section === "bookings" && (
+            <BookingRequestAttachments operations={data.unitOperations} />
           )}
           {data.section === "notifications" && (
             <p>Booking requests and arrivals awaiting a host decision</p>

@@ -35,6 +35,7 @@ import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authentic
 import { Route as AuthenticatedAdminSectionRouteImport } from './routes/_authenticated/admin/$section'
 import { Route as AuthenticatedAdminVendorApplicationsRouteImport } from './routes/_authenticated/admin/vendor-applications'
 import { Route as ApiInternalEmailWorkerRouteImport } from './routes/api/internal/email-worker'
+import { Route as ApiPrivateAttachmentsAttachmentIdRouteImport } from './routes/api/private-attachments/$attachmentId'
 import { Route as EmbedVideosAssetIdRouteImport } from './routes/embed/videos/$assetId'
 import { Route as ApiPublicCmsMediaIdRouteImport } from './routes/api/public/cms-media/$id'
 import { Route as ApiPublicVideosAssetIdRouteImport } from './routes/api/public/videos/$assetId'
@@ -186,6 +187,12 @@ const ApiInternalEmailWorkerRoute = ApiInternalEmailWorkerRouteImport.update({
   path: '/api/internal/email-worker',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPrivateAttachmentsAttachmentIdRoute =
+  ApiPrivateAttachmentsAttachmentIdRouteImport.update({
+    id: '/api/private-attachments/$attachmentId',
+    path: '/api/private-attachments/$attachmentId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const EmbedVideosAssetIdRoute = EmbedVideosAssetIdRouteImport.update({
   id: '/embed/videos/$assetId',
   path: '/embed/videos/$assetId',
@@ -274,6 +281,7 @@ export interface FileRoutesByFullPath {
   '/admin/$section': typeof AuthenticatedAdminSectionRoute
   '/admin/vendor-applications': typeof AuthenticatedAdminVendorApplicationsRoute
   '/api/internal/email-worker': typeof ApiInternalEmailWorkerRoute
+  '/api/private-attachments/$attachmentId': typeof ApiPrivateAttachmentsAttachmentIdRoute
   '/embed/videos/$assetId': typeof EmbedVideosAssetIdRoute
   '/account/': typeof AuthenticatedAccountIndexRoute
   '/admin/': typeof AuthenticatedAdminIndexRoute
@@ -311,6 +319,7 @@ export interface FileRoutesByTo {
   '/admin/$section': typeof AuthenticatedAdminSectionRoute
   '/admin/vendor-applications': typeof AuthenticatedAdminVendorApplicationsRoute
   '/api/internal/email-worker': typeof ApiInternalEmailWorkerRoute
+  '/api/private-attachments/$attachmentId': typeof ApiPrivateAttachmentsAttachmentIdRoute
   '/embed/videos/$assetId': typeof EmbedVideosAssetIdRoute
   '/account': typeof AuthenticatedAccountIndexRoute
   '/admin': typeof AuthenticatedAdminIndexRoute
@@ -351,6 +360,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/$section': typeof AuthenticatedAdminSectionRoute
   '/_authenticated/admin/vendor-applications': typeof AuthenticatedAdminVendorApplicationsRoute
   '/api/internal/email-worker': typeof ApiInternalEmailWorkerRoute
+  '/api/private-attachments/$attachmentId': typeof ApiPrivateAttachmentsAttachmentIdRoute
   '/embed/videos/$assetId': typeof EmbedVideosAssetIdRoute
   '/_authenticated/account/': typeof AuthenticatedAccountIndexRoute
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
@@ -391,6 +401,7 @@ export interface FileRouteTypes {
     | '/admin/$section'
     | '/admin/vendor-applications'
     | '/api/internal/email-worker'
+    | '/api/private-attachments/$attachmentId'
     | '/embed/videos/$assetId'
     | '/account/'
     | '/admin/'
@@ -428,6 +439,7 @@ export interface FileRouteTypes {
     | '/admin/$section'
     | '/admin/vendor-applications'
     | '/api/internal/email-worker'
+    | '/api/private-attachments/$attachmentId'
     | '/embed/videos/$assetId'
     | '/account'
     | '/admin'
@@ -467,6 +479,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/$section'
     | '/_authenticated/admin/vendor-applications'
     | '/api/internal/email-worker'
+    | '/api/private-attachments/$attachmentId'
     | '/embed/videos/$assetId'
     | '/_authenticated/account/'
     | '/_authenticated/admin/'
@@ -496,6 +509,7 @@ export interface RootRouteChildren {
   PagesSlugRoute: typeof PagesSlugRoute
   StaysSlugRoute: typeof StaysSlugRoute
   ApiInternalEmailWorkerRoute: typeof ApiInternalEmailWorkerRoute
+  ApiPrivateAttachmentsAttachmentIdRoute: typeof ApiPrivateAttachmentsAttachmentIdRoute
   EmbedVideosAssetIdRoute: typeof EmbedVideosAssetIdRoute
   ApiPublicCmsMediaIdRoute: typeof ApiPublicCmsMediaIdRoute
   ApiPublicVideosAssetIdRoute: typeof ApiPublicVideosAssetIdRouteWithChildren
@@ -691,6 +705,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiInternalEmailWorkerRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/private-attachments/$attachmentId': {
+      id: '/api/private-attachments/$attachmentId'
+      path: '/api/private-attachments/$attachmentId'
+      fullPath: '/api/private-attachments/$attachmentId'
+      preLoaderRoute: typeof ApiPrivateAttachmentsAttachmentIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/embed/videos/$assetId': {
       id: '/embed/videos/$assetId'
       path: '/embed/videos/$assetId'
@@ -859,6 +880,8 @@ const rootRouteChildren: RootRouteChildren = {
   PagesSlugRoute: PagesSlugRoute,
   StaysSlugRoute: StaysSlugRoute,
   ApiInternalEmailWorkerRoute: ApiInternalEmailWorkerRoute,
+  ApiPrivateAttachmentsAttachmentIdRoute:
+    ApiPrivateAttachmentsAttachmentIdRoute,
   EmbedVideosAssetIdRoute: EmbedVideosAssetIdRoute,
   ApiPublicCmsMediaIdRoute: ApiPublicCmsMediaIdRoute,
   ApiPublicVideosAssetIdRoute: ApiPublicVideosAssetIdRouteWithChildren,

@@ -383,7 +383,7 @@ describe("Staff desk forms", () => {
       },
     });
     render(<Panel section="bookings" userId={id} role="staff" />, { wrapper: wrapper() });
-    expect(await screen.findByText("The bathroom light is out.")).toBeInTheDocument();
+    expect(await screen.findAllByText("The bathroom light is out.")).toHaveLength(2);
     fireEvent.click(screen.getByRole("button", { name: "Acknowledge" }));
     await waitFor(() =>
       expect(api.edit).toHaveBeenCalledWith({

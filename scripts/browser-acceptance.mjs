@@ -78,6 +78,34 @@ function onePixelPng(red, green, blue) {
 const ready = "button[aria-label^='Open chat']:enabled";
 const authClientReady = '[data-auth-client-ready="true"]';
 const log = (message) => console.log("Browser acceptance |", message);
+function runPrivateAttachmentInspection({ url, serviceRoleKey }) {
+  if (
+    !process.env.PRIVATE_ATTACHMENTS_SCAN_TMPDIR ||
+    !process.env.PRIVATE_ATTACHMENTS_CLAMAV_VERSION
+  )
+    throw new Error("Pinned ClamAV worker environment is unavailable.");
+  return execFileSync("bun", ["scripts/private-attachment-worker.ts"], {
+    cwd: fileURLToPath(new URL("../", import.meta.url)),
+    env: {
+      ...process.env,
+      URBAN_ENV: "test",
+      SUPABASE_URL: url,
+      PRIVATE_ATTACHMENTS_ENABLED: "true",
+      PRIVATE_ATTACHMENTS_MANAGED_RPC_READY: "true",
+      PRIVATE_ATTACHMENTS_SERVICE_ROLE_KEY: serviceRoleKey,
+      PRIVATE_ATTACHMENTS_CREDENTIAL_APPROVED: "true",
+      PRIVATE_ATTACHMENTS_ALLOW_SYNTHETIC_KEY_REUSE: "true",
+      PRIVATE_ATTACHMENTS_SCANNER_READY: "true",
+      PRIVATE_OPERATIONAL_ATTACHMENTS_READY: "true",
+      MANAGED_UNIT_LIFECYCLE_RPC_READY: "true",
+    },
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: 120_000,
+    maxBuffer: 64 * 1024,
+    windowsHide: true,
+  });
+}
 async function waitForMediaLibraryRefresh(page) {
   await page.waitForFunction(() => {
     const region = document.querySelector('[aria-labelledby="media-library-heading"]');
@@ -756,6 +784,13 @@ try {
       "001_access_contract.sql",
       "002_owner_controls.sql",
       "003_guest_arrival.sql",
+      "012_hosted_access_helpers.sql",
+      "022_guest_stay_change_requests.sql",
+      "023_transactional_staff_stay_operations.sql",
+      "025_housekeeping_maintenance_operations.sql",
+      "027_unit_operation_assignee_directory.sql",
+      "033_unit_operations_lifecycle_and_guest_requests.sql",
+      "034_advanced_property_operations_and_guest_privacy.sql",
       "011_media_library_schema.sql",
       "035_property_gallery_lifecycle.sql",
       "036_central_media_library_bridge.sql",
@@ -767,12 +802,16 @@ try {
       "042_remote_media_import_queue.sql",
       "043_video_external_embedding.sql",
       "044_private_attachment_lifecycle.sql",
+      "045_clamav_inspection_and_operational_attachments.sql",
     ]) {
       await database.unsafe(
         readFileSync(new URL("../docs/managed-proposals/" + proposal, import.meta.url), "utf8"),
       );
     }
-    await database`update public.private_attachment_settings set enabled=true where singleton`;
+    await database`update public.private_attachment_settings
+      set enabled=true,operational_contexts_enabled=true where singleton`;
+    await database`update public.private_attachment_policies set enabled=true
+      where context_kind in ('unit_task','guest_service_request')`;
   }
   await database`notify pgrst,'reload schema'`;
   log(hardenedContract ? "hardened proposed database contract loaded" : "baseline database loaded");
@@ -922,7 +961,10 @@ try {
         PRIVATE_ATTACHMENTS_SERVICE_ROLE_KEY: SERVICE_ROLE_KEY,
         PRIVATE_ATTACHMENTS_CREDENTIAL_APPROVED: hardenedContract ? "true" : "false",
         PRIVATE_ATTACHMENTS_ALLOW_SYNTHETIC_KEY_REUSE: "true",
-        PRIVATE_ATTACHMENTS_SCANNER_READY: "false",
+        PRIVATE_ATTACHMENTS_SCANNER_READY: hardenedContract ? "true" : "false",
+        PRIVATE_OPERATIONAL_ATTACHMENTS_READY: hardenedContract ? "true" : "false",
+        MANAGED_UNIT_LIFECYCLE_RPC_READY: hardenedContract ? "true" : "false",
+        VITE_MANAGED_UNIT_GUEST_OPERATIONS_RPC_READY: hardenedContract ? "true" : "false",
         VITE_CHAT_ATTACHMENTS: hardenedContract ? "true" : "false",
         PROPERTY_GALLERY_MANAGED_RPC_READY: hardenedContract ? "true" : "false",
         PROPERTY_VIDEO_MANAGED_RPC_READY: hardenedContract ? "true" : "false",
@@ -4400,11 +4442,53 @@ try {
         404,
         "Quarantined bytes must not be served by the app route.",
       );
+      const inspectionOutput = runPrivateAttachmentInspection({
+        url: API_URL,
+        serviceRoleKey: SERVICE_ROLE_KEY,
+      });
+      assert.match(inspectionOutput, /worker: available\s*$/u);
+      const [scannedAttachment] = await database`
+        select lifecycle_state,inspection_engine,inspection_version,inspected_sha256_hex,
+          signature_database_version,signature_database_updated_at,sha256_hex
+        from public.private_attachments where id=${attachment.id}
+      `;
+      assert.equal(scannedAttachment.lifecycle_state, "available");
+      assert.equal(scannedAttachment.inspection_engine, "clamav");
+      assert.equal(
+        scannedAttachment.inspection_version,
+        process.env.PRIVATE_ATTACHMENTS_CLAMAV_VERSION,
+      );
+      assert.equal(scannedAttachment.inspected_sha256_hex, scannedAttachment.sha256_hex);
+      assert.match(scannedAttachment.signature_database_version, /daily-\d+/u);
+      assert(scannedAttachment.signature_database_updated_at);
+      const releasedDownload = await fetch(
+        `${baseURL}/api/private-attachments/${attachment.context_id}/${attachment.message_id}/${attachment.id}`,
+        {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+          cache: "no-store",
+          redirect: "error",
+        },
+      );
+      assert.equal(
+        releasedDownload.status,
+        200,
+        "a clean scanned image should be available to its current parent member",
+      );
+      assert.equal(releasedDownload.headers.get("cache-control")?.includes("no-store"), true);
+      const releasedBytes = Buffer.from(await releasedDownload.arrayBuffer());
+      assert.equal(createHash("sha256").update(releasedBytes).digest("hex"), attachment.sha256_hex);
+      const stillPrivate = await customerStorage.storage
+        .from("private-attachments")
+        .download(attachment.object_key);
+      assert(
+        stillPrivate.error,
+        "a released attachment must remain inaccessible from direct Storage",
+      );
       // Supabase defaults to global sign-out; these probe clients must not revoke the page's session.
       await customerStorage.auth.signOut({ scope: "local" });
       await anonymousStorage.auth.signOut({ scope: "local" });
       log(
-        "private conversation bytes, quarantine, and anonymous/authenticated direct Storage denial passed",
+        "actual ClamAV quarantine-to-release, exact digest, authorized no-store download, and direct Storage denial passed",
       );
     }
     step = "assignment, response, realtime and receipt";
@@ -4621,6 +4705,228 @@ try {
     const [savedReservation] =
       await database`select status from bookings where reference=${hold.reference}`;
     assert.equal(savedReservation.status, "confirmed");
+    if (hardenedContract && width === 390) {
+      step = "guest service evidence upload, real scanning and authorized delivery";
+      await guest.goto("/account/bookings");
+      const serviceDescription = "Synthetic maintenance evidence " + randomUUID();
+      await guest.getByLabel("What do you need?").fill(serviceDescription);
+      await button(guest, "Send request").click();
+      await guest.getByText(serviceDescription, { exact: true }).waitFor();
+      const [serviceRequest] = await database`
+        select id,status from public.unit_service_requests
+        where requester_id=${customer.userId} and description=${serviceDescription}
+      `;
+      assert(serviceRequest && serviceRequest.status === "open");
+      const requestPanel = guest.getByRole("region", { name: "Private operational attachments" });
+      await requestPanel
+        .getByText("No private attachments for this record.", { exact: true })
+        .waitFor();
+      await requestPanel.getByLabel("Select a private image or PDF (up to 15 MB)").setInputFiles({
+        name: "synthetic-guest-service-evidence.png",
+        mimeType: "image/png",
+        buffer: onePixelPng(30, 110, 190),
+      });
+      await requestPanel.getByRole("button", { name: "Upload for inspection" }).click();
+      await requestPanel.getByText("quarantined", { exact: false }).waitFor();
+      let [guestEvidence] = await database`
+        select id,lifecycle_state,object_key,sha256_hex
+        from public.private_attachments where context_kind='guest_service_request'
+          and context_id=${serviceRequest.id} and created_by=${customer.userId}
+        order by created_at desc limit 1
+      `;
+      assert(guestEvidence && guestEvidence.lifecycle_state === "quarantined");
+      const workerResult = runPrivateAttachmentInspection({
+        url: API_URL,
+        serviceRoleKey: SERVICE_ROLE_KEY,
+      });
+      assert.match(workerResult, /worker: available\s*$/u);
+      [guestEvidence] = await database`
+        select id,lifecycle_state,object_key,sha256_hex,inspection_engine,inspected_sha256_hex
+        from public.private_attachments where id=${guestEvidence.id}
+      `;
+      assert.equal(guestEvidence.lifecycle_state, "available");
+      assert.equal(guestEvidence.inspection_engine, "clamav");
+      assert.equal(guestEvidence.inspected_sha256_hex, guestEvidence.sha256_hex);
+      const guestEvidenceClient = createClient(API_URL, ANON_KEY, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      assert.equal(
+        (await guestEvidenceClient.auth.signInWithPassword(customer.credentials)).error,
+        null,
+      );
+      assert(
+        (
+          await guestEvidenceClient.storage
+            .from("private-attachments")
+            .download(guestEvidence.object_key)
+        ).error,
+        "guest operational evidence must not be served from direct Storage",
+      );
+      const guestSession = (await guestEvidenceClient.auth.getSession()).data.session;
+      assert(guestSession?.access_token);
+      const guestDelivery = await fetch(`${baseURL}/api/private-attachments/${guestEvidence.id}`, {
+        headers: { Authorization: `Bearer ${guestSession.access_token}` },
+        cache: "no-store",
+        redirect: "error",
+      });
+      assert.equal(guestDelivery.status, 200);
+      assert.equal(guestDelivery.headers.get("content-type"), "image/png");
+      assert.equal(guestDelivery.headers.get("cache-control")?.includes("no-store"), true);
+      const deliveredGuestEvidence = Buffer.from(await guestDelivery.arrayBuffer());
+      assert.equal(
+        createHash("sha256").update(deliveredGuestEvidence).digest("hex"),
+        guestEvidence.sha256_hex,
+      );
+      await guestEvidenceClient.auth.signOut({ scope: "local" });
+
+      step = "staff evidence is hidden from the renter and remains scoped to AAL2 property staff";
+      const staffRequest = manager.page
+        .locator("article")
+        .filter({ hasText: serviceDescription })
+        .first();
+      await manager.page.goto("/admin/bookings");
+      await staffRequest.waitFor();
+      const staffRequestAttachments = staffRequest.getByRole("region", {
+        name: "Private operational attachments",
+      });
+      await staffRequestAttachments
+        .getByLabel("Select a private image or PDF (up to 15 MB)")
+        .setInputFiles({
+          name: "synthetic-staff-service-evidence.png",
+          mimeType: "image/png",
+          buffer: onePixelPng(160, 90, 35),
+        });
+      await staffRequestAttachments.getByRole("button", { name: "Upload for inspection" }).click();
+      await staffRequestAttachments.getByText("quarantined", { exact: false }).waitFor();
+      let [staffEvidence] = await database`
+        select id,lifecycle_state,object_key,sha256_hex
+        from public.private_attachments where context_kind='guest_service_request'
+          and context_id=${serviceRequest.id} and created_by=${manager.userId}
+        order by created_at desc limit 1
+      `;
+      assert(staffEvidence && staffEvidence.lifecycle_state === "quarantined");
+      const staffWorker = runPrivateAttachmentInspection({
+        url: API_URL,
+        serviceRoleKey: SERVICE_ROLE_KEY,
+      });
+      assert.match(staffWorker, /worker: available\s*$/u);
+      [staffEvidence] = await database`
+        select id,lifecycle_state,object_key,sha256_hex
+        from public.private_attachments where id=${staffEvidence.id}
+      `;
+      assert.equal(staffEvidence.lifecycle_state, "available");
+
+      await guest.goto("/account/bookings");
+      const renterRequestCard = guest
+        .locator("article")
+        .filter({ hasText: serviceDescription })
+        .first();
+      const renterAttachmentRegion = renterRequestCard.getByRole("region", {
+        name: "Private operational attachments",
+      });
+      await renterAttachmentRegion.waitFor();
+      assert.equal(
+        await renterAttachmentRegion
+          .getByText("synthetic-guest-service-evidence.png", { exact: true })
+          .count(),
+        1,
+        "the renter must retain access to their own accepted evidence",
+      );
+      assert.equal(
+        await guest.getByText("synthetic-staff-service-evidence.png", { exact: true }).count(),
+        0,
+        "staff operational evidence must not appear in the renter interface by default",
+      );
+      const renterSession = (await guestEvidenceClient.auth.getSession()).data.session;
+      assert(renterSession?.access_token);
+      const deniedStaffDelivery = await fetch(
+        `${baseURL}/api/private-attachments/${staffEvidence.id}`,
+        {
+          headers: { Authorization: `Bearer ${renterSession.access_token}` },
+          cache: "no-store",
+          redirect: "error",
+        },
+      );
+      assert.equal(deniedStaffDelivery.status, 404);
+      const managerAccessToken = await manager.page.evaluate(() => {
+        for (const key of Object.keys(localStorage).filter((item) =>
+          item.endsWith("-auth-token"),
+        )) {
+          try {
+            const value = JSON.parse(localStorage.getItem(key) ?? "null");
+            if (typeof value?.access_token === "string") return value.access_token;
+          } catch {
+            // Ignore unrelated storage values; the token is never logged.
+          }
+        }
+        return null;
+      });
+      assert(managerAccessToken, "the freshly authenticated AAL2 manager session must persist");
+      const authorizedStaffDelivery = await fetch(
+        `${baseURL}/api/private-attachments/${staffEvidence.id}`,
+        {
+          headers: { Authorization: `Bearer ${managerAccessToken}` },
+          cache: "no-store",
+          redirect: "error",
+        },
+      );
+      assert.equal(authorizedStaffDelivery.status, 200);
+      assert.equal(
+        createHash("sha256")
+          .update(Buffer.from(await authorizedStaffDelivery.arrayBuffer()))
+          .digest("hex"),
+        staffEvidence.sha256_hex,
+      );
+      await guestEvidenceClient.auth.signOut({ scope: "local" });
+
+      step = "administrator work-order evidence controls";
+      const [tomorrow] = await database`select (current_date+1)::text as day`;
+      const workOrderTitle = "Synthetic equipment inspection " + randomUUID();
+      const [workOrder] = await database.begin(async (tx) => {
+        await tx.unsafe("set local role authenticated");
+        await tx.unsafe("select set_config('request.jwt.claim.sub',$1,true)", [manager.userId]);
+        await tx.unsafe("select set_config('request.jwt.claim.aal','aal2',true)");
+        return tx`select public.create_unit_work_order(
+          ${primaryUnit},current_date+1,current_date+2,${workOrderTitle},'equipment','normal','low',
+          (current_date+1)::timestamp+interval '18 hours',60,true,null,${randomUUID()}) as id`;
+      });
+      assert(
+        workOrder?.id,
+        "the existing AAL2 work-order contract should create the synthetic task",
+      );
+      await manager.goto("/admin/units");
+      const workOrderCard = manager.locator("article").filter({ hasText: workOrderTitle }).first();
+      await workOrderCard.waitFor();
+      const workOrderAttachments = workOrderCard.getByRole("region", {
+        name: "Private operational attachments",
+      });
+      await workOrderAttachments
+        .getByText("No private attachments for this record.", { exact: true })
+        .waitFor();
+      await workOrderAttachments
+        .getByLabel("Select a private image or PDF (up to 15 MB)")
+        .setInputFiles({
+          name: "synthetic-work-order-evidence.png",
+          mimeType: "image/png",
+          buffer: onePixelPng(200, 80, 40),
+        });
+      await workOrderAttachments.getByRole("button", { name: "Upload for inspection" }).click();
+      await workOrderAttachments.getByText("quarantined", { exact: false }).waitFor();
+      const workOrderWorker = runPrivateAttachmentInspection({
+        url: API_URL,
+        serviceRoleKey: SERVICE_ROLE_KEY,
+      });
+      assert.match(workOrderWorker, /worker: available\s*$/u);
+      await workOrderAttachments.getByRole("button", { name: "Preview image" }).waitFor();
+      await workOrderAttachments.getByRole("button", { name: "Preview image" }).click();
+      await workOrderAttachments.getByRole("img", { name: /Private evidence preview/ }).waitFor();
+      const evidenceDownload = manager.waitForEvent("download");
+      await workOrderAttachments.getByRole("button", { name: "Download" }).click();
+      assert.equal((await evidenceDownload).failure(), null);
+      log(
+        "guest and work-order private evidence passed quarantine, actual ClamAV, scoped delivery and UI preview/download",
+      );
+    }
     await guest.goto("/booking/" + hold.reference);
     await guest.getByText("Guest handbook", { exact: true }).click();
     await guest.getByText("Respect quiet hours", { exact: true }).waitFor();

@@ -7,6 +7,7 @@ import {
   privateAttachmentAbsoluteMaxBytes,
   privateAttachmentDownloadHeaders,
   privateAttachmentImageMaxBytes,
+  privateAttachmentMimeTypes,
   safePrivateAttachmentFilename,
   type PrivateAttachmentMimeType,
 } from "./private-attachment-policy";
@@ -74,7 +75,12 @@ export type PrivateAttachmentScanner = {
     bytes: Uint8Array;
     mimeType: PrivateAttachmentMimeType;
     sha256Hex: string;
-  }): Promise<"clean" | "malicious" | "unavailable">;
+  }): Promise<{
+    verdict: "clean" | "malicious";
+    engineVersion: string;
+    signatureDatabaseVersion: string;
+    signatureDatabaseUpdatedAt: string;
+  }>;
 };
 
 export function privateAttachmentsEnabled() {
@@ -94,6 +100,14 @@ export function privateAttachmentsEnabled() {
 
 export function privateAttachmentCleanupEnabled() {
   return privateAttachmentsEnabled() && process.env["PRIVATE_ATTACHMENTS_CLEANUP_READY"] === "true";
+}
+
+export function privateOperationalAttachmentsEnabled() {
+  return (
+    privateAttachmentsEnabled() &&
+    process.env["PRIVATE_OPERATIONAL_ATTACHMENTS_READY"] === "true" &&
+    process.env["MANAGED_UNIT_LIFECYCLE_RPC_READY"] === "true"
+  );
 }
 
 function createStorageFetch(key: string): typeof fetch {
@@ -341,6 +355,101 @@ export async function privateAttachmentDownload(caller: Caller, attachmentId: st
   return new Response(bytes, { status: 200, headers });
 }
 
+export async function listOperationalPrivateAttachments(
+  caller: Caller,
+  contextKind: Extract<PrivateAttachmentContext, "unit_task" | "guest_service_request">,
+  contextId: string,
+) {
+  if (!privateOperationalAttachmentsEnabled()) return { ready: false as const, attachments: [] };
+  const result = await callerClient(caller).rpc("list_private_attachments", {
+    p_context_kind: contextKind,
+    p_context_id: contextId,
+  });
+  if (result.error || !Array.isArray(result.data))
+    throw new Error("Authorized operational attachments could not be loaded.");
+  const attachments = result.data.map((row) => {
+    if (!row || typeof row !== "object") throw new Error("Attachment metadata is invalid.");
+    const item = row as Record<string, unknown>;
+    if (
+      typeof item["id"] !== "string" ||
+      item["context_kind"] !== contextKind ||
+      item["context_id"] !== contextId ||
+      typeof item["original_filename"] !== "string" ||
+      typeof item["lifecycle_state"] !== "string" ||
+      typeof item["version"] !== "number" ||
+      typeof item["created_at"] !== "string"
+    )
+      throw new Error("Attachment metadata is invalid.");
+    const mimeType =
+      typeof item["actual_mime_type"] === "string" &&
+      (privateAttachmentMimeTypes as readonly string[]).includes(item["actual_mime_type"])
+        ? (item["actual_mime_type"] as PrivateAttachmentMimeType)
+        : null;
+    const originalFilename = item["original_filename"];
+    return {
+      id: item["id"],
+      contextKind,
+      contextId,
+      filename:
+        mimeType &&
+        typeof originalFilename === "string" &&
+        safePrivateAttachmentFilename(originalFilename, mimeType)
+          ? originalFilename
+          : "Private attachment",
+      mimeType,
+      sizeBytes:
+        typeof item["actual_size_bytes"] === "number" ||
+        (typeof item["actual_size_bytes"] === "string" && /^\d+$/u.test(item["actual_size_bytes"]))
+          ? Number(item["actual_size_bytes"])
+          : null,
+      state: item["lifecycle_state"],
+      version: item["version"],
+      createdAt: item["created_at"],
+      errorCode: typeof item["safe_error_code"] === "string" ? item["safe_error_code"] : null,
+    };
+  });
+  return { ready: true as const, attachments };
+}
+
+export async function uploadOperationalPrivateAttachment(
+  caller: Caller,
+  input: {
+    contextKind: Extract<PrivateAttachmentContext, "unit_task" | "guest_service_request">;
+    contextId: string;
+    idempotencyKey: string;
+    file: File;
+  },
+) {
+  if (!privateOperationalAttachmentsEnabled())
+    throw new Error(
+      "Operational attachment upload is unavailable until its acceptance gate is open.",
+    );
+  const result = await uploadPrivateAttachment(caller, input);
+  return { id: result.id, state: result.state, version: result.version };
+}
+
+export async function archiveOperationalPrivateAttachment(
+  caller: Caller,
+  input: {
+    attachmentId: string;
+    expectedVersion: number;
+    reason: "customer_request" | "business_request";
+  },
+) {
+  if (!privateOperationalAttachmentsEnabled())
+    throw new Error(
+      "Operational attachment archive is unavailable until its acceptance gate is open.",
+    );
+  const result = await callerClient(caller).rpc("archive_private_attachment", {
+    p_attachment_id: input.attachmentId,
+    p_expected_version: input.expectedVersion,
+    p_reason: input.reason,
+  });
+  if (result.error || typeof result.data !== "number")
+    throw new Error("The attachment changed or is not authorized for archive.");
+  return { version: result.data };
+}
+
 export async function processPrivateAttachmentInspection(scanner?: PrivateAttachmentScanner) {
   if (
     !privateAttachmentsEnabled() ||
@@ -374,18 +483,39 @@ export async function processPrivateAttachmentInspection(scanner?: PrivateAttach
     const digest = createHash("sha256").update(bytes).digest("hex");
     if (bytes.length !== job.size_bytes || digest !== job.sha256_hex)
       throw new Error("stored_integrity_mismatch");
-    const verdict = await scanner.inspect({ bytes, mimeType: job.mime_type, sha256Hex: digest });
-    if (verdict === "unavailable") throw new Error("scanner_unavailable");
+    const inspection = await scanner.inspect({ bytes, mimeType: job.mime_type, sha256Hex: digest });
+    const afterScan = await admin.storage.from("private-attachments").download(job.object_key);
+    if (afterScan.error || !afterScan.data) throw new Error("storage_unavailable");
+    const afterBytes = Buffer.from(await afterScan.data.arrayBuffer());
+    if (
+      afterBytes.length !== job.size_bytes ||
+      createHash("sha256").update(afterBytes).digest("hex") !== digest
+    )
+      throw new Error("stored_integrity_mismatch");
+    if (
+      inspection.engineVersion !== scanner.version ||
+      !/^(main-[0-9]+\.)?daily-[0-9]+(\.bytecode-[0-9]+)?$/u.test(
+        inspection.signatureDatabaseVersion,
+      ) ||
+      !Number.isFinite(Date.parse(inspection.signatureDatabaseUpdatedAt))
+    )
+      throw new Error("scanner_result_invalid");
     const finished = await admin.rpc("finish_private_attachment_inspection", {
       p_job_id: job.job_id,
       p_worker_id: workerId,
       p_lease_token: leaseToken,
-      p_verdict: verdict,
+      p_verdict: inspection.verdict,
       p_engine: scanner.engine,
-      p_engine_version: scanner.version,
+      p_engine_version: inspection.engineVersion,
+      p_scanned_sha256_hex: digest,
+      p_signature_database_version: inspection.signatureDatabaseVersion,
+      p_signature_database_updated_at: inspection.signatureDatabaseUpdatedAt,
     });
     if (finished.error) throw new Error("inspection_result_rejected");
-    return { status: finished.data as "available" | "rejected", attachmentId: job.attachment_id };
+    return {
+      status: finished.data as "available" | "rejected",
+      attachmentId: job.attachment_id,
+    };
   } catch (error) {
     const safeCode =
       error instanceof Error && /^[a-z0-9_-]{1,80}$/.test(error.message)

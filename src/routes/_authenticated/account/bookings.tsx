@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { OperationalAttachments } from "@/components/private/OperationalAttachments";
 import { supabase } from "@/integrations/supabase/client";
 import { formatDate, formatMoney, label, STATUS_LABELS } from "@/lib/format";
 import {
@@ -303,6 +304,11 @@ function Bookings() {
                                 </ol>
                               </details>
                             )}
+                            <OperationalAttachments
+                              contextKind="guest_service_request"
+                              contextId={request.id}
+                              allowChanges={["open", "acknowledged"].includes(request.status)}
+                            />
                           </article>
                         ))}
                         {b.booking_units.map((unit) => (

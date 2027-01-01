@@ -1,5 +1,11 @@
 # Release readiness
 
+## Milestone G.2 — ClamAV and operational attachments (candidate; release blocked on exact-head CI)
+
+Proposal 045 reuses Proposal 044. Admin Bookings/Units and renter guest-request surfaces use a protected server endpoint; browsers have no direct Storage path. ClamAV 1.5.5 runs within Bubblewrap 0.9.0 namespaces with network unshared, read-only signed signatures no older than 48 hours, bounded resources, and fail-closed digest-bound release. Unit-task evidence requires current assignment/property scope and fresh AAL2. Renters see only requester-created evidence; scoped AAL2 property/global managers may see staff evidence. Local unit, database, TypeScript, lint and build checks passed. Actual Linux scanner and browser acceptance and final exact-head Linux/Windows CI are pending. All persistent, hosted, vendor and production gates remain closed.
+
+ClamAV is a screening signal, not a harmlessness guarantee. A single-host `flock` is not a distributed worker limit; any persistent multi-host deployment needs an explicitly accepted replica/concurrency bound and deployment-specific isolation review.
+
 ## Milestone G.1 — private attachment foundation (accepted in isolated synthetic CI, 2027-01-01)
 
 The proposal-only conversation attachment path passed disposable database and browser acceptance, including synthetic stored-byte integrity, quarantine, parent authorization, durable bounded inspection, direct Storage denial, and reference-safe cleanup. Exact-head Linux and Windows CI [run 53139673890](https://github.com/geezlesocial/urban-staycation/actions/runs/53139673890) passed at commit `02d86503d3ef0fc6bc41114ac9cc3f7b932cb3a7`. No malware scanner is accepted, so no end-user download is available. Persistent preview, hosted, and production activation remain NO-GO; G.2 through G.4 remain unaccepted.
