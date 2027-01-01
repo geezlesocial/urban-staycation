@@ -49,6 +49,15 @@ function runBounded(
       "--ro-bind",
       "/lib64",
       "/lib64",
+      "--ro-bind-try",
+      "/usr/local/bin",
+      "/usr/local/bin",
+      "--ro-bind-try",
+      "/usr/local/lib",
+      "/usr/local/lib",
+      "--ro-bind-try",
+      "/usr/local/lib64",
+      "/usr/local/lib64",
       "--proc",
       "/proc",
       "--dev",
@@ -234,9 +243,11 @@ export class ClamAvPrivateAttachmentScanner implements PrivateAttachmentScanner 
   ) {
     requireLinuxWorker();
     this.binaryPath =
-      options.binaryPath ?? configuredPath("PRIVATE_ATTACHMENTS_CLAMAV_BIN", "/usr/bin/clamscan");
+      options.binaryPath ??
+      configuredPath("PRIVATE_ATTACHMENTS_CLAMAV_BIN", "/usr/local/bin/clamscan");
     this.sigtoolPath =
-      options.sigtoolPath ?? configuredPath("PRIVATE_ATTACHMENTS_SIGTOOL_BIN", "/usr/bin/sigtool");
+      options.sigtoolPath ??
+      configuredPath("PRIVATE_ATTACHMENTS_SIGTOOL_BIN", "/usr/local/bin/sigtool");
     this.bubblewrapPath =
       options.bubblewrapPath ?? configuredPath("PRIVATE_ATTACHMENTS_BWRAP_BIN", "/usr/bin/bwrap");
     this.databasePath =

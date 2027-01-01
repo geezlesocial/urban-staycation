@@ -43,6 +43,7 @@ cleanup() {
     cleanup_status=1
   fi
   if [[ "$signature_db_created" == 1 && "$signature_db_preserve" == 0 ]]; then
+    chmod -R u+w "$db_dir" || cleanup_status=1
     rm -rf -- "$db_dir" || cleanup_status=1
   fi
   rm -rf -- "$work"
@@ -159,6 +160,11 @@ freshclam --stdout --config-file="$freshclam_config" >/dev/null
 daily_file="$(find "$db_dir" -maxdepth 1 -type f \( -name 'daily.cvd' -o -name 'daily.cld' \) -print -quit)"
 [[ -n "$daily_file" ]]
 sigtool --info "$daily_file" | grep -q '^Verification OK\.$'
+clamav_bin="$(readlink -f "$(command -v clamscan)")"
+sigtool_bin="$(readlink -f "$(command -v sigtool)")"
+case "$clamav_bin" in /usr/local/*) ;; *) echo 'Pinned ClamAV scanner is outside the reviewed /usr/local installation.' >&2; exit 12 ;; esac
+case "$sigtool_bin" in /usr/local/*) ;; *) echo 'Pinned ClamAV sigtool is outside the reviewed /usr/local installation.' >&2; exit 12 ;; esac
+[[ -x "$clamav_bin" && -x "$sigtool_bin" ]]
 chmod -R a-w "$db_dir"
 [[ "$(stat -c '%a' "$db_dir")" == 500 ]]
 
@@ -182,7 +188,7 @@ for signature_file in "$db_dir"/{main,daily,bytecode}.{cvd,cld}; do
     --ro-bind "$db_dir" /scanner-db --bind "$scan_tmp" /work \
     --chdir /work --clearenv \
     --setenv PATH /usr/bin --setenv HOME /work --setenv TMPDIR /tmp \
-    --setenv LC_ALL C -- /usr/bin/sigtool --info "/scanner-db/$signature_name" 2>&1)"; then
+    --setenv LC_ALL C -- "$sigtool_bin" --info "/scanner-db/$signature_name" 2>&1)"; then
     if ! grep -Fq 'Verification OK.' <<<"$diagnostic_output"; then
       printf 'Sandboxed signature inspection did not confirm verification: database=%s\n' "$signature_name" >&2
       exit 12
@@ -197,9 +203,9 @@ for signature_file in "$db_dir"/{main,daily,bytecode}.{cvd,cld}; do
 done
 [[ "$checked_databases" -ge 2 ]]
 
-[[ "$(clamscan --version | awk '{print $2}')" == "$version" ]]
-printf 'PRIVATE_ATTACHMENTS_CLAMAV_VERSION=%s\nPRIVATE_ATTACHMENTS_BWRAP_VERSION=%s\nPRIVATE_ATTACHMENTS_BWRAP_BIN=/usr/bin/bwrap\nPRIVATE_ATTACHMENTS_CLAMAV_BIN=/usr/bin/clamscan\nPRIVATE_ATTACHMENTS_SIGTOOL_BIN=/usr/bin/sigtool\nPRIVATE_ATTACHMENTS_SIGNATURE_DB=%s\nPRIVATE_ATTACHMENTS_SCAN_TMPDIR=%s\n' \
-  "$version" "$bubblewrap_version" "$db_dir" "$scan_tmp" >> "${GITHUB_ENV:?GITHUB_ENV is required}"
+[[ "$($clamav_bin --version | awk '{print $2}')" == "$version" ]]
+printf 'PRIVATE_ATTACHMENTS_CLAMAV_VERSION=%s\nPRIVATE_ATTACHMENTS_BWRAP_VERSION=%s\nPRIVATE_ATTACHMENTS_BWRAP_BIN=/usr/bin/bwrap\nPRIVATE_ATTACHMENTS_CLAMAV_BIN=%s\nPRIVATE_ATTACHMENTS_SIGTOOL_BIN=%s\nPRIVATE_ATTACHMENTS_SIGNATURE_DB=%s\nPRIVATE_ATTACHMENTS_SCAN_TMPDIR=%s\n' \
+  "$version" "$bubblewrap_version" "$clamav_bin" "$sigtool_bin" "$db_dir" "$scan_tmp" >> "${GITHUB_ENV:?GITHUB_ENV is required}"
 signature_db_preserve=1
 printf 'Pinned ClamAV %s and bubblewrap %s installed; signature database verified and isolated network namespace smoke test passed.\n' \
   "$version" "$bubblewrap_version"
