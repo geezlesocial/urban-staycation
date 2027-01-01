@@ -28,6 +28,7 @@ const mailpitURL = "http://127.0.0.1:54324";
 const hardenedContract = process.env.HARDENED_DATABASE_CONTRACT === "true";
 const serverRpcDiagnostics = [];
 const serverDiagnosticRemainders = new Set();
+const videoWorkerDiagnostics = new WeakMap();
 function testTotp(secret) {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
   const bits = [...secret.replace(/=+$/, "").toUpperCase()]
@@ -452,6 +453,14 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
     detached: Boolean(workerUser),
   });
   videoWorkerLifecycles.set(child, lifecycle);
+  const workerDiagnostics = {
+    stopCode: null,
+    lastJobFailure: null,
+    lastCleanupFailure: null,
+    exitCode: null,
+    signal: null,
+  };
+  videoWorkerDiagnostics.set(child, workerDiagnostics);
   return await new Promise((resolve, reject) => {
     let settled = false;
     let timer;
@@ -494,6 +503,21 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
           ) {
             startupFailureCode = event.code;
             structuredStartupFailureCode = true;
+            workerDiagnostics.stopCode = event.code;
+          }
+          if (
+            event.event === "video_job_failed" &&
+            typeof event.code === "string" &&
+            /^[a-z0-9_-]{1,80}$/.test(event.code)
+          ) {
+            workerDiagnostics.lastJobFailure = event.code;
+          }
+          if (
+            event.event === "video_cleanup_failed" &&
+            typeof event.code === "string" &&
+            /^[a-z0-9_-]{1,80}$/.test(event.code)
+          ) {
+            workerDiagnostics.lastCleanupFailure = event.code;
           }
           if (
             event.event === "video_job_failed" &&
@@ -578,6 +602,8 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
     // Wait for stdio to drain before reading the worker's safe structured stop code.
     child.once("close", (code) => {
       lifecycle.closed = true;
+      workerDiagnostics.exitCode = code;
+      workerDiagnostics.signal = child.signalCode;
       if (settled) return;
       try {
         cleanupWorkerEnvironment(lifecycle);
@@ -2032,7 +2058,26 @@ try {
               j.result_metadata,
               j.id as job_id,
               j.safe_error_code as safe_error_code,
+              j.attempts::int as job_attempts,
+              (j.worker_id is not null) as job_has_worker,
+              (j.available_at<=clock_timestamp()) as job_available,
+              a.storage_state,
+              (a.catalog_archived_at is null) as asset_not_archived,
               r.target_kind,r.unit_id,r.slot_key,
+              (
+                j.job_type='inspect' AND j.attempts<5
+                AND ((j.status='queued' AND j.available_at<=clock_timestamp())
+                  OR (j.status='running' AND j.lease_expires_at<=clock_timestamp()))
+                AND a.mime_type IN ('video/mp4','video/quicktime','video/webm')
+                AND a.visibility='private' AND a.publication_status='draft'
+                AND a.storage_state='active' AND a.catalog_archived_at IS NULL
+                AND EXISTS (
+                  SELECT 1 FROM public.media_usage_references eligible
+                  WHERE eligible.asset_id=a.id AND eligible.property_id=a.property_id
+                    AND eligible.target_kind='unit' AND eligible.unit_id=a.unit_id
+                    AND eligible.slot_key='unit-video'
+                )
+              ) as worker_claim_eligible,
               (select count(*)::int from public.media_derivatives d where d.asset_id=a.id) as derivative_count
             from public.media_assets a
             join public.media_usage_references r on r.asset_id=a.id
@@ -2059,6 +2104,7 @@ try {
             videoRows[0].derivative_count === 3
           )
             break;
+          if (videoRows.length && videoWorker && videoWorker.exitCode !== null) break;
           await wait(1000);
         }
         assert.equal(
@@ -2067,6 +2113,43 @@ try {
           "A successful browser upload must create one canonical video asset.",
         );
         const videoRow = videoRows[0];
+        if (
+          videoRow.processing_status !== "ready" ||
+          videoRow.job_status !== "complete" ||
+          videoRow.derivative_count !== 3
+        ) {
+          const worker = videoWorker ? videoWorkerDiagnostics.get(videoWorker) : null;
+          const diagnostic = {
+            asset_status: videoRow.processing_status,
+            job_status: videoRow.job_status,
+            job_attempts: videoRow.job_attempts,
+            safe_error_code:
+              typeof videoRow.safe_error_code === "string" &&
+              /^[a-z0-9_-]{1,80}$/.test(videoRow.safe_error_code)
+                ? videoRow.safe_error_code
+                : null,
+            job_has_worker: videoRow.job_has_worker,
+            job_available: videoRow.job_available,
+            storage_state: videoRow.storage_state,
+            asset_not_archived: videoRow.asset_not_archived,
+            reference_scope_matches:
+              videoRow.target_kind === "unit" &&
+              videoRow.unit_id === primaryUnit &&
+              videoRow.slot_key === "unit-video",
+            worker_claim_eligible: videoRow.worker_claim_eligible,
+            derivative_count: videoRow.derivative_count,
+            worker_stop_code: worker?.stopCode ?? null,
+            worker_job_failure: worker?.lastJobFailure ?? null,
+            worker_cleanup_failure: worker?.lastCleanupFailure ?? null,
+            worker_exit_code: worker?.exitCode ?? null,
+            worker_signal: worker?.signal ?? null,
+          };
+          throw new Error(
+            "Synthetic video processing did not reach its accepted state (safe diagnostic: " +
+              JSON.stringify(diagnostic) +
+              ").",
+          );
+        }
         assert.equal(videoRow.file_size_bytes, syntheticVideo.length);
         assert.equal(
           videoRow.sha256_hex,
