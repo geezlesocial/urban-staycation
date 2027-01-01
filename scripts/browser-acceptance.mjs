@@ -4778,8 +4778,6 @@ try {
         createHash("sha256").update(deliveredGuestEvidence).digest("hex"),
         guestEvidence.sha256_hex,
       );
-      await guestEvidenceClient.auth.signOut({ scope: "local" });
-
       step = "staff evidence is hidden from the renter and remains scoped to AAL2 property staff";
       const staffRequest = manager.page
         .locator("article")
@@ -4849,6 +4847,7 @@ try {
         },
       );
       assert.equal(deniedStaffDelivery.status, 404);
+      await guestEvidenceClient.auth.signOut({ scope: "local" });
       const managerAccessToken = await manager.page.evaluate(() => {
         for (const key of Object.keys(localStorage).filter((item) =>
           item.endsWith("-auth-token"),
