@@ -4926,7 +4926,7 @@ try {
       await workOrderAttachments.getByRole("button", { name: "Preview image" }).waitFor();
       await workOrderAttachments.getByRole("button", { name: "Preview image" }).click();
       await workOrderAttachments.getByRole("img", { name: /Private evidence preview/ }).waitFor();
-      const evidenceDownload = manager.waitForEvent("download");
+      const evidenceDownload = manager.page.waitForEvent("download");
       await workOrderAttachments.getByRole("button", { name: "Download" }).click();
       assert.equal((await evidenceDownload).failure(), null);
       log(
