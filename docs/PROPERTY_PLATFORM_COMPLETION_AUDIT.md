@@ -1,8 +1,8 @@
 # Property platform completion audit
 
-## Milestone G.1 — private conversation attachments (under review)
+## Milestone G.1 — private conversation attachments (accepted in isolated synthetic CI, 2027-01-01)
 
-Proposal 044 and the Messages attachment flow have synthetic implementation and disposable PostgreSQL/browser coverage. Files remain quarantined because no accepted malware scanner is configured; download success is not claimed. Operational task/vendor scopes, persistent activation, hosted acceptance, and G.2–G.4 remain open. Exact-head CI is pending.
+Proposal 044 and the Messages attachment flow passed the full isolated Linux and Windows CI in [run 53139673890](https://github.com/geezlesocial/urban-staycation/actions/runs/53139673890), at implementation commit `02d86503d3ef0fc6bc41114ac9cc3f7b932cb3a7`. Disposable PostgreSQL and browser checks covered real private Storage bytes, integrity, quarantine, direct Storage denial, conversation authorization, retry bounds, and reference-safe cleanup. Without an accepted malware scanner, attachments stay quarantined and user downloads are unavailable. Operational task, vendor, review-evidence, and broad administrator scopes remain disabled; G.2 through G.4 are unaccepted. Persistent preview, hosted, and production activation remain NO-GO.
 
 ## Milestone F.1 — secure remote media import (accepted in isolated synthetic CI, 2027-01-01)
 

@@ -1,8 +1,8 @@
 # Feature status and administrative acceptance
 
-## Milestone G.1 — private conversation attachments (implementation under review)
+## Milestone G.1 — private conversation attachments (accepted in isolated synthetic CI, 2027-01-01)
 
-Proposal 044 and the conversation attachment flow are implemented for synthetic validation. Uploads use a separate private bucket, bounded file types and size, image re-encoding, content hashes, quarantine, parent-scoped access, a durable inspection queue, and reference-safe delayed cleanup. No malware scanner is accepted, so quarantined downloads remain unavailable. Persistent preview, hosted, and production activation are NO-GO. G.2–G.4 are not accepted. Exact-head CI is pending.
+Proposal 044 implements the private conversation attachment lifecycle only. The isolated synthetic Supabase browser and Storage checks verified actual stored PNG bytes against recorded size and SHA-256, quarantine, parent-scoped authorization, anonymous and authenticated direct Storage denial, and reference-safe cleanup. Intake supports JPEG, PNG, WebP, and PDF; images are re-encoded. No malware scanner is accepted, so user downloads remain unavailable. Housekeeping, maintenance, guest-service, vendor-verification, review-evidence, and admin-wide attachment scopes remain disabled; G.2 through G.4 are open. Exact-head Linux and Windows CI [run 53139673890](https://github.com/geezlesocial/urban-staycation/actions/runs/53139673890) passed at implementation commit `02d86503d3ef0fc6bc41114ac9cc3f7b932cb3a7`. Isolated synthetic G.1 is accepted; persistent preview, hosted, and production activation are NO-GO.
 
 ## Milestone F.1 — secure remote media import (accepted in isolated synthetic CI, 2027-01-01)
 

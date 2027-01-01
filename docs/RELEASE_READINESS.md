@@ -1,8 +1,8 @@
 # Release readiness
 
-## Milestone G.1 — private attachment foundation (exact-head CI pending)
+## Milestone G.1 — private attachment foundation (accepted in isolated synthetic CI, 2027-01-01)
 
-The proposal-only conversation attachment path is covered by synthetic disposable database and browser checks, including quarantine, direct Storage denial, parent authorization, durable inspection, and bounded reference-safe cleanup. No malware scanner is accepted, so end-user downloads remain blocked. Persistent preview, hosted, and production activation are NO-GO; G.2–G.4 are not accepted.
+The proposal-only conversation attachment path passed disposable database and browser acceptance, including synthetic stored-byte integrity, quarantine, parent authorization, durable bounded inspection, direct Storage denial, and reference-safe cleanup. Exact-head Linux and Windows CI [run 53139673890](https://github.com/geezlesocial/urban-staycation/actions/runs/53139673890) passed at commit `02d86503d3ef0fc6bc41114ac9cc3f7b932cb3a7`. No malware scanner is accepted, so no end-user download is available. Persistent preview, hosted, and production activation remain NO-GO; G.2 through G.4 remain unaccepted.
 
 ## Milestone F.1 — secure remote media import (accepted in isolated synthetic CI, 2027-01-01)
 
