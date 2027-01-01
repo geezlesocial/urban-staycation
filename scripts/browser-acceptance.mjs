@@ -126,6 +126,22 @@ function observeBrowserPage(page, viewport) {
       `${request.method()} ${endpoint}: ${request.failure()?.errorText ?? "unknown failure"}`,
     );
   });
+  page.on("response", (response) => {
+    if (response.status() < 400) return;
+    const request = response.request();
+    let endpoint = "[invalid-url]";
+    try {
+      const url = new URL(request.url());
+      endpoint = url.origin + url.pathname;
+    } catch {
+      // Keep the diagnostic limited to a safe endpoint identifier.
+    }
+    const exportedFunction = serverFunctionExport(request);
+    record(
+      "response",
+      `${request.method()} ${endpoint} status=${response.status()}${exportedFunction ? ` serverFn=${exportedFunction}` : ""}`,
+    );
+  });
 }
 function serverFunctionExport(request) {
   try {
@@ -4488,7 +4504,35 @@ try {
       "The guest read receipt must finish successfully before reloading the conversation.",
     );
     await guest.reload();
-    await guest.getByRole("button", { name: "New conversation", exact: true }).waitFor();
+    await guest.waitForFunction(
+      () => {
+        const newConversation = [...document.querySelectorAll("button")].some(
+          (button) => button.textContent?.trim() === "New conversation",
+        );
+        const inboxError = [...document.querySelectorAll('[role="alert"]')].some((alert) =>
+          alert.textContent?.includes("Could not open inbox"),
+        );
+        return newConversation || inboxError || window.location.pathname !== "/account/messages";
+      },
+      undefined,
+      { timeout: 45000 },
+    );
+    const reloadedInbox = await guest.evaluate(() => ({
+      path: window.location.pathname,
+      hasRedirectQuery: window.location.search.length > 0,
+      newConversation: [...document.querySelectorAll("button")].some(
+        (button) => button.textContent?.trim() === "New conversation",
+      ),
+      inboxError: [...document.querySelectorAll('[role="alert"]')]
+        .map((alert) => alert.textContent?.trim() ?? "")
+        .some((text) => text.includes("Could not open inbox")),
+      hasPersistedAuthSession: Object.keys(localStorage).some((key) => key.endsWith("-auth-token")),
+    }));
+    assert(
+      reloadedInbox.newConversation,
+      "The authenticated renter inbox did not recover after reload: " +
+        JSON.stringify(reloadedInbox),
+    );
     await guest.getByRole("button").filter({ hasText: subject }).click();
     await guest.getByText(offline, { exact: true }).waitFor();
     step = "resolution and isolation";
