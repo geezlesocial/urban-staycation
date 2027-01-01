@@ -23,7 +23,10 @@ function stderrClass(stderr) {
   if (/unknown option|invalid option|invalid argument|parse/iu.test(stderr))
     return "sandbox_argument";
   if (/not supported|unsupported/iu.test(stderr)) return "sandbox_platform";
-  if (/operation not permitted|permission/iu.test(stderr)) return "sandbox_permission";
+  if (/execv[ep].*permission denied/iu.test(stderr)) return "sandbox_exec_permission";
+  if (/operation not permitted/iu.test(stderr)) return "sandbox_operation_not_permitted";
+  if (/permission denied/iu.test(stderr)) return "sandbox_permission_denied";
+  if (/permission/iu.test(stderr)) return "sandbox_permission";
   return "sandbox_other";
 }
 

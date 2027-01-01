@@ -19,6 +19,9 @@ type SafeStderrClass =
   | "sandbox_platform"
   | "sandbox_resource"
   | "sandbox_argument"
+  | "sandbox_exec_permission"
+  | "sandbox_operation_not_permitted"
+  | "sandbox_permission_denied"
   | "sandbox_other"
   | "clamav"
   | "other";
@@ -181,8 +184,12 @@ function runBounded(
           else if (/unknown option|invalid option|invalid argument|parse/iu.test(stderr))
             stderrClass = "sandbox_argument";
           else if (/not supported|unsupported/iu.test(stderr)) stderrClass = "sandbox_platform";
-          else if (/operation not permitted|permission/iu.test(stderr))
-            stderrClass = "sandbox_permission";
+          else if (/execv[ep].*permission denied/iu.test(stderr))
+            stderrClass = "sandbox_exec_permission";
+          else if (/operation not permitted/iu.test(stderr))
+            stderrClass = "sandbox_operation_not_permitted";
+          else if (/permission denied/iu.test(stderr)) stderrClass = "sandbox_permission_denied";
+          else if (/permission/iu.test(stderr)) stderrClass = "sandbox_permission";
           else stderrClass = "sandbox_other";
         } else if (/^\s*(?:libclamav|sigtool|clamscan|clamd|freshclam)[^\n]*:/imu.test(stderr))
           stderrClass = "clamav";
