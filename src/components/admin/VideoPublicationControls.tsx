@@ -73,7 +73,7 @@ export function VideoPublicationControls({
     retry: false,
   });
   const embedConfig = useQuery({
-    queryKey: ["video-external-embed", item.asset_id],
+    queryKey: ["video-external-embed", item.asset_id, item.updated_at],
     queryFn: () => getVideoExternalEmbedConfigFn({ data: { assetId: item.asset_id } }),
     enabled: enabled && item.processing_status === "ready",
     retry: false,
