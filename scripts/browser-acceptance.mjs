@@ -127,6 +127,16 @@ function observeBrowserPage(page, viewport) {
     );
   });
 }
+function serverFunctionExport(request) {
+  try {
+    const encoded = new URL(request.url()).pathname.split("/").at(-1);
+    if (!encoded) return null;
+    const metadata = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
+    return typeof metadata.export === "string" ? metadata.export : null;
+  } catch {
+    return null;
+  }
+}
 async function waitForConfirmationLink(email) {
   for (let attempt = 0; attempt < 80; attempt++) {
     const inbox = await fetch(mailpitURL + "/api/v1/messages?limit=100");
@@ -4464,9 +4474,21 @@ try {
     await customer.context.setOffline(true);
     const offline = "While offline " + randomUUID();
     await send(desk, offline);
+    const readReceipt = guest.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        serverFunctionExport(response.request())?.startsWith("changeThread_"),
+      { timeout: 20000 },
+    );
     await customer.context.setOffline(false);
     await guest.getByText(offline, { exact: true }).waitFor();
+    const receiptResponse = await readReceipt;
+    assert(
+      receiptResponse.ok(),
+      "The guest read receipt must finish successfully before reloading the conversation.",
+    );
     await guest.reload();
+    await guest.getByRole("button", { name: "New conversation", exact: true }).waitFor();
     await guest.getByRole("button").filter({ hasText: subject }).click();
     await guest.getByText(offline, { exact: true }).waitFor();
     step = "resolution and isolation";
