@@ -4882,20 +4882,25 @@ try {
       step = "administrator work-order evidence controls";
       const [tomorrow] = await database`select (current_date+1)::text as day`;
       const workOrderTitle = "Synthetic equipment inspection " + randomUUID();
-      const [workOrder] = await database.begin(async (tx) => {
-        await tx.unsafe("set local role authenticated");
-        await tx.unsafe("select set_config('request.jwt.claim.sub',$1,true)", [manager.userId]);
-        await tx.unsafe("select set_config('request.jwt.claim.aal','aal2',true)");
-        return tx`select public.create_unit_work_order(
-          ${primaryUnit},current_date+1,current_date+2,${workOrderTitle},'equipment','normal','low',
-          (current_date+1)::timestamp+interval '18 hours',60,true,null,${randomUUID()}) as id`;
-      });
-      assert(
-        workOrder?.id,
-        "the existing AAL2 work-order contract should create the synthetic task",
-      );
-      await manager.goto("/admin/units");
-      const workOrderCard = manager.locator("article").filter({ hasText: workOrderTitle }).first();
+      await manager.page.goto("/admin/units");
+      const workOrderForm = manager.page
+        .locator("form")
+        .filter({ has: manager.page.getByLabel("Work order title") });
+      await workOrderForm.waitFor();
+      await workOrderForm.locator('[name="workOrderUnit"]').selectOption(primaryUnit);
+      await workOrderForm.getByLabel("Work order title").fill(workOrderTitle);
+      await workOrderForm.getByLabel("Inventory block starts").fill(tomorrow.day);
+      const [workOrderEnd] = await database`select (current_date+2)::text as day`;
+      await workOrderForm.getByLabel("Inventory block ends (exclusive)").fill(workOrderEnd.day);
+      await workOrderForm
+        .getByLabel("Due date/time · property local")
+        .fill(tomorrow.day + "T18:00");
+      await workOrderForm.getByRole("button", { name: "Create maintenance work order" }).click();
+      await manager.page.getByText(workOrderTitle, { exact: true }).waitFor();
+      const workOrderCard = manager.page
+        .locator("article")
+        .filter({ hasText: workOrderTitle })
+        .first();
       await workOrderCard.waitFor();
       const workOrderAttachments = workOrderCard.getByRole("region", {
         name: "Private operational attachments",
