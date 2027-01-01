@@ -2411,7 +2411,7 @@ try {
             embeddedPlayback.progressed && embeddedPlayback.seeked,
             "The first-party player must play and seek the processed watermarked derivative.",
           );
-          const partnerOriginPage = await page.context().newPage();
+          const partnerOriginPage = await panel.context().newPage();
           await partnerOriginPage.route("https://embed.partner.example.com/fixture", (route) =>
             route.fulfill({
               status: 200,
