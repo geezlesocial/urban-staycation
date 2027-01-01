@@ -456,6 +456,7 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
   const workerDiagnostics = {
     stopCode: null,
     lastJobFailure: null,
+    lastJobFailureStage: null,
     lastCleanupFailure: null,
     exitCode: null,
     signal: null,
@@ -511,6 +512,17 @@ async function startSyntheticVideoWorker(apiUrl, serviceRoleKey) {
             /^[a-z0-9_-]{1,80}$/.test(event.code)
           ) {
             workerDiagnostics.lastJobFailure = event.code;
+            if (
+              [
+                "source_download",
+                "inspect_and_generate",
+                "derivative_catalog_stage",
+                "derivative_storage_upload",
+                "job_completion",
+              ].includes(event.stage)
+            ) {
+              workerDiagnostics.lastJobFailureStage = event.stage;
+            }
           }
           if (
             event.event === "video_cleanup_failed" &&
@@ -2140,6 +2152,7 @@ try {
             derivative_count: videoRow.derivative_count,
             worker_stop_code: worker?.stopCode ?? null,
             worker_job_failure: worker?.lastJobFailure ?? null,
+            worker_failure_stage: worker?.lastJobFailureStage ?? null,
             worker_cleanup_failure: worker?.lastCleanupFailure ?? null,
             worker_exit_code: worker?.exitCode ?? null,
             worker_signal: worker?.signal ?? null,

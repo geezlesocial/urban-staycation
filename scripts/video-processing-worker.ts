@@ -382,9 +382,16 @@ async function processClaim(
   },
 ) {
   const directory = await createVideoJobDirectory(options.tempRoot);
+  let failureStage:
+    | "source_download"
+    | "inspect_and_generate"
+    | "derivative_catalog_stage"
+    | "derivative_storage_upload"
+    | "job_completion" = "source_download";
   try {
     const inputPath = join(directory.path, "source.upload");
     await verifiedDownload(client, job, inputPath);
+    failureStage = "inspect_and_generate";
     const processed = await inspectAndGenerateVideo(inputPath, directory.path, options);
     const watermark = processed.inspection.watermark;
     if (
@@ -408,6 +415,7 @@ async function processClaim(
       height: output.height,
       duration_ms: output.durationMs,
     }));
+    failureStage = "derivative_catalog_stage";
     const staged = await client.rpc("media_stage_video_derivatives", {
       p_job_id: job.job_id,
       p_worker_id: job.worker_id,
@@ -421,7 +429,9 @@ async function processClaim(
         throw new VideoProcessingError("completion_fence_rejected", false, false);
       throw new Error("video_derivative_stage_failed");
     }
+    failureStage = "derivative_storage_upload";
     for (const output of processed.artifacts) await uploadVerifiedDerivative(client, job, output);
+    failureStage = "job_completion";
     const { error } = await client.rpc("media_complete_video_job", {
       p_job_id: job.job_id,
       p_worker_id: job.worker_id,
@@ -454,6 +464,7 @@ async function processClaim(
         job_id: job.job_id,
         code: failure.code,
         diagnostic_category: failure.diagnostic_category ?? null,
+        stage: failureStage,
       }),
     );
   } finally {
