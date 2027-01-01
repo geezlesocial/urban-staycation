@@ -399,7 +399,8 @@ BEGIN
     INSERT INTO public.media_usage_references(
       asset_id,target_kind,property_id,slot_key,alt_text,caption,position,created_by
     ) VALUES(NEW.media_asset_id,'property',NEW.property_id,v_slot,NEW.alt,NEW.caption,NEW.sort_order,v_owner)
-    ON CONFLICT (property_id,slot_key) WHERE target_kind='property'
+    ON CONFLICT (property_id,slot_key)
+      WHERE target_kind='property' AND slot_key<>'property-video'
       DO UPDATE SET asset_id=excluded.asset_id,alt_text=excluded.alt_text,
         caption=excluded.caption,position=excluded.position,created_by=excluded.created_by;
     IF v_existing IS NULL OR v_existing IS DISTINCT FROM NEW.media_asset_id THEN
@@ -496,7 +497,8 @@ SELECT i.media_asset_id,'property',i.property_id,'property-image:'||i.id::text,
   i.alt,i.caption,i.sort_order,a.owner_user_id
 FROM public.property_images i JOIN public.media_assets a ON a.id=i.media_asset_id
 WHERE i.media_asset_id IS NOT NULL AND a.bucket='property-images'
-ON CONFLICT (property_id,slot_key) WHERE target_kind='property' DO UPDATE
+ON CONFLICT (property_id,slot_key)
+  WHERE target_kind='property' AND slot_key<>'property-video' DO UPDATE
   SET asset_id=excluded.asset_id,alt_text=excluded.alt_text,caption=excluded.caption,
       position=excluded.position,created_by=excluded.created_by;
 

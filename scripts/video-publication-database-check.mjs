@@ -19,6 +19,51 @@ export async function runVideoPublicationDatabaseCheck(
     values(${manager},'staff',${property})`;
   await db`update public.properties set status='published' where id=${property}`;
 
+  const galleryImageSessionId = randomUUID();
+  const galleryImageAssetId = randomUUID();
+  const galleryImageObjectPath = `${property}/${galleryImageAssetId}.png`;
+  const galleryImageTicketHash = createHash("sha256")
+    .update(`video-publication-gallery-image:${galleryImageSessionId}`)
+    .digest("hex");
+  await db`insert into public.media_upload_sessions(
+    id,actor_user_id,purpose,property_id,bucket,object_path,original_filename,mime_type,
+    expected_size_bytes,token_sha256_hex,status,expires_at
+  ) values (
+    ${galleryImageSessionId},${manager},'property-image',${property},'property-images',
+    ${galleryImageObjectPath},'synthetic-post-proposal-041.png','image/png',
+    128,${galleryImageTicketHash},'uploaded',clock_timestamp()+interval '10 minutes'
+  )`;
+  const galleryImageExpectedVersion = (
+    await db`select updated_at from public.properties where id=${property}`
+  )[0].updated_at;
+  const finalizedGalleryImage = await db.begin(async (tx) => {
+    await tx`set local role service_role`;
+    await tx`select set_config('request.jwt.claim.role','service_role',true)`;
+    return tx`select public.property_gallery_finalize_upload(
+      ${manager}::uuid,${galleryImageSessionId}::uuid,${galleryImageTicketHash}::text,
+      128::bigint,96::bigint,${"d".repeat(64)}::text,1::integer,1::integer,
+      ${galleryImageExpectedVersion}::timestamptz,'Synthetic gallery image'::text,
+      'Synthetic gallery image'::text,'Post-publication proposal regression'::text,
+      'interior'::text,0::integer,null::uuid
+    ) as result`;
+  });
+  const galleryImageId = finalizedGalleryImage[0].result.image_id;
+  assert.ok(
+    galleryImageId,
+    "A verified property image must finalize after video publication narrows its slot index.",
+  );
+  assert.equal(
+    (
+      await db`select count(*)::int as count
+        from public.property_images i
+        join public.media_usage_references r on r.asset_id=i.media_asset_id
+        where i.id=${galleryImageId} and r.target_kind='property'
+          and r.property_id=${property} and r.slot_key='property-image:'||i.id::text`
+    )[0].count,
+    1,
+    "Property image finalization maintains its canonical media reference after Proposal 041 changes the partial unique index.",
+  );
+
   assert.equal(
     (
       await db`select c.relrowsecurity as enabled from pg_catalog.pg_class c
