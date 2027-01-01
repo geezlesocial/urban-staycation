@@ -100,7 +100,7 @@ if ! run_networkless_bwrap_probe >"${work}/bwrap-probe.log" 2>&1; then
     echo 'Ubuntu package-provided bwrap-userns-restrict profile is unavailable; refusing to create an unreviewed replacement.' >&2
     exit 6
   fi
-  if ! grep -Fq '/usr/bin/bwrap' "$apparmor_profile_source" || ! grep -Eq '^[[:space:]]*userns,' "$apparmor_profile_source"; then
+  if ! grep -Fq '/usr/bin/bwrap' "$apparmor_profile_source" || ! grep -Eq '^[[:space:]]*(allow[[:space:]]+)?userns,' "$apparmor_profile_source"; then
     echo 'Ubuntu package-provided profile does not explicitly attach to /usr/bin/bwrap and allow userns; refusing to load it.' >&2
     exit 7
   fi
