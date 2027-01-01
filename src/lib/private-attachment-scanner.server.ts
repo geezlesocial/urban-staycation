@@ -13,6 +13,7 @@ type SafeStderrClass =
   | "sandbox_namespace"
   | "sandbox_session"
   | "sandbox_mount"
+  | "sandbox_layout"
   | "sandbox_resource"
   | "sandbox_argument"
   | "sandbox_other"
@@ -160,9 +161,11 @@ function runBounded(
           stderrClass = "filesystem";
         else if (/signature|verification|database/iu.test(stderr)) stderrClass = "signature";
         else if (/^\s*bwrap:/imu.test(stderr)) {
-          if (/namespace|unshare/iu.test(stderr)) stderrClass = "sandbox_namespace";
+          if (/namespace|unshare|userns|uid map|gid map/iu.test(stderr))
+            stderrClass = "sandbox_namespace";
           else if (/session|setsid/iu.test(stderr)) stderrClass = "sandbox_session";
           else if (/mount|bind/iu.test(stderr)) stderrClass = "sandbox_mount";
+          else if (/root|chdir|working directory/iu.test(stderr)) stderrClass = "sandbox_layout";
           else if (/resource|space|limit|allocat/iu.test(stderr)) stderrClass = "sandbox_resource";
           else if (/unknown option|invalid option|parse/iu.test(stderr))
             stderrClass = "sandbox_argument";
