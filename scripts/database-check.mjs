@@ -3178,7 +3178,7 @@ try {
       assert.equal(
         JSON.stringify(restoredManifest[section]),
         JSON.stringify(sourceManifest[section]),
-        \`Restore differs from source manifest section: ${section}\`,
+        "Restore differs from source manifest section: " + section,
       );
     }
     assert.deepEqual(await checkPrivileges(restored), []);
