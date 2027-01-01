@@ -128,3 +128,6 @@ jobs:
           NODE_PATH="$RUNNER_TEMP/browser/node_modules" node "$GITHUB_WORKSPACE/scripts/browser-acceptance.mjs"
           node "$GITHUB_WORKSPACE/scripts/prepare-hardened-browser.mjs"
           HARDENED_DATABASE_CONTRACT=true NODE_PATH="$RUNNER_TEMP/browser/node_modules" node "$GITHUB_WORKSPACE/scripts/browser-acceptance.mjs"
+      - name: Remove temporary ClamAV AppArmor profile
+        if: always()
+        run: bash scripts/cleanup-pinned-clamav-apparmor.sh

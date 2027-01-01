@@ -10,6 +10,7 @@ readonly asset="clamav-${version}.linux.x86_64.deb"
 readonly release_tag="clamav-${version}"
 readonly sha256='fff17fb1f8917d1ea1308c9736dabe376077458aba000a5dadcce7193a8c538c'
 readonly url="https://github.com/Cisco-Talos/clamav/releases/download/${release_tag}/${asset}"
+readonly apparmor_profile='/etc/apparmor.d/bwrap-userns-restrict'
 
 if [[ "$(uname -s)" != Linux || "$(uname -m)" != x86_64 || "$(id -u)" == 0 ]]; then
   echo 'ClamAV acceptance requires the unprivileged Linux x86_64 CI worker.' >&2
@@ -20,23 +21,28 @@ work="$(mktemp -d "${RUNNER_TEMP:-/tmp}/urban-clamav.XXXXXX")"
 archive="${work}/${asset}"
 policy='/usr/sbin/policy-rc.d'
 policy_created=0
-apparmor_profile='/etc/apparmor.d/bwrap-userns-restrict'
+apparmor_profile_marker="${RUNNER_TEMP:-/tmp}/urban-clamav-apparmor-profile-created"
 apparmor_profile_created=0
 apparmor_profile_loaded=0
+apparmor_profile_preserve=0
 signature_db_created=0
 signature_db_preserve=0
 cleanup() {
   local cleanup_status=$?
   trap - EXIT
-  if [[ "$apparmor_profile_loaded" == 1 ]]; then
+  if [[ "$apparmor_profile_loaded" == 1 && "$apparmor_profile_preserve" == 0 ]] &&
+    grep -q 'bwrap' /sys/kernel/security/apparmor/profiles 2>/dev/null; then
     if ! sudo apparmor_parser -R "$apparmor_profile"; then
       echo 'Temporary Bubblewrap AppArmor profile could not be unloaded.' >&2
       cleanup_status=1
     fi
   fi
-  if [[ "$apparmor_profile_created" == 1 ]] && ! sudo rm -f "$apparmor_profile"; then
-    echo 'Temporary Bubblewrap AppArmor profile file could not be removed.' >&2
-    cleanup_status=1
+  if [[ "$apparmor_profile_created" == 1 && "$apparmor_profile_preserve" == 0 ]]; then
+    if ! sudo rm -f "$apparmor_profile"; then
+      echo 'Temporary Bubblewrap AppArmor profile file could not be removed.' >&2
+      cleanup_status=1
+    fi
+    rm -f -- "$apparmor_profile_marker"
   fi
   if [[ "$policy_created" == 1 ]] && ! sudo rm -f "$policy"; then
     echo 'Temporary package service policy could not be removed.' >&2
@@ -129,9 +135,15 @@ if ! run_networkless_bwrap_probe >"${work}/bwrap-probe.log" 2>&1; then
     echo 'An AppArmor Bubblewrap profile file already exists; refusing to overwrite it.' >&2
     exit 9
   fi
+  if [[ -e "$apparmor_profile_marker" || -L "$apparmor_profile_marker" ]]; then
+    echo 'A ClamAV AppArmor lifecycle marker already exists; refusing to overwrite it.' >&2
+    exit 14
+  fi
 
   sudo install -m 0644 "$apparmor_profile_source" "$apparmor_profile"
   apparmor_profile_created=1
+  printf 'profile=/usr/bin/bwrap\n' > "$apparmor_profile_marker"
+  chmod 0600 "$apparmor_profile_marker"
   apparmor_profile_loaded=1
   sudo apparmor_parser -r "$apparmor_profile"
   [[ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)" == 1 ]]
@@ -222,5 +234,8 @@ done
 printf 'PRIVATE_ATTACHMENTS_CLAMAV_VERSION=%s\nPRIVATE_ATTACHMENTS_BWRAP_VERSION=%s\nPRIVATE_ATTACHMENTS_BWRAP_BIN=/usr/bin/bwrap\nPRIVATE_ATTACHMENTS_CLAMAV_BIN=%s\nPRIVATE_ATTACHMENTS_SIGTOOL_BIN=%s\nPRIVATE_ATTACHMENTS_SIGNATURE_DB=%s\nPRIVATE_ATTACHMENTS_SCAN_TMPDIR=%s\n' \
   "$version" "$bubblewrap_version" "$clamav_bin" "$sigtool_bin" "$db_dir" "$scan_tmp" >> "${GITHUB_ENV:?GITHUB_ENV is required}"
 signature_db_preserve=1
+if [[ "$apparmor_profile_loaded" == 1 ]]; then
+  apparmor_profile_preserve=1
+fi
 printf 'Pinned ClamAV %s and bubblewrap %s installed; signature database verified and isolated network namespace smoke test passed.\n' \
   "$version" "$bubblewrap_version"
