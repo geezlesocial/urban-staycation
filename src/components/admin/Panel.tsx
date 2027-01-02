@@ -2122,13 +2122,14 @@ function Content({
                       Rejection reason
                       <select
                         value={reviewReasons[row.id] ?? "other"}
-                        onChange={(event) =>
+                        onChange={(event) => {
+                          const reason = event.currentTarget.value as
+                            "privacy" | "policy" | "irrelevant" | "other";
                           setReviewReasons((previous) => ({
                             ...previous,
-                            [row.id]: event.currentTarget.value as
-                              "privacy" | "policy" | "irrelevant" | "other",
-                          }))
-                        }
+                            [row.id]: reason,
+                          }));
+                        }}
                         className="min-h-10 rounded-lg border bg-background px-3 text-sm"
                       >
                         <option value="privacy">Privacy or personal information</option>
