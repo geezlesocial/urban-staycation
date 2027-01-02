@@ -5015,10 +5015,30 @@ try {
       await lifecycleCard.getByRole("button", { name: "Complete stay", exact: true }).click();
       await lifecycleCard.getByText("Completed", { exact: true }).waitFor();
       const [completedStay] =
-        await database`select status from public.bookings where id=${lifecycleBooking.id}`;
+        await database`select status,user_id from public.bookings where id=${lifecycleBooking.id}`;
       assert.equal(completedStay.status, "completed");
+      assert.equal(completedStay.user_id, customer.userId);
       await guest.goto("/account/bookings");
+      const completedBookingsResponse = guest.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return (
+          url.pathname.endsWith("/rest/v1/bookings") &&
+          (url.searchParams.get("status") ?? "").includes("completed")
+        );
+      });
       await guest.getByRole("button", { name: "Completed", exact: true }).click();
+      const completedBookingsResult = await completedBookingsResponse;
+      assert(
+        completedBookingsResult.ok(),
+        "completed booking history request must succeed; HTTP " + completedBookingsResult.status(),
+      );
+      const completedBookings = await completedBookingsResult.json();
+      assert(
+        Array.isArray(completedBookings) &&
+          completedBookings.some((booking) => booking.reference === lifecycleHold.reference),
+        "completed booking history must return the synthetic guest booking; rows=" +
+          (Array.isArray(completedBookings) ? completedBookings.length : "invalid"),
+      );
       const completedGuestCard = guest
         .locator("li")
         .filter({ hasText: lifecycleHold.reference })
