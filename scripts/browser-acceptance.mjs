@@ -5000,10 +5000,7 @@ try {
       await turnoverCard.getByRole("button", { name: "Send for inspection" }).click();
       await turnoverCard.getByRole("button", { name: "Pass inspection" }).waitFor();
       await turnoverCard.getByRole("button", { name: "Pass inspection" }).click();
-      await turnoverCard
-        .locator("p.text-xs")
-        .filter({ hasText: /· completed · version \d+/ })
-        .waitFor();
+      await turnoverCard.waitFor({ state: "detached" });
       const [readyAfterInspection] = await database`
         select s.state,t.status from public.unit_operational_status s
         join public.unit_operational_tasks t on t.unit_id=s.unit_id
