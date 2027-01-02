@@ -126,10 +126,13 @@ hosted project. Green isolated CI is not hosted security acceptance.
 On 2027-01-02 the operator supplied screenshot-supported evidence for a newly
 registered development customer's direct `/admin/dashboard` denial and
 redirection to the profile's administrator-access explanation. The original
-Synthetic Preview Customer remains untested. The current browser harness also
-adds distinct disposable cases for a customer without MFA and an MFA-verified
-ordinary customer with no global role; exact-head CI for that change is pending
-until the current branch update completes. This local route evidence does not
+Synthetic Preview Customer remains untested. The browser harness now adds
+distinct disposable cases for a customer without MFA and an MFA-verified
+ordinary customer with no global role. Both baseline and hardened browser runs
+passed at 390px and 1440px in exact-head CI
+[53286072099](https://github.com/geezlesocial/urban-staycation/actions/runs/53286072099)
+on `ae413e5f005939748e89f4c1cecf32762ac761d7`. This synthetic CI evidence and
+the operator's screenshot-supported local route evidence do not
 replace direct REST/RPC tests. The three historical
 support-finance, non-assignee transcript and cross-property booking findings
 have disposable remediation coverage in Proposals 001/003, but their current

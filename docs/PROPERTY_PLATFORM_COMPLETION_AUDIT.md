@@ -156,9 +156,12 @@ supplied local observations, not hosted acceptance.
 096618caf274ed3bbc0653ddefbfd48afebfeb7b passed. It confirmed visitor and
 ordinary-user denial at /admin/dashboard, owner route access, and responsive
 dashboard, bookings, and settings layouts at nine viewport widths. The
-current pending harness change separates the no-MFA customer denial from an
-MFA-verified ordinary-user/no-global-role denial; exact-head CI is pending.
-This is synthetic environment evidence, not hosted acceptance.
+the updated harness separates no-MFA denial from MFA-verified ordinary-user/
+no-global-role denial. Both baseline and hardened cases passed at 390px and
+1440px in exact-head CI
+[53286072099](https://github.com/geezlesocial/urban-staycation/actions/runs/53286072099)
+at `ae413e5f005939748e89f4c1cecf32762ac761d7`. This is synthetic environment
+evidence, not hosted acceptance.
 
 | Area                                              | Repository status                                                                                                                                                                                                                                                   | Release boundary                                                                                                                                                                                                                                                                                                                                                      |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

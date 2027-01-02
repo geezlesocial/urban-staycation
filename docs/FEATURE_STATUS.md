@@ -146,9 +146,11 @@ reported that a newly registered development customer was redirected from
 explicit denial because no global administrator role was assigned. This is
 operator-supplied, screenshot-supported local route evidence; the original
 Synthetic Preview Customer was not tested. It does not prove direct RPC/API
-authorization or hosted access. The current browser acceptance change adds
-separate no-MFA and MFA-verified/no-global-role ordinary-customer cases; its
-exact-head CI result is pending.
+authorization or hosted access. Exact-head CI run
+[53286072099](https://github.com/geezlesocial/urban-staycation/actions/runs/53286072099)
+at `ae413e5f005939748e89f4c1cecf32762ac761d7` passed both baseline and
+hardened browser cases at 390px and 1440px: no-MFA denial and MFA-verified,
+no-global-role denial.
 
 Use the [Master Platform Completion Roadmap](MASTER_PLATFORM_COMPLETION_ROADMAP.md)
 as the consolidated phase index; the route and feature tables below remain the

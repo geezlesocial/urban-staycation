@@ -129,8 +129,12 @@ view. On 2027-01-02, the operator also reported a newly registered development
 customer's direct `/admin/dashboard` denial, redirect to
 `/account/profile?showAdminAccess=true`, and explicit no-global-role message.
 This is screenshot-supported operator evidence for one local route; the
-original Synthetic Preview Customer was not tested. These are operator-
-reported UI results; they do not prove every RPC or explain whether the empty bookings result is database-empty
+original Synthetic Preview Customer was not tested. Exact-head CI
+[53286072099](https://github.com/geezlesocial/urban-staycation/actions/runs/53286072099)
+at `ae413e5f005939748e89f4c1cecf32762ac761d7` passed baseline and hardened
+browser checks for no-MFA denial and MFA-verified/no-global-role denial at
+390px and 1440px. These are operator-reported and synthetic CI results; they do
+not prove every RPC or explain whether the empty bookings result is database-empty
 or RLS-filtered. Private loopback forwarding remains in use. **Recovery:** the
 independent encrypted copy is operator-reported checksum-verified; disposable
 restore acceptance remains open. **Security:** the historically exposed local
