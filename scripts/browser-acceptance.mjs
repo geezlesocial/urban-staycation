@@ -5099,7 +5099,8 @@ try {
         .locator("li")
         .filter({ hasText: lifecycleHold.reference })
         .first();
-      await completedGuestCard.getByText("Completed", { exact: true }).waitFor();
+      await completedGuestCard.waitFor();
+      assert.match(await completedGuestCard.innerText(), /\bCompleted\b/);
       log(
         "390 reservation approval, verified check-in, private guest request updates, reconciled synthetic checkout, turnover inspection and completed guest history passed",
       );
