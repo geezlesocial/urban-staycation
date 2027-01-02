@@ -818,7 +818,17 @@ try {
     await database`update public.private_attachment_policies set enabled=true
       where context_kind in ('unit_task','guest_service_request','vendor_application')`;
     await database`update public.private_attachment_settings
-      set vendor_documents_enabled=true where singleton`;
+      set vendor_documents_enabled=true,review_evidence_enabled=true where singleton`;
+    await database`update public.private_attachment_policies set enabled=true
+      where context_kind='review_evidence'`;
+    const [reviewGate] = await database`
+      select s.review_evidence_enabled as setting_enabled,p.enabled as policy_enabled
+      from public.private_attachment_settings s
+      join public.private_attachment_policies p on p.context_kind='review_evidence'
+      where s.singleton
+    `;
+    assert.equal(reviewGate?.setting_enabled, true, "hardened review evidence setting is explicit");
+    assert.equal(reviewGate?.policy_enabled, true, "hardened review evidence policy is explicit");
   }
   await database`notify pgrst,'reload schema'`;
   log(hardenedContract ? "hardened proposed database contract loaded" : "baseline database loaded");
