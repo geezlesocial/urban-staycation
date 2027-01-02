@@ -5044,9 +5044,7 @@ try {
       await guest.reload();
       const applicantPreview = guest.getByRole("list", { name: "Private application documents" });
       await applicantPreview.getByRole("button", { name: "Preview", exact: true }).click();
-      await applicantPreview
-        .getByRole("img", { name: /Private application document preview/ })
-        .waitFor();
+      await guest.getByRole("img", { name: /Private application document preview/ }).waitFor();
 
       await manager.page.goto("/admin/vendor-applications");
       const vendorReviewCard = manager.page
