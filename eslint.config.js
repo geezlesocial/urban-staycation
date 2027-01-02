@@ -6,7 +6,20 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["dist", ".output", ".vinxi", ".oj-cache"] },
+  {
+    ignores: [
+      "dist",
+      // Windows dependency recovery may leave additional gitignored node_modules copies.
+      "node_modules-*/**",
+      "node_modules.*/**",
+      ".output",
+      ".output-windows",
+      ".vinxi",
+      ".oj-cache",
+      ".tanstack",
+      ".wrangler",
+    ],
+  },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ["**/*.{ts,tsx}"],

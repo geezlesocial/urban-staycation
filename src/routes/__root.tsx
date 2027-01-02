@@ -4,6 +4,7 @@ import {
   Link,
   createRootRouteWithContext,
   useRouter,
+  useLocation,
   HeadContent,
   Scripts,
   type ErrorComponentProps,
@@ -11,12 +12,14 @@ import {
 import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
-import { AuthProvider } from "@/hooks/use-auth";
+import { AuthProvider } from "@/components/AuthProvider";
 import { SiteHeader } from "@/components/layout/SiteHeader";
 import { SiteFooter } from "@/components/layout/SiteFooter";
 import { MobileTabs } from "@/components/layout/MobileTabs";
+import { Chat } from "@/components/messages/Chat";
 import { Toaster } from "@/components/ui/sonner";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { CurrencyProvider } from "@/components/currency/CurrencyProvider";
 
 function NotFoundComponent() {
   return (
@@ -87,10 +90,18 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "My Urban Staycation — city stays booked direct" },
-      { name: "description", content: "Premium city apartments, lofts and villas booked directly, with itemised prices and real availability." },
+      {
+        name: "description",
+        content:
+          "Premium city apartments, lofts and villas booked directly, with itemised prices and real availability.",
+      },
       { name: "theme-color", content: "#102A43" },
       { property: "og:title", content: "My Urban Staycation — city stays booked direct" },
-      { property: "og:description", content: "Premium city apartments, lofts and villas booked directly, with itemised prices and real availability." },
+      {
+        property: "og:description",
+        content:
+          "Premium city apartments, lofts and villas booked directly, with itemised prices and real availability.",
+      },
       { property: "og:site_name", content: "My Urban Staycation" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -103,7 +114,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500&display=swap" },
+      {
+        rel: "stylesheet",
+        href: "https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500&display=swap",
+      },
     ],
   }),
   shellComponent: RootShell,
@@ -128,20 +142,33 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const desk = useLocation({ select: (location) => /^\/admin(?:\/|$)/.test(location.pathname) });
 
   return (
     <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground">Skip to content</a>
-        <SiteHeader />
-        <main id="main" className="min-h-[60vh]">
-          {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-          <Outlet />
-        </main>
-        <SiteFooter />
-        <MobileTabs />
-        <Toaster position="top-center" richColors />
-      </AuthProvider>
+      <CurrencyProvider>
+        <AuthProvider>
+          <a
+            href="#main"
+            className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground"
+          >
+            Skip to content
+          </a>
+          {!desk && <SiteHeader />}
+          <main id="main" className={desk ? "min-h-dvh" : "min-h-[60vh]"}>
+            {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+            <Outlet />
+          </main>
+          {!desk && (
+            <>
+              <SiteFooter />
+              <MobileTabs />
+              <Chat />
+            </>
+          )}
+          <Toaster position="top-center" richColors />
+        </AuthProvider>
+      </CurrencyProvider>
     </QueryClientProvider>
   );
 }

@@ -1,0 +1,149 @@
+name: Controlled staging delivery
+
+on:
+  workflow_dispatch:
+    inputs:
+      authorize_staging_deploy:
+        description: Deploy this validated commit to the protected staging environment
+        type: choice
+        options: [no, yes]
+        default: no
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: urban-staycation-staging
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      URBAN_ENV: test
+      SUPABASE_URL: http://127.0.0.1:54321
+      VITE_SUPABASE_URL: http://127.0.0.1:54321
+      SUPABASE_PUBLISHABLE_KEY: sb_publishable_localtest
+      VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_localtest
+      PAYMENT_LIVE_PROCESSING_ENABLED: "false"
+      CURRENCY_CONVERSION_ENABLED: "true"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "22.23.4"
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: "1.5.0"
+      - name: Frozen dependencies
+        run: bun install --frozen-lockfile
+      - name: Dependency advisories
+        run: bun audit --audit-level=high
+      - name: TypeScript
+        run: bunx --no-install tsc --noEmit
+      - name: ESLint
+        run: bun run lint
+      - name: Unit, routing, authorization and financial regressions
+        run: bun run test
+      - name: Disposable PostgreSQL integration
+        run: PG_BIN="$(pg_config --bindir)" node scripts/database-check.mjs
+      - name: Production build
+        run: bun run build
+
+  deploy:
+    needs: validate
+    if: ${{ github.ref == 'refs/heads/feature/platform-foundation-admin' && inputs.authorize_staging_deploy == 'yes' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment:
+      name: staging
+      url: ${{ vars.STAGING_PUBLIC_ORIGIN }}
+    env:
+      STAGING_DEPLOYMENT_ENABLED: ${{ vars.STAGING_DEPLOYMENT_ENABLED }}
+      STAGING_PUBLIC_ORIGIN: ${{ vars.STAGING_PUBLIC_ORIGIN }}
+      STAGING_SUPABASE_URL: ${{ vars.STAGING_SUPABASE_URL }}
+      STAGING_SUPABASE_PUBLISHABLE_KEY: ${{ vars.STAGING_SUPABASE_PUBLISHABLE_KEY }}
+      STAGING_SUPABASE_PROJECT_ID: ${{ vars.STAGING_SUPABASE_PROJECT_ID }}
+      STAGING_STAFF_POLICY_VERIFIED: ${{ vars.STAGING_STAFF_POLICY_VERIFIED }}
+      STAGING_CURRENCY_CONVERSION_ENABLED: ${{ vars.STAGING_CURRENCY_CONVERSION_ENABLED }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      STAGING_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.STAGING_SUPABASE_SERVICE_ROLE_KEY }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "22.23.4"
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: "1.5.0"
+      - name: Verify protected staging configuration
+        run: bun scripts/check-staging-config.ts
+      - name: Frozen dependencies
+        run: bun install --frozen-lockfile
+      - name: Build for the verified staging project
+        env:
+          URBAN_ENV: staging
+          SUPABASE_URL: ${{ vars.STAGING_SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ vars.STAGING_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_SUPABASE_URL: ${{ vars.STAGING_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.STAGING_SUPABASE_PUBLISHABLE_KEY }}
+          SUPABASE_PROJECT_ID: ${{ vars.STAGING_SUPABASE_PROJECT_ID }}
+          URBAN_EXPECTED_DATABASE_HOST: ${{ vars.STAGING_SUPABASE_PROJECT_ID }}.supabase.co
+          URBAN_EXPECTED_DATABASE_PROJECT_ID: ${{ vars.STAGING_SUPABASE_PROJECT_ID }}
+          STAFF_POLICY_VERIFIED: ${{ vars.STAGING_STAFF_POLICY_VERIFIED }}
+          PAYMENT_LIVE_PROCESSING_ENABLED: "false"
+          CURRENCY_CONVERSION_ENABLED: ${{ vars.STAGING_CURRENCY_CONVERSION_ENABLED }}
+        run: bun run build
+      - name: Verify deployment artifact integrity
+        shell: bash
+        run: |
+          tar -czf "$RUNNER_TEMP/urban-staycation-staging.tar.gz" -C .output public server
+          sha256sum "$RUNNER_TEMP/urban-staycation-staging.tar.gz" > "$RUNNER_TEMP/staging.sha256"
+          mkdir -p .staging-deploy
+          tar -xzf "$RUNNER_TEMP/urban-staycation-staging.tar.gz" -C .staging-deploy
+          (cd "$RUNNER_TEMP" && sha256sum -c staging.sha256)
+          test -f .staging-deploy/server/wrangler.json
+          test -f .staging-deploy/server/index.mjs
+          test -d .staging-deploy/public
+      - name: Deploy staging Worker
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4.136.3"
+          workingDirectory: .staging-deploy/server
+          command: deploy --name urban-staycation-staging
+          secrets: |
+            URBAN_ENV
+            SUPABASE_URL
+            SUPABASE_PUBLISHABLE_KEY
+            SUPABASE_PROJECT_ID
+            URBAN_EXPECTED_DATABASE_HOST
+            URBAN_EXPECTED_DATABASE_PROJECT_ID
+            STAFF_POLICY_VERIFIED
+            PAYMENT_LIVE_PROCESSING_ENABLED
+            CURRENCY_CONVERSION_ENABLED
+            SUPABASE_SERVICE_ROLE_KEY
+        env:
+          URBAN_ENV: staging
+          SUPABASE_URL: ${{ vars.STAGING_SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ vars.STAGING_SUPABASE_PUBLISHABLE_KEY }}
+          SUPABASE_PROJECT_ID: ${{ vars.STAGING_SUPABASE_PROJECT_ID }}
+          URBAN_EXPECTED_DATABASE_HOST: ${{ vars.STAGING_SUPABASE_PROJECT_ID }}.supabase.co
+          URBAN_EXPECTED_DATABASE_PROJECT_ID: ${{ vars.STAGING_SUPABASE_PROJECT_ID }}
+          STAFF_POLICY_VERIFIED: ${{ vars.STAGING_STAFF_POLICY_VERIFIED }}
+          PAYMENT_LIVE_PROCESSING_ENABLED: "false"
+          CURRENCY_CONVERSION_ENABLED: ${{ vars.STAGING_CURRENCY_CONVERSION_ENABLED }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.STAGING_SUPABASE_SERVICE_ROLE_KEY }}
+      - name: Staging smoke test
+        shell: bash
+        run: curl --fail --silent --show-error --max-time 30 --output /dev/null "$STAGING_PUBLIC_ORIGIN/"

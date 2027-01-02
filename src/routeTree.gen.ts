@@ -12,17 +12,41 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthRouteImport } from './routes/auth'
+import { Route as BlogRouteImport } from './routes/blog'
 import { Route as CheckoutRouteImport } from './routes/checkout'
 import { Route as HelpRouteImport } from './routes/help'
 import { Route as OffersRouteImport } from './routes/offers'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SearchRouteImport } from './routes/search'
+import { Route as AuthenticatedAdminRouteRouteImport } from './routes/_authenticated/admin/route'
+import { Route as BlogSlugRouteImport } from './routes/blog.$slug'
 import { Route as BookingReferenceRouteImport } from './routes/booking/$reference'
+import { Route as PagesSlugRouteImport } from './routes/pages.$slug'
 import { Route as StaysSlugRouteImport } from './routes/stays/$slug'
+import { Route as AuthenticatedAccountIndexRouteImport } from './routes/_authenticated/account/index'
 import { Route as AuthenticatedAccountBookingsRouteImport } from './routes/_authenticated/account/bookings'
+import { Route as AuthenticatedAccountMessagesRouteImport } from './routes/_authenticated/account/messages'
+import { Route as AuthenticatedAccountPaymentsRouteImport } from './routes/_authenticated/account/payments'
 import { Route as AuthenticatedAccountProfileRouteImport } from './routes/_authenticated/account/profile'
+import { Route as AuthenticatedAccountUpdatesRouteImport } from './routes/_authenticated/account/updates'
+import { Route as AuthenticatedAccountVendorApplicationRouteImport } from './routes/_authenticated/account/vendor-application'
 import { Route as AuthenticatedAccountWishlistRouteImport } from './routes/_authenticated/account/wishlist'
+import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin/index'
+import { Route as AuthenticatedAdminSectionRouteImport } from './routes/_authenticated/admin/$section'
+import { Route as AuthenticatedAdminVendorApplicationsRouteImport } from './routes/_authenticated/admin/vendor-applications'
+import { Route as ApiInternalEmailWorkerRouteImport } from './routes/api/internal/email-worker'
+import { Route as ApiPrivateAttachmentsAttachmentIdRouteImport } from './routes/api/private-attachments/$attachmentId'
+import { Route as EmbedVideosAssetIdRouteImport } from './routes/embed/videos/$assetId'
+import { Route as ApiPublicCmsMediaIdRouteImport } from './routes/api/public/cms-media/$id'
+import { Route as ApiPublicVideosAssetIdRouteImport } from './routes/api/public/videos/$assetId'
 import { Route as ApiPublicWebhooksPaymongoRouteImport } from './routes/api/public/webhooks/paymongo'
+import { Route as ApiPublicWebhooksPostmarkEmailRouteImport } from './routes/api/public/webhooks/postmark-email'
+import { Route as ApiPublicWebhooksResendEmailRouteImport } from './routes/api/public/webhooks/resend-email'
+import { Route as ApiPrivateAttachmentsConversationIdMessageIdAttachmentIdRouteImport } from './routes/api/private-attachments/$conversationId/$messageId/$attachmentId'
+import { Route as ApiPublicPhotosPropertyIdNameRouteImport } from './routes/api/public/photos/$propertyId/$name'
+import { Route as ApiPublicUnitPhotosUnitIdNameRouteImport } from './routes/api/public/unit-photos/$unitId/$name'
+import { Route as ApiPublicVideosAssetIdVariantRouteImport } from './routes/api/public/videos/$assetId/$variant'
+import { Route as ApiPublicVideosAssetIdCaptionsTrackIdRouteImport } from './routes/api/public/videos/$assetId/captions/$trackId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -36,6 +60,11 @@ const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
 const AuthRoute = AuthRouteImport.update({
   id: '/auth',
   path: '/auth',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BlogRoute = BlogRouteImport.update({
+  id: '/blog',
+  path: '/blog',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CheckoutRoute = CheckoutRouteImport.update({
@@ -63,9 +92,24 @@ const SearchRoute = SearchRouteImport.update({
   path: '/search',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedAdminRouteRoute = AuthenticatedAdminRouteRouteImport.update({
+  id: '/admin',
+  path: '/admin',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const BlogSlugRoute = BlogSlugRouteImport.update({
+  id: '/$slug',
+  path: '/$slug',
+  getParentRoute: () => BlogRoute,
+} as any)
 const BookingReferenceRoute = BookingReferenceRouteImport.update({
   id: '/booking/$reference',
   path: '/booking/$reference',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PagesSlugRoute = PagesSlugRouteImport.update({
+  id: '/pages/$slug',
+  path: '/pages/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
 const StaysSlugRoute = StaysSlugRouteImport.update({
@@ -73,10 +117,28 @@ const StaysSlugRoute = StaysSlugRouteImport.update({
   path: '/stays/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedAccountIndexRoute =
+  AuthenticatedAccountIndexRouteImport.update({
+    id: '/account/',
+    path: '/account/',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedAccountBookingsRoute =
   AuthenticatedAccountBookingsRouteImport.update({
     id: '/account/bookings',
     path: '/account/bookings',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedAccountMessagesRoute =
+  AuthenticatedAccountMessagesRouteImport.update({
+    id: '/account/messages',
+    path: '/account/messages',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedAccountPaymentsRoute =
+  AuthenticatedAccountPaymentsRouteImport.update({
+    id: '/account/payments',
+    path: '/account/payments',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 const AuthenticatedAccountProfileRoute =
@@ -85,127 +147,378 @@ const AuthenticatedAccountProfileRoute =
     path: '/account/profile',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedAccountUpdatesRoute =
+  AuthenticatedAccountUpdatesRouteImport.update({
+    id: '/account/updates',
+    path: '/account/updates',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedAccountVendorApplicationRoute =
+  AuthenticatedAccountVendorApplicationRouteImport.update({
+    id: '/account/vendor-application',
+    path: '/account/vendor-application',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedAccountWishlistRoute =
   AuthenticatedAccountWishlistRouteImport.update({
     id: '/account/wishlist',
     path: '/account/wishlist',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedAdminIndexRoute = AuthenticatedAdminIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AuthenticatedAdminRouteRoute,
+} as any)
+const AuthenticatedAdminSectionRoute =
+  AuthenticatedAdminSectionRouteImport.update({
+    id: '/$section',
+    path: '/$section',
+    getParentRoute: () => AuthenticatedAdminRouteRoute,
+  } as any)
+const AuthenticatedAdminVendorApplicationsRoute =
+  AuthenticatedAdminVendorApplicationsRouteImport.update({
+    id: '/vendor-applications',
+    path: '/vendor-applications',
+    getParentRoute: () => AuthenticatedAdminRouteRoute,
+  } as any)
+const ApiInternalEmailWorkerRoute = ApiInternalEmailWorkerRouteImport.update({
+  id: '/api/internal/email-worker',
+  path: '/api/internal/email-worker',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPrivateAttachmentsAttachmentIdRoute =
+  ApiPrivateAttachmentsAttachmentIdRouteImport.update({
+    id: '/api/private-attachments/$attachmentId',
+    path: '/api/private-attachments/$attachmentId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const EmbedVideosAssetIdRoute = EmbedVideosAssetIdRouteImport.update({
+  id: '/embed/videos/$assetId',
+  path: '/embed/videos/$assetId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicCmsMediaIdRoute = ApiPublicCmsMediaIdRouteImport.update({
+  id: '/api/public/cms-media/$id',
+  path: '/api/public/cms-media/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicVideosAssetIdRoute = ApiPublicVideosAssetIdRouteImport.update({
+  id: '/api/public/videos/$assetId',
+  path: '/api/public/videos/$assetId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicWebhooksPaymongoRoute =
   ApiPublicWebhooksPaymongoRouteImport.update({
     id: '/api/public/webhooks/paymongo',
     path: '/api/public/webhooks/paymongo',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicWebhooksPostmarkEmailRoute =
+  ApiPublicWebhooksPostmarkEmailRouteImport.update({
+    id: '/api/public/webhooks/postmark-email',
+    path: '/api/public/webhooks/postmark-email',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicWebhooksResendEmailRoute =
+  ApiPublicWebhooksResendEmailRouteImport.update({
+    id: '/api/public/webhooks/resend-email',
+    path: '/api/public/webhooks/resend-email',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPrivateAttachmentsConversationIdMessageIdAttachmentIdRoute =
+  ApiPrivateAttachmentsConversationIdMessageIdAttachmentIdRouteImport.update({
+    id: '/api/private-attachments/$conversationId/$messageId/$attachmentId',
+    path: '/api/private-attachments/$conversationId/$messageId/$attachmentId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicPhotosPropertyIdNameRoute =
+  ApiPublicPhotosPropertyIdNameRouteImport.update({
+    id: '/api/public/photos/$propertyId/$name',
+    path: '/api/public/photos/$propertyId/$name',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicUnitPhotosUnitIdNameRoute =
+  ApiPublicUnitPhotosUnitIdNameRouteImport.update({
+    id: '/api/public/unit-photos/$unitId/$name',
+    path: '/api/public/unit-photos/$unitId/$name',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicVideosAssetIdVariantRoute =
+  ApiPublicVideosAssetIdVariantRouteImport.update({
+    id: '/$variant',
+    path: '/$variant',
+    getParentRoute: () => ApiPublicVideosAssetIdRoute,
+  } as any)
+const ApiPublicVideosAssetIdCaptionsTrackIdRoute =
+  ApiPublicVideosAssetIdCaptionsTrackIdRouteImport.update({
+    id: '/captions/$trackId',
+    path: '/captions/$trackId',
+    getParentRoute: () => ApiPublicVideosAssetIdRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/blog': typeof BlogRouteWithChildren
   '/checkout': typeof CheckoutRoute
   '/help': typeof HelpRoute
   '/offers': typeof OffersRoute
   '/reset-password': typeof ResetPasswordRoute
   '/search': typeof SearchRoute
+  '/admin': typeof AuthenticatedAdminRouteRouteWithChildren
+  '/blog/$slug': typeof BlogSlugRoute
   '/booking/$reference': typeof BookingReferenceRoute
+  '/pages/$slug': typeof PagesSlugRoute
   '/stays/$slug': typeof StaysSlugRoute
   '/account/bookings': typeof AuthenticatedAccountBookingsRoute
+  '/account/messages': typeof AuthenticatedAccountMessagesRoute
+  '/account/payments': typeof AuthenticatedAccountPaymentsRoute
   '/account/profile': typeof AuthenticatedAccountProfileRoute
+  '/account/updates': typeof AuthenticatedAccountUpdatesRoute
+  '/account/vendor-application': typeof AuthenticatedAccountVendorApplicationRoute
   '/account/wishlist': typeof AuthenticatedAccountWishlistRoute
+  '/admin/$section': typeof AuthenticatedAdminSectionRoute
+  '/admin/vendor-applications': typeof AuthenticatedAdminVendorApplicationsRoute
+  '/api/internal/email-worker': typeof ApiInternalEmailWorkerRoute
+  '/api/private-attachments/$attachmentId': typeof ApiPrivateAttachmentsAttachmentIdRoute
+  '/embed/videos/$assetId': typeof EmbedVideosAssetIdRoute
+  '/account/': typeof AuthenticatedAccountIndexRoute
+  '/admin/': typeof AuthenticatedAdminIndexRoute
+  '/api/public/cms-media/$id': typeof ApiPublicCmsMediaIdRoute
+  '/api/public/videos/$assetId': typeof ApiPublicVideosAssetIdRouteWithChildren
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
+  '/api/public/webhooks/postmark-email': typeof ApiPublicWebhooksPostmarkEmailRoute
+  '/api/public/webhooks/resend-email': typeof ApiPublicWebhooksResendEmailRoute
+  '/api/private-attachments/$conversationId/$messageId/$attachmentId': typeof ApiPrivateAttachmentsConversationIdMessageIdAttachmentIdRoute
+  '/api/public/photos/$propertyId/$name': typeof ApiPublicPhotosPropertyIdNameRoute
+  '/api/public/unit-photos/$unitId/$name': typeof ApiPublicUnitPhotosUnitIdNameRoute
+  '/api/public/videos/$assetId/$variant': typeof ApiPublicVideosAssetIdVariantRoute
+  '/api/public/videos/$assetId/captions/$trackId': typeof ApiPublicVideosAssetIdCaptionsTrackIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/blog': typeof BlogRouteWithChildren
   '/checkout': typeof CheckoutRoute
   '/help': typeof HelpRoute
   '/offers': typeof OffersRoute
   '/reset-password': typeof ResetPasswordRoute
   '/search': typeof SearchRoute
+  '/blog/$slug': typeof BlogSlugRoute
   '/booking/$reference': typeof BookingReferenceRoute
+  '/pages/$slug': typeof PagesSlugRoute
   '/stays/$slug': typeof StaysSlugRoute
   '/account/bookings': typeof AuthenticatedAccountBookingsRoute
+  '/account/messages': typeof AuthenticatedAccountMessagesRoute
+  '/account/payments': typeof AuthenticatedAccountPaymentsRoute
   '/account/profile': typeof AuthenticatedAccountProfileRoute
+  '/account/updates': typeof AuthenticatedAccountUpdatesRoute
+  '/account/vendor-application': typeof AuthenticatedAccountVendorApplicationRoute
   '/account/wishlist': typeof AuthenticatedAccountWishlistRoute
+  '/admin/$section': typeof AuthenticatedAdminSectionRoute
+  '/admin/vendor-applications': typeof AuthenticatedAdminVendorApplicationsRoute
+  '/api/internal/email-worker': typeof ApiInternalEmailWorkerRoute
+  '/api/private-attachments/$attachmentId': typeof ApiPrivateAttachmentsAttachmentIdRoute
+  '/embed/videos/$assetId': typeof EmbedVideosAssetIdRoute
+  '/account': typeof AuthenticatedAccountIndexRoute
+  '/admin': typeof AuthenticatedAdminIndexRoute
+  '/api/public/cms-media/$id': typeof ApiPublicCmsMediaIdRoute
+  '/api/public/videos/$assetId': typeof ApiPublicVideosAssetIdRouteWithChildren
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
+  '/api/public/webhooks/postmark-email': typeof ApiPublicWebhooksPostmarkEmailRoute
+  '/api/public/webhooks/resend-email': typeof ApiPublicWebhooksResendEmailRoute
+  '/api/private-attachments/$conversationId/$messageId/$attachmentId': typeof ApiPrivateAttachmentsConversationIdMessageIdAttachmentIdRoute
+  '/api/public/photos/$propertyId/$name': typeof ApiPublicPhotosPropertyIdNameRoute
+  '/api/public/unit-photos/$unitId/$name': typeof ApiPublicUnitPhotosUnitIdNameRoute
+  '/api/public/videos/$assetId/$variant': typeof ApiPublicVideosAssetIdVariantRoute
+  '/api/public/videos/$assetId/captions/$trackId': typeof ApiPublicVideosAssetIdCaptionsTrackIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRoute
+  '/blog': typeof BlogRouteWithChildren
   '/checkout': typeof CheckoutRoute
   '/help': typeof HelpRoute
   '/offers': typeof OffersRoute
   '/reset-password': typeof ResetPasswordRoute
   '/search': typeof SearchRoute
+  '/_authenticated/admin': typeof AuthenticatedAdminRouteRouteWithChildren
+  '/blog/$slug': typeof BlogSlugRoute
   '/booking/$reference': typeof BookingReferenceRoute
+  '/pages/$slug': typeof PagesSlugRoute
   '/stays/$slug': typeof StaysSlugRoute
   '/_authenticated/account/bookings': typeof AuthenticatedAccountBookingsRoute
+  '/_authenticated/account/messages': typeof AuthenticatedAccountMessagesRoute
+  '/_authenticated/account/payments': typeof AuthenticatedAccountPaymentsRoute
   '/_authenticated/account/profile': typeof AuthenticatedAccountProfileRoute
+  '/_authenticated/account/updates': typeof AuthenticatedAccountUpdatesRoute
+  '/_authenticated/account/vendor-application': typeof AuthenticatedAccountVendorApplicationRoute
   '/_authenticated/account/wishlist': typeof AuthenticatedAccountWishlistRoute
+  '/_authenticated/admin/$section': typeof AuthenticatedAdminSectionRoute
+  '/_authenticated/admin/vendor-applications': typeof AuthenticatedAdminVendorApplicationsRoute
+  '/api/internal/email-worker': typeof ApiInternalEmailWorkerRoute
+  '/api/private-attachments/$attachmentId': typeof ApiPrivateAttachmentsAttachmentIdRoute
+  '/embed/videos/$assetId': typeof EmbedVideosAssetIdRoute
+  '/_authenticated/account/': typeof AuthenticatedAccountIndexRoute
+  '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
+  '/api/public/cms-media/$id': typeof ApiPublicCmsMediaIdRoute
+  '/api/public/videos/$assetId': typeof ApiPublicVideosAssetIdRouteWithChildren
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
+  '/api/public/webhooks/postmark-email': typeof ApiPublicWebhooksPostmarkEmailRoute
+  '/api/public/webhooks/resend-email': typeof ApiPublicWebhooksResendEmailRoute
+  '/api/private-attachments/$conversationId/$messageId/$attachmentId': typeof ApiPrivateAttachmentsConversationIdMessageIdAttachmentIdRoute
+  '/api/public/photos/$propertyId/$name': typeof ApiPublicPhotosPropertyIdNameRoute
+  '/api/public/unit-photos/$unitId/$name': typeof ApiPublicUnitPhotosUnitIdNameRoute
+  '/api/public/videos/$assetId/$variant': typeof ApiPublicVideosAssetIdVariantRoute
+  '/api/public/videos/$assetId/captions/$trackId': typeof ApiPublicVideosAssetIdCaptionsTrackIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
     | '/auth'
+    | '/blog'
     | '/checkout'
     | '/help'
     | '/offers'
     | '/reset-password'
     | '/search'
+    | '/admin'
+    | '/blog/$slug'
     | '/booking/$reference'
+    | '/pages/$slug'
     | '/stays/$slug'
     | '/account/bookings'
+    | '/account/messages'
+    | '/account/payments'
     | '/account/profile'
+    | '/account/updates'
+    | '/account/vendor-application'
     | '/account/wishlist'
+    | '/admin/$section'
+    | '/admin/vendor-applications'
+    | '/api/internal/email-worker'
+    | '/api/private-attachments/$attachmentId'
+    | '/embed/videos/$assetId'
+    | '/account/'
+    | '/admin/'
+    | '/api/public/cms-media/$id'
+    | '/api/public/videos/$assetId'
     | '/api/public/webhooks/paymongo'
+    | '/api/public/webhooks/postmark-email'
+    | '/api/public/webhooks/resend-email'
+    | '/api/private-attachments/$conversationId/$messageId/$attachmentId'
+    | '/api/public/photos/$propertyId/$name'
+    | '/api/public/unit-photos/$unitId/$name'
+    | '/api/public/videos/$assetId/$variant'
+    | '/api/public/videos/$assetId/captions/$trackId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/auth'
+    | '/blog'
     | '/checkout'
     | '/help'
     | '/offers'
     | '/reset-password'
     | '/search'
+    | '/blog/$slug'
     | '/booking/$reference'
+    | '/pages/$slug'
     | '/stays/$slug'
     | '/account/bookings'
+    | '/account/messages'
+    | '/account/payments'
     | '/account/profile'
+    | '/account/updates'
+    | '/account/vendor-application'
     | '/account/wishlist'
+    | '/admin/$section'
+    | '/admin/vendor-applications'
+    | '/api/internal/email-worker'
+    | '/api/private-attachments/$attachmentId'
+    | '/embed/videos/$assetId'
+    | '/account'
+    | '/admin'
+    | '/api/public/cms-media/$id'
+    | '/api/public/videos/$assetId'
     | '/api/public/webhooks/paymongo'
+    | '/api/public/webhooks/postmark-email'
+    | '/api/public/webhooks/resend-email'
+    | '/api/private-attachments/$conversationId/$messageId/$attachmentId'
+    | '/api/public/photos/$propertyId/$name'
+    | '/api/public/unit-photos/$unitId/$name'
+    | '/api/public/videos/$assetId/$variant'
+    | '/api/public/videos/$assetId/captions/$trackId'
   id:
     | '__root__'
     | '/'
     | '/_authenticated'
     | '/auth'
+    | '/blog'
     | '/checkout'
     | '/help'
     | '/offers'
     | '/reset-password'
     | '/search'
+    | '/_authenticated/admin'
+    | '/blog/$slug'
     | '/booking/$reference'
+    | '/pages/$slug'
     | '/stays/$slug'
     | '/_authenticated/account/bookings'
+    | '/_authenticated/account/messages'
+    | '/_authenticated/account/payments'
     | '/_authenticated/account/profile'
+    | '/_authenticated/account/updates'
+    | '/_authenticated/account/vendor-application'
     | '/_authenticated/account/wishlist'
+    | '/_authenticated/admin/$section'
+    | '/_authenticated/admin/vendor-applications'
+    | '/api/internal/email-worker'
+    | '/api/private-attachments/$attachmentId'
+    | '/embed/videos/$assetId'
+    | '/_authenticated/account/'
+    | '/_authenticated/admin/'
+    | '/api/public/cms-media/$id'
+    | '/api/public/videos/$assetId'
     | '/api/public/webhooks/paymongo'
+    | '/api/public/webhooks/postmark-email'
+    | '/api/public/webhooks/resend-email'
+    | '/api/private-attachments/$conversationId/$messageId/$attachmentId'
+    | '/api/public/photos/$propertyId/$name'
+    | '/api/public/unit-photos/$unitId/$name'
+    | '/api/public/videos/$assetId/$variant'
+    | '/api/public/videos/$assetId/captions/$trackId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
+  BlogRoute: typeof BlogRouteWithChildren
   CheckoutRoute: typeof CheckoutRoute
   HelpRoute: typeof HelpRoute
   OffersRoute: typeof OffersRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   SearchRoute: typeof SearchRoute
   BookingReferenceRoute: typeof BookingReferenceRoute
+  PagesSlugRoute: typeof PagesSlugRoute
   StaysSlugRoute: typeof StaysSlugRoute
+  ApiInternalEmailWorkerRoute: typeof ApiInternalEmailWorkerRoute
+  ApiPrivateAttachmentsAttachmentIdRoute: typeof ApiPrivateAttachmentsAttachmentIdRoute
+  EmbedVideosAssetIdRoute: typeof EmbedVideosAssetIdRoute
+  ApiPublicCmsMediaIdRoute: typeof ApiPublicCmsMediaIdRoute
+  ApiPublicVideosAssetIdRoute: typeof ApiPublicVideosAssetIdRouteWithChildren
   ApiPublicWebhooksPaymongoRoute: typeof ApiPublicWebhooksPaymongoRoute
+  ApiPublicWebhooksPostmarkEmailRoute: typeof ApiPublicWebhooksPostmarkEmailRoute
+  ApiPublicWebhooksResendEmailRoute: typeof ApiPublicWebhooksResendEmailRoute
+  ApiPrivateAttachmentsConversationIdMessageIdAttachmentIdRoute: typeof ApiPrivateAttachmentsConversationIdMessageIdAttachmentIdRoute
+  ApiPublicPhotosPropertyIdNameRoute: typeof ApiPublicPhotosPropertyIdNameRoute
+  ApiPublicUnitPhotosUnitIdNameRoute: typeof ApiPublicUnitPhotosUnitIdNameRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -229,6 +542,13 @@ declare module '@tanstack/react-router' {
       path: '/auth'
       fullPath: '/auth'
       preLoaderRoute: typeof AuthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/blog': {
+      id: '/blog'
+      path: '/blog'
+      fullPath: '/blog'
+      preLoaderRoute: typeof BlogRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/checkout': {
@@ -266,11 +586,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SearchRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authenticated/admin': {
+      id: '/_authenticated/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AuthenticatedAdminRouteRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/blog/$slug': {
+      id: '/blog/$slug'
+      path: '/$slug'
+      fullPath: '/blog/$slug'
+      preLoaderRoute: typeof BlogSlugRouteImport
+      parentRoute: typeof BlogRoute
+    }
     '/booking/$reference': {
       id: '/booking/$reference'
       path: '/booking/$reference'
       fullPath: '/booking/$reference'
       preLoaderRoute: typeof BookingReferenceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pages/$slug': {
+      id: '/pages/$slug'
+      path: '/pages/$slug'
+      fullPath: '/pages/$slug'
+      preLoaderRoute: typeof PagesSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/stays/$slug': {
@@ -280,11 +621,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StaysSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authenticated/account/': {
+      id: '/_authenticated/account/'
+      path: '/account'
+      fullPath: '/account/'
+      preLoaderRoute: typeof AuthenticatedAccountIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/account/bookings': {
       id: '/_authenticated/account/bookings'
       path: '/account/bookings'
       fullPath: '/account/bookings'
       preLoaderRoute: typeof AuthenticatedAccountBookingsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/account/messages': {
+      id: '/_authenticated/account/messages'
+      path: '/account/messages'
+      fullPath: '/account/messages'
+      preLoaderRoute: typeof AuthenticatedAccountMessagesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/account/payments': {
+      id: '/_authenticated/account/payments'
+      path: '/account/payments'
+      fullPath: '/account/payments'
+      preLoaderRoute: typeof AuthenticatedAccountPaymentsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/account/profile': {
@@ -294,12 +656,82 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAccountProfileRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/account/updates': {
+      id: '/_authenticated/account/updates'
+      path: '/account/updates'
+      fullPath: '/account/updates'
+      preLoaderRoute: typeof AuthenticatedAccountUpdatesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/account/vendor-application': {
+      id: '/_authenticated/account/vendor-application'
+      path: '/account/vendor-application'
+      fullPath: '/account/vendor-application'
+      preLoaderRoute: typeof AuthenticatedAccountVendorApplicationRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/account/wishlist': {
       id: '/_authenticated/account/wishlist'
       path: '/account/wishlist'
       fullPath: '/account/wishlist'
       preLoaderRoute: typeof AuthenticatedAccountWishlistRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/admin/': {
+      id: '/_authenticated/admin/'
+      path: '/'
+      fullPath: '/admin/'
+      preLoaderRoute: typeof AuthenticatedAdminIndexRouteImport
+      parentRoute: typeof AuthenticatedAdminRouteRoute
+    }
+    '/_authenticated/admin/$section': {
+      id: '/_authenticated/admin/$section'
+      path: '/$section'
+      fullPath: '/admin/$section'
+      preLoaderRoute: typeof AuthenticatedAdminSectionRouteImport
+      parentRoute: typeof AuthenticatedAdminRouteRoute
+    }
+    '/_authenticated/admin/vendor-applications': {
+      id: '/_authenticated/admin/vendor-applications'
+      path: '/vendor-applications'
+      fullPath: '/admin/vendor-applications'
+      preLoaderRoute: typeof AuthenticatedAdminVendorApplicationsRouteImport
+      parentRoute: typeof AuthenticatedAdminRouteRoute
+    }
+    '/api/internal/email-worker': {
+      id: '/api/internal/email-worker'
+      path: '/api/internal/email-worker'
+      fullPath: '/api/internal/email-worker'
+      preLoaderRoute: typeof ApiInternalEmailWorkerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/private-attachments/$attachmentId': {
+      id: '/api/private-attachments/$attachmentId'
+      path: '/api/private-attachments/$attachmentId'
+      fullPath: '/api/private-attachments/$attachmentId'
+      preLoaderRoute: typeof ApiPrivateAttachmentsAttachmentIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/embed/videos/$assetId': {
+      id: '/embed/videos/$assetId'
+      path: '/embed/videos/$assetId'
+      fullPath: '/embed/videos/$assetId'
+      preLoaderRoute: typeof EmbedVideosAssetIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/cms-media/$id': {
+      id: '/api/public/cms-media/$id'
+      path: '/api/public/cms-media/$id'
+      fullPath: '/api/public/cms-media/$id'
+      preLoaderRoute: typeof ApiPublicCmsMediaIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/videos/$assetId': {
+      id: '/api/public/videos/$assetId'
+      path: '/api/public/videos/$assetId'
+      fullPath: '/api/public/videos/$assetId'
+      preLoaderRoute: typeof ApiPublicVideosAssetIdRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/api/public/webhooks/paymongo': {
       id: '/api/public/webhooks/paymongo'
@@ -308,36 +740,158 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicWebhooksPaymongoRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/webhooks/postmark-email': {
+      id: '/api/public/webhooks/postmark-email'
+      path: '/api/public/webhooks/postmark-email'
+      fullPath: '/api/public/webhooks/postmark-email'
+      preLoaderRoute: typeof ApiPublicWebhooksPostmarkEmailRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/webhooks/resend-email': {
+      id: '/api/public/webhooks/resend-email'
+      path: '/api/public/webhooks/resend-email'
+      fullPath: '/api/public/webhooks/resend-email'
+      preLoaderRoute: typeof ApiPublicWebhooksResendEmailRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/private-attachments/$conversationId/$messageId/$attachmentId': {
+      id: '/api/private-attachments/$conversationId/$messageId/$attachmentId'
+      path: '/api/private-attachments/$conversationId/$messageId/$attachmentId'
+      fullPath: '/api/private-attachments/$conversationId/$messageId/$attachmentId'
+      preLoaderRoute: typeof ApiPrivateAttachmentsConversationIdMessageIdAttachmentIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/photos/$propertyId/$name': {
+      id: '/api/public/photos/$propertyId/$name'
+      path: '/api/public/photos/$propertyId/$name'
+      fullPath: '/api/public/photos/$propertyId/$name'
+      preLoaderRoute: typeof ApiPublicPhotosPropertyIdNameRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/unit-photos/$unitId/$name': {
+      id: '/api/public/unit-photos/$unitId/$name'
+      path: '/api/public/unit-photos/$unitId/$name'
+      fullPath: '/api/public/unit-photos/$unitId/$name'
+      preLoaderRoute: typeof ApiPublicUnitPhotosUnitIdNameRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/videos/$assetId/$variant': {
+      id: '/api/public/videos/$assetId/$variant'
+      path: '/$variant'
+      fullPath: '/api/public/videos/$assetId/$variant'
+      preLoaderRoute: typeof ApiPublicVideosAssetIdVariantRouteImport
+      parentRoute: typeof ApiPublicVideosAssetIdRoute
+    }
+    '/api/public/videos/$assetId/captions/$trackId': {
+      id: '/api/public/videos/$assetId/captions/$trackId'
+      path: '/captions/$trackId'
+      fullPath: '/api/public/videos/$assetId/captions/$trackId'
+      preLoaderRoute: typeof ApiPublicVideosAssetIdCaptionsTrackIdRouteImport
+      parentRoute: typeof ApiPublicVideosAssetIdRoute
+    }
   }
 }
 
+interface AuthenticatedAdminRouteRouteChildren {
+  AuthenticatedAdminSectionRoute: typeof AuthenticatedAdminSectionRoute
+  AuthenticatedAdminVendorApplicationsRoute: typeof AuthenticatedAdminVendorApplicationsRoute
+  AuthenticatedAdminIndexRoute: typeof AuthenticatedAdminIndexRoute
+}
+
+const AuthenticatedAdminRouteRouteChildren: AuthenticatedAdminRouteRouteChildren =
+  {
+    AuthenticatedAdminSectionRoute: AuthenticatedAdminSectionRoute,
+    AuthenticatedAdminVendorApplicationsRoute:
+      AuthenticatedAdminVendorApplicationsRoute,
+    AuthenticatedAdminIndexRoute: AuthenticatedAdminIndexRoute,
+  }
+
+const AuthenticatedAdminRouteRouteWithChildren =
+  AuthenticatedAdminRouteRoute._addFileChildren(
+    AuthenticatedAdminRouteRouteChildren,
+  )
+
 interface AuthenticatedRouteRouteChildren {
+  AuthenticatedAdminRouteRoute: typeof AuthenticatedAdminRouteRouteWithChildren
   AuthenticatedAccountBookingsRoute: typeof AuthenticatedAccountBookingsRoute
+  AuthenticatedAccountMessagesRoute: typeof AuthenticatedAccountMessagesRoute
+  AuthenticatedAccountPaymentsRoute: typeof AuthenticatedAccountPaymentsRoute
   AuthenticatedAccountProfileRoute: typeof AuthenticatedAccountProfileRoute
+  AuthenticatedAccountUpdatesRoute: typeof AuthenticatedAccountUpdatesRoute
+  AuthenticatedAccountVendorApplicationRoute: typeof AuthenticatedAccountVendorApplicationRoute
   AuthenticatedAccountWishlistRoute: typeof AuthenticatedAccountWishlistRoute
+  AuthenticatedAccountIndexRoute: typeof AuthenticatedAccountIndexRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
+  AuthenticatedAdminRouteRoute: AuthenticatedAdminRouteRouteWithChildren,
   AuthenticatedAccountBookingsRoute: AuthenticatedAccountBookingsRoute,
+  AuthenticatedAccountMessagesRoute: AuthenticatedAccountMessagesRoute,
+  AuthenticatedAccountPaymentsRoute: AuthenticatedAccountPaymentsRoute,
   AuthenticatedAccountProfileRoute: AuthenticatedAccountProfileRoute,
+  AuthenticatedAccountUpdatesRoute: AuthenticatedAccountUpdatesRoute,
+  AuthenticatedAccountVendorApplicationRoute:
+    AuthenticatedAccountVendorApplicationRoute,
   AuthenticatedAccountWishlistRoute: AuthenticatedAccountWishlistRoute,
+  AuthenticatedAccountIndexRoute: AuthenticatedAccountIndexRoute,
 }
 
 const AuthenticatedRouteRouteWithChildren =
   AuthenticatedRouteRoute._addFileChildren(AuthenticatedRouteRouteChildren)
 
+interface BlogRouteChildren {
+  BlogSlugRoute: typeof BlogSlugRoute
+}
+
+const BlogRouteChildren: BlogRouteChildren = {
+  BlogSlugRoute: BlogSlugRoute,
+}
+
+const BlogRouteWithChildren = BlogRoute._addFileChildren(BlogRouteChildren)
+
+interface ApiPublicVideosAssetIdRouteChildren {
+  ApiPublicVideosAssetIdVariantRoute: typeof ApiPublicVideosAssetIdVariantRoute
+  ApiPublicVideosAssetIdCaptionsTrackIdRoute: typeof ApiPublicVideosAssetIdCaptionsTrackIdRoute
+}
+
+const ApiPublicVideosAssetIdRouteChildren: ApiPublicVideosAssetIdRouteChildren =
+  {
+    ApiPublicVideosAssetIdVariantRoute: ApiPublicVideosAssetIdVariantRoute,
+    ApiPublicVideosAssetIdCaptionsTrackIdRoute:
+      ApiPublicVideosAssetIdCaptionsTrackIdRoute,
+  }
+
+const ApiPublicVideosAssetIdRouteWithChildren =
+  ApiPublicVideosAssetIdRoute._addFileChildren(
+    ApiPublicVideosAssetIdRouteChildren,
+  )
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
+  BlogRoute: BlogRouteWithChildren,
   CheckoutRoute: CheckoutRoute,
   HelpRoute: HelpRoute,
   OffersRoute: OffersRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   SearchRoute: SearchRoute,
   BookingReferenceRoute: BookingReferenceRoute,
+  PagesSlugRoute: PagesSlugRoute,
   StaysSlugRoute: StaysSlugRoute,
+  ApiInternalEmailWorkerRoute: ApiInternalEmailWorkerRoute,
+  ApiPrivateAttachmentsAttachmentIdRoute:
+    ApiPrivateAttachmentsAttachmentIdRoute,
+  EmbedVideosAssetIdRoute: EmbedVideosAssetIdRoute,
+  ApiPublicCmsMediaIdRoute: ApiPublicCmsMediaIdRoute,
+  ApiPublicVideosAssetIdRoute: ApiPublicVideosAssetIdRouteWithChildren,
   ApiPublicWebhooksPaymongoRoute: ApiPublicWebhooksPaymongoRoute,
+  ApiPublicWebhooksPostmarkEmailRoute: ApiPublicWebhooksPostmarkEmailRoute,
+  ApiPublicWebhooksResendEmailRoute: ApiPublicWebhooksResendEmailRoute,
+  ApiPrivateAttachmentsConversationIdMessageIdAttachmentIdRoute:
+    ApiPrivateAttachmentsConversationIdMessageIdAttachmentIdRoute,
+  ApiPublicPhotosPropertyIdNameRoute: ApiPublicPhotosPropertyIdNameRoute,
+  ApiPublicUnitPhotosUnitIdNameRoute: ApiPublicUnitPhotosUnitIdNameRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

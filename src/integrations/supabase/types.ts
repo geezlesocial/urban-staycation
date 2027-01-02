@@ -774,24 +774,39 @@ export type Database = {
       property_images: {
         Row: {
           alt: string
+          caption: string
+          category: string
           id: string
+          media_asset_id: string | null
+          media_kind: string
           property_id: string
           sort_order: number
+          title: string
           url: string
         }
         ComputedFields: never
         Insert: {
           alt: string
+          caption?: string
+          category?: string
           id?: string
+          media_asset_id?: string | null
+          media_kind?: string
           property_id: string
           sort_order?: number
+          title?: string
           url: string
         }
         Update: {
           alt?: string
+          caption?: string
+          category?: string
           id?: string
+          media_asset_id?: string | null
+          media_kind?: string
           property_id?: string
           sort_order?: number
+          title?: string
           url?: string
         }
         Relationships: [
@@ -1083,6 +1098,26 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      read_my_email_notification_preferences: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      save_my_email_notification_preferences: {
+        Args: {
+          p_expected_version: number
+          p_review_invitation_email: boolean
+          p_unread_message_email: boolean
+        }
+        Returns: number
+      }
+      request_notification_email_manual_retry: {
+        Args: {
+          p_event_key: string
+          p_expected_attempts: number
+          p_expected_manual_retry_count: number
+        }
+        Returns: boolean
+      }
       available_unit_ids: {
         Args: { p_arrival: string; p_departure: string; p_property: string }
         Returns: string[]

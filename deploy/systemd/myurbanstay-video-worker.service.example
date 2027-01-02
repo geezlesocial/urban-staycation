@@ -1,0 +1,50 @@
+[Unit]
+Description=My Urban Staycation private video processing worker (example only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=myurban-video-worker
+Group=myurban-video-worker
+WorkingDirectory=/opt/my-urban-staycation
+EnvironmentFile=/etc/myurbanstay/video-worker.env
+Environment=VIDEO_WORKER_ENABLED=false
+Environment=PROPERTY_MEDIA_CREDENTIAL_APPROVED=false
+Environment=VIDEO_WORKER_TEMP_DIR=/tmp/urban-video-worker
+Environment=FFMPEG_BIN=/opt/myurban-video-tools/bin/ffmpeg
+Environment=FFPROBE_BIN=/opt/myurban-video-tools/bin/ffprobe
+ExecStart=/usr/local/bin/bun scripts/video-processing-worker.ts
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateDevices=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectProc=invisible
+ProcSubset=pid
+LockPersonality=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+TemporaryFileSystem=/tmp:rw,nosuid,nodev,noexec,size=128M,mode=1777
+ReadOnlyPaths=/opt/my-urban-staycation /opt/my-urban-video-tools /usr/local/bin/bun
+
+MemoryMax=768M
+CPUQuota=100%
+TasksMax=40
+LimitFSIZE=128M
+
+# Host firewall policy must separately constrain egress to reviewed API and
+# private object-storage endpoints. This unit does not enforce destination IPs.

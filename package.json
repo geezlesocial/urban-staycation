@@ -1,8 +1,11 @@
 {
-  "name": "tanstack_start_ts",
+  "name": "my-urban-staycation",
   "private": true,
   "sideEffects": false,
   "type": "module",
+  "workspaces": [
+    "apps/mobile"
+  ],
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
@@ -11,12 +14,33 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "vitest run",
+    "test:video-processing": "bun scripts/video-processing-acceptance.ts",
     "test:watch": "vitest"
   },
   "overrides": {
+    "node-forge": "1.5.0",
     "rolldown": "1.2.1",
     "shell-quote": ">=1.11.0",
-    "cross-spawn": "7.1.2"
+    "cross-spawn": "7.1.2",
+    "plist": "5.2.2",
+    "@eslint/eslintrc": {
+      "js-yaml": "4.3.3"
+    },
+    "@expo/xcpretty": {
+      "js-yaml": "4.3.3"
+    },
+    "xmlbuilder2": {
+      "js-yaml": "4.3.3"
+    },
+    "@expo/cli": {
+      "ws": "8.23.4"
+    },
+    "@tanstack/devtools-event-bus": {
+      "ws": "8.23.4"
+    },
+    "metro": {
+      "ws": "8.23.4"
+    }
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",
@@ -59,13 +83,16 @@
     "date-fns": "^4.1.0",
     "embla-carousel-react": "^8.6.0",
     "input-otp": "^1.4.2",
+    "leaflet": "1.9.4",
     "lucide-react": "^0.575.0",
+    "nodemailer": "11.4.0",
     "react": "^19.2.0",
     "react-day-picker": "^9.14.0",
     "react-dom": "^19.2.0",
     "react-hook-form": "^7.71.2",
     "react-resizable-panels": "^4.6.5",
     "recharts": "^2.15.4",
+    "sharp": "0.35.6",
     "sonner": "^2.0.7",
     "tailwind-merge": "^3.5.0",
     "tailwindcss": "^4.3.5",
@@ -79,6 +106,7 @@
     "@lovable.dev/vite-tanstack-config": "2.31.0",
     "@testing-library/jest-dom": "^6.6.0",
     "@testing-library/react": "^16.0.0",
+    "@types/leaflet": "^1.9.23",
     "@types/node": "^22.16.5",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
@@ -91,7 +119,7 @@
     "eslint-plugin-react-hooks": "^5.2.0",
     "eslint-plugin-react-refresh": "^0.4.20",
     "globals": "^15.15.0",
-    "jsdom": "^20.0.3",
+    "jsdom": "31.3.0",
     "nitro": "3.0.260603-beta",
     "postgres": "^4.3.0",
     "prettier": "^3.7.3",

@@ -2,6 +2,7 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import { normalizeUnavailableContentResponse } from "./lib/content-response";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -37,8 +38,16 @@ async function normalizeCatastrophicSsrResponse(response: Response): Promise<Res
 
 function isH3SwallowedErrorBody(body: string): boolean {
   try {
-    const payload = JSON.parse(body) as { unhandled?: unknown; message?: unknown };
-    return payload.unhandled === true && payload.message === "HTTPError";
+    const payload = JSON.parse(body) as {
+      unhandled?: unknown;
+      message?: unknown;
+      status?: unknown;
+    };
+    return (
+      payload.unhandled === true &&
+      payload.message === "HTTPError" &&
+      (payload.status === undefined || payload.status === 500)
+    );
   } catch {
     return false;
   }
@@ -52,7 +61,8 @@ export default {
     try {
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
-      return await normalizeCatastrophicSsrResponse(response);
+      const normalized = await normalizeUnavailableContentResponse(response, request);
+      return await normalizeCatastrophicSsrResponse(normalized);
     } catch (error) {
       console.error(error);
       return new Response(renderErrorPage(), {

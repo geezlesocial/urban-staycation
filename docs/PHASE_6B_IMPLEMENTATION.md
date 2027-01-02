@@ -1,0 +1,59 @@
+# Phase 6B implementation checkpoint
+
+- **State:** In progress. Run #68 passed the full workflow on `07bc02a`, including the corrected proposal 005 promotion lock and final refund transport fixtures. No additional provider has customer checkout or booking-settlement wiring.
+- **Starting commit for this continuation:** `35d439b138ed52291a1cb069a0c4767a0d5e5a59`
+- **Latest fully CI-tested code head:** `07bc02adc0e9bcb9ad5486135d1371085b302d45` (run #68 passed).
+- **Branch / pull request:** `feature/platform-foundation-admin` / [draft #1](https://github.com/geezlesocial/urban-staycation/pull/1)
+- **Latest successful full workflow:** [run #68](https://github.com/geezlesocial/urban-staycation/actions/runs/51112274944) passed every configured gate on `07bc02a`, including secret scan, dependency audit, TypeScript, ESLint, 92 unit/routing/authorization tests, proposal 004 and 005 disposable PostgreSQL checks, production build, and baseline/hardened isolated browser acceptance. Run #66's promotion lock-upgrade deadlock was corrected in `54f4991` and passed in #67.
+- **Database:** No hosted database changes. The proposal below is subject to Lovable's managed-database workflow.
+
+## Multi-gateway payment addition
+
+Five server-only sandbox adapters now provide hosted checkout creation, provider-side verification and provider-authenticity helpers for PayPal, Xendit, Stripe, Paystack and Flutterwave. Server-side refund transport helpers now cover PayMongo, PayPal, Xendit, Stripe and Paystack; every helper requires two false-by-default workflow gates, and no application route calls them. Flutterwave v3 refund creation remains unavailable because its selected endpoint documents no idempotency key. Contract fixtures use mocked responses. The existing PayMongo path remains the only connected checkout and settlement implementation, and remains gated by its managed contract. The owner/admin Payments desk shows a credential-safe read-only summary of sandbox settings; it cannot edit or activate providers. Proposal 006 is documentation only. No new-provider webhook endpoints, persistent attempts, authorized refund workflow, ledger, balances, deposits, routing, genuine provider sandbox acceptance or live payment is implemented.
+
+PayMongo currently calls Hosted Checkout v1; the provider's current docs also describe v2. The migration is intentionally pending reconciliation of v2 callback/event shapes with the existing managed settlement contract. See [multi-gateway readiness](MULTI_GATEWAY_PAYMENTS.md), [payment architecture](PAYMENT_ARCHITECTURE.md), and [managed proposal 006](managed-proposals/006_multi_gateway_payment_contract.md).
+
+## Payment and inventory settlement
+
+The existing webhook called `release_expired_holds()` and `record_provider_payment()` separately. The prior settlement function accepted an `awaiting_payment` booking without checking the hold deadline or the complete reserved inventory. It also returned early for some local payment states before recording the signed provider event.
+
+The application now has a guarded settlement path:
+
+- A signed PayMongo event is checked against the configured test organization and a server-side test-key session lookup. The remote response must match session, reference, paid payment ID, amount, currency, test mode and paid status. The lookup is bounded to 4.5 seconds; transient errors return a retryable server error.
+- The separate expiry-cleanup call and local-state early returns have been removed from the webhook. One database function call is the settlement boundary.
+- A paid event that fails provider, reference, amount, currency, inventory or hold checks is recorded for reconciliation by the proposed contract instead of being silently dropped.
+- Checkout requires both existing sandbox opt-in and `PAYMONGO_ATOMIC_SETTLEMENT_RPC_READY=true`. The latter must only be set after the managed RPC has been reconciled, applied and verified in the intended environment.
+- [004_atomic_payment_settlement.sql](managed-proposals/004_atomic_payment_settlement.sql) proposes a locked booking → payment → inventory flow, a database-clock decision after lock waits, exact allocation validation, one payment/booking transition, event deduplication and a durable notification outbox. It is proposal-only.
+- `scripts/database-check.mjs` now contains isolated cases for normal settlement, retries, mismatches, expired and released inventory, concurrency, cleanup races and transactional rollback.
+
+Runs #58, #63 and #64 applied proposal 004 only to disposable CI PostgreSQL and passed settlement, expiration, duplicate and concurrency cases. This does not establish hosted database acceptance or a genuine PayMongo merchant test. See [Phase 6B acceptance](PHASE_6B_ACCEPTANCE.md) and [blockers](PHASE_6B_BLOCKERS.md).
+
+## Transactional booking amendments
+
+Proposal [005_transactional_booking_amendments.sql](managed-proposals/005_transactional_booking_amendments.sql) defines an atomic amendment boundary for confirmed bookings. It checks verified identity, customer or property-scoped staff authority, verified staff MFA, stale booking revisions, current payment obligations, guest capacity, property-local stay rules, add-on and promotion eligibility, and a server-generated quote context against locked live pricing rows. It changes booking details and unit allocations together, appends immutable before/after snapshots and a customer-visible history event, and writes a durable notification outbox row.
+
+The SQL is proposal-only. `scripts/database-check.mjs` applies it only after payment settlement in disposable PostgreSQL. The suite covers actor/property scope, staff MFA, stale pricing, payment blocking, direct RPC denial, audit/history/outbox rows, outbox-trigger rollback, inventory replacement, promotion rollback and overlapping concurrent changes. Run #67 passed the proposal after run #66's promotion lock-upgrade deadlock was corrected using a `SHARE ROW EXCLUSIVE` promotions lock before unit acquisition. The customer UI and server path remain gated pending managed staging acceptance. Staff mutation UI, payment-bearing amendment settlement and balance collection remain outstanding. See [booking amendments](PHASE_6B_BOOKING_AMENDMENTS.md).
+
+## Remaining Phase 6B work
+
+Authorized refund and balance workflows, staff amendment UI, property and media operations, support workspace completion, housekeeping and maintenance, notification delivery workers, broader role lifecycle, customer self-service, independent staging and broader responsive acceptance remain in progress or not implemented. Existing Phase 6 acceptance results remain valid only for the checkpoint and tests named in [Phase 6 implementation](PHASE_6_IMPLEMENTATION.md); this document does not extend those results to Phase 6B features.
+
+## Managed database change procedure
+
+Do not edit `drizzle/`, `supabase/migrations/`, or generated Supabase types. Reconcile proposals 004 and 005 with the current managed catalog, apply reviewed equivalents through Lovable, regenerate types there, and run the documented synthetic staging checks. Keep their application readiness flags unset until those sequences pass. No live account, production database, credential or payment was changed for this implementation.
+
+## Customer authentication correction
+
+The registration mode is controlled by the validated mode search parameter. `/auth` remains compatible and defaults to sign-in; direct sign-in and registration URLs are `/auth?mode=signin` and `/auth?mode=signup`. Mode changes use client-side router navigation while preserving a validated return path. Browser history changes follow the URL, and password fields are cleared whenever the selected mode changes.
+
+The registration form validates name, email, password length and confirmation before using the existing Supabase sign-up API. It prevents duplicate submissions, shows accessible error and status feedback, supports email confirmation resend, and never writes a staff role. The isolated browser suite retrieves the synthetic confirmation link from Mailpit, verifies the account, signs in, signs out and checks that ordinary registration creates no staff role.
+
+Chromium reproduced a hydration timing failure: immediately after a full `/auth` navigation the server-rendered tab could receive input before its React handler was attached, so the URL did not change. The authentication panel is now inert and marked busy until hydration completes. Runs #58 and #59 passed mouse, touch, keyboard, direct URL, refresh, Back/Forward, registration, confirmation and sign-in acceptance at 390px and 1440px against both baseline and hardened disposable databases. This confirms the failure mechanism in isolated CI; it does not prove the state of a prior hosted/Lovable runtime.
+
+## Latest local and CI verification
+
+- Local Windows/E: ESLint passed with zero warnings and `bunx --no-install tsc --noEmit` passed after the Paystack response correction. The single-worker full suite passed 91 tests across 18 files before the final Paystack mismatch test; the updated focused refund suite then passed 9/9. `bun run build` passed after the response correction. The default parallel Windows Vitest run had two worker-startup timeouts; the single-worker rerun completed.
+- CI run #68 on `07bc02a` passed disposable PostgreSQL and baseline/hardened authenticated Chromium acceptance. Browser identities and email were synthetic; Mailpit captured the confirmation flow. The workflow passed all 92 unit/routing/authorization tests. Provider refund tests use HTTP fixtures; no merchant sandbox refund was submitted.
+- Run #67 passed proposal 004 and 005 disposable PostgreSQL suites. These runs validate checked-in proposals against disposable CI PostgreSQL only, not the managed Lovable schema.
+- Local PostgreSQL integration binaries are unavailable. The proposal tests require GitHub-hosted disposable PostgreSQL and are not results from Lovable or business staging. The six-gateway tests are mocked provider-contract tests only.
+- The amendment UI remains hidden because `MANAGED_BOOKING_AMENDMENT_RPC_READY` is unset. No hosted Supabase change, business-controlled staging, genuine gateway merchant test, real payment, or production deployment was used.
