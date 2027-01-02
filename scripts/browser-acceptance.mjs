@@ -4832,7 +4832,7 @@ try {
       await lifecycleCard.getByRole("checkbox").check();
       admin.once("dialog", (dialog) => dialog.accept());
       await lifecycleCard.getByRole("button", { name: "Check in", exact: true }).click();
-      await lifecycleCard.getByText("Checked in", { exact: true }).waitFor();
+      await lifecycleCard.getByText(/Checked in.*Guest verified/).waitFor();
       const [checkedInBooking] =
         await database`select status,check_in_guest_verified from public.bookings where id=${lifecycleBooking.id}`;
       assert.deepEqual(checkedInBooking, { status: "checked_in", check_in_guest_verified: true });
