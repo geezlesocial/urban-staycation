@@ -5458,7 +5458,7 @@ try {
         select from_status,to_status,reason_code from public.private_review_moderation_events
         where review_id=${privateReview.id}
       `;
-      assert.deepEqual(reviewDecisionEvents, [
+      assert.deepEqual(Array.from(reviewDecisionEvents), [
         { from_status: "pending", to_status: "rejected", reason_code: "policy" },
       ]);
       await guest.reload();
