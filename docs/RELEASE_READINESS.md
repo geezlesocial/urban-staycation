@@ -1,14 +1,18 @@
 # Release readiness
 
-## Milestone G.2 — ClamAV and operational attachments (candidate; release blocked on exact-head CI)
+## Milestone G.2 — ClamAV and operational attachments (accepted in isolated synthetic CI, 2027-01-02)
 
-Proposal 045 reuses Proposal 044. Admin Bookings/Units and renter guest-request surfaces use a protected server endpoint; browsers have no direct Storage path. ClamAV 1.5.5 runs within Bubblewrap 0.9.0 namespaces with network unshared, read-only signed signatures no older than 48 hours, bounded resources, and fail-closed digest-bound release. Unit-task evidence requires current assignment/property scope and fresh AAL2. Renters see only requester-created evidence; scoped AAL2 property/global managers may see staff evidence. Local unit, database, TypeScript, lint and build checks passed. Actual Linux scanner and browser acceptance and final exact-head Linux/Windows CI are pending. All persistent, hosted, vendor and production gates remain closed.
+Proposal 045 reuses Proposal 044. Admin Bookings/Units, renter guest-request and conversation paths use protected server delivery; browsers have no direct Storage path. Exact-head Linux/Windows CI [run 53218157973](https://github.com/geezlesocial/urban-staycation/actions/runs/53218157973) passed at `fdcea26db3ebfa1c8aee70891d52e9aaaaffc142`, including actual ClamAV 1.5.5 in pinned Bubblewrap 0.9.0 networkless isolation, signature freshness and failure checks, byte-digest verification, quarantine, direct Storage denial, and scoped browser preview/download for guest-service and unit-task/work-order evidence. Fresh AAL2, assignment and property rules were exercised for accepted parent paths. Vendor-document administration, private review evidence, each further housekeeping/equipment/inspection scenario, and persistent/hosted operation are not accepted by this run. All persistent, hosted and production gates remain closed.
 
 ClamAV is a screening signal, not a harmlessness guarantee. A single-host `flock` is not a distributed worker limit; any persistent multi-host deployment needs an explicitly accepted replica/concurrency bound and deployment-specific isolation review.
 
+## Milestone G.3 — communication, vendor documents and restricted evidence (implementation in progress)
+
+G.3 reuses the existing private attachment catalog, inspection queue and authorized delivery contracts. G.2 does not establish applicant-document lifecycle acceptance, reviewer AAL2 document delivery, private review-moderation evidence, or separate housekeeping/equipment/inspection parent scenarios. These remain synthetic-development work and gated pending exact-head acceptance.
+
 ## Milestone G.1 — private attachment foundation (accepted in isolated synthetic CI, 2027-01-01)
 
-The proposal-only conversation attachment path passed disposable database and browser acceptance, including synthetic stored-byte integrity, quarantine, parent authorization, durable bounded inspection, direct Storage denial, and reference-safe cleanup. Exact-head Linux and Windows CI [run 53139673890](https://github.com/geezlesocial/urban-staycation/actions/runs/53139673890) passed at commit `02d86503d3ef0fc6bc41114ac9cc3f7b932cb3a7`. No malware scanner is accepted, so no end-user download is available. Persistent preview, hosted, and production activation remain NO-GO; G.2 through G.4 remain unaccepted.
+The original G.1 conversation attachment foundation passed disposable database and browser acceptance in run [53139673890](https://github.com/geezlesocial/urban-staycation/actions/runs/53139673890). G.2 later added actual ClamAV inspection and accepted named conversation, guest-service and unit-task/work-order paths in run 53218157973. Vendor documents, private review evidence and additional operational category acceptance remain open. Persistent preview, hosted and production activation remain NO-GO.
 
 ## Milestone F.1 — secure remote media import (accepted in isolated synthetic CI, 2027-01-01)
 
@@ -21,7 +25,7 @@ Proposal 042 and the gated remote-import interface passed 16 focused remote-impo
 
 The accepted increment supports strict YouTube/Vimeo IDs with click-to-load provider frames and Proposal 043 for exact HTTPS origins, AAL2/property authorization, service-only configuration RPCs, audit, and optimistic concurrency. The first-party endpoint gates on published status, active property/unit and verified permanently watermarked derivatives. It returns captions/posters, native playback, no-store headers and a nonce-based CSP with exact `frame-ancestors`. No API credentials or live provider services are used. Disposable database and browser tests passed exact-head Linux/Windows CI in run [53100816370](https://github.com/geezlesocial/urban-staycation/actions/runs/53100816370).
 
-F.3 administrative integration passed responsive/browser acceptance in exact-head run [53100816370](https://github.com/geezlesocial/urban-staycation/actions/runs/53100816370): property/unit editors and `/admin/media` share the existing controls, including preview and copyable iframe code. CMS video embedding and restricted operational attachments lack accepted contracts and remain unavailable. Do not activate persisted media. The in-memory rate limiter is not distributed; any future activation needs a trusted proxy that strips/injects its client-IP header and edge rate limiting. Revocation blocks future embed/config access, while already fetched media cannot be recalled and published videos remain public on their ordinary property routes.
+F.3 administrative integration passed responsive/browser acceptance in exact-head run [53100816370](https://github.com/geezlesocial/urban-staycation/actions/runs/53100816370). G.2 later accepted named restricted operational attachment paths in run 53218157973; CMS video, broader operational categories and vendor/review documents remain separately scoped. Do not activate persisted media. The in-memory rate limiter is not distributed; any future activation needs a trusted proxy that strips/injects its client-IP header and edge rate limiting. Revocation blocks future embed/config access, while already fetched media cannot be recalled and published videos remain public on their ordinary property routes.
 
 ## Milestone E.3 — accepted in isolated synthetic CI (2027-01-01)
 
@@ -55,14 +59,14 @@ Proposal 038 is not applied to the persistent Codespace or
 hosted projects; persistent uploads/readiness gates remain unchanged. Local
 synthetic development is the only intended GO. Hosted authorization, persistent
 preview media activation and production remain NO-GO. E.1 private video intake
-and E.2 private inspection/derivative processing are tracked above. Remote
-imports and operational attachments remain unimplemented; public playback,
-captions, permanent watermarking and publication passed E.3 in exact-head run
+and E.2 private inspection/derivative processing are tracked above. Remote imports
+remain unimplemented. G.2's named operational attachment paths are accepted.
+Captions, permanent watermarking and publication passed E.3 in exact-head run
 `53075773997` at commit `df21bbf5e0483300c4a6591418d5db47de0c32cc`.
 
 ## Milestone C centralized media library — image inventory increment
 
-`/admin/media` now reads CMS and property image records and their durable references from the Proposal 011/036 canonical catalog. It provides bounded search/filter/pagination, signed private previews and per-asset reference counts; the established CMS picker remains reusable across page/post/category editing and property attachment remains property-scoped. The baseline browser fixture verifies the fail-closed schema-pending state. Hardened browser checks apply Proposal 036 only to disposable PostgreSQL and verify synthetic CMS/property references. Proposal 036 remains unapplied to persistent preview and hosted environments. Cross-scope attachment, central purge, complete global byte accounting, remote import, public video playback/publication and operational attachments remain incomplete; unit image scope is tracked under Milestone D above. Local synthetic image work is GO; persistent preview, hosted activation and production remain NO-GO. No hosted database or setting changed.
+`/admin/media` now reads CMS and property image records and their durable references from the Proposal 011/036 canonical catalog. It provides bounded search/filter/pagination, signed private previews and per-asset reference counts; the established CMS picker remains reusable across page/post/category editing and property attachment remains property-scoped. The baseline browser fixture verifies the fail-closed schema-pending state. Hardened browser checks apply Proposal 036 only to disposable PostgreSQL and verify synthetic CMS/property references. Proposal 036 remains unapplied to persistent preview and hosted environments. Cross-scope attachment, central purge, complete global byte accounting, remote import, public video playback/publication and broader private operational evidence remain incomplete; G.2's named attachment paths were accepted in run 53218157973. Unit image scope is tracked under Milestone D above. Local synthetic image work is GO; persistent preview, hosted activation and production remain NO-GO. No hosted database or setting changed.
 
 ## Milestone C.2 centralized media library — image acceptance passed
 
