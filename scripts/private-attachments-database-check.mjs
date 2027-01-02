@@ -50,6 +50,14 @@ export async function runPrivateAttachmentsDatabaseCheck(db) {
       (select count(*)::int from pg_catalog.pg_policies where schemaname='storage'
         and tablename='objects' and (coalesce(qual,'') ilike '%private-attachments%'
           or coalesce(with_check,'') ilike '%private-attachments%')) as bucket_policies,
+      (select count(*)::int from pg_catalog.pg_policies where schemaname='storage'
+        and tablename='objects' and policyname in ('vendor_application_documents_select',
+          'vendor_application_documents_insert','vendor_application_documents_delete_unregistered')) as legacy_storage_policies,
+      has_table_privilege('authenticated','public.vendor_applications','select') as auth_vendor_parent_read,
+      has_function_privilege('authenticated','public.list_my_vendor_applications()','execute') as auth_vendor_self_rpc,
+      has_function_privilege('anon','public.list_my_vendor_applications()','execute') as anon_vendor_self_rpc,
+      has_function_privilege('authenticated','public.list_vendor_application_review_queue()','execute') as auth_vendor_queue_rpc,
+      has_function_privilege('anon','public.list_vendor_application_review_queue()','execute') as anon_vendor_queue_rpc,
       has_table_privilege('anon','public.private_attachments','select') as anon_catalog_read,
       has_table_privilege('authenticated','public.private_attachments','select') as auth_catalog_read,
       has_table_privilege('service_role','public.private_attachments','select') as service_catalog_read,
@@ -81,6 +89,16 @@ export async function runPrivateAttachmentsDatabaseCheck(db) {
   assert.equal(baseline.fail_closed, true);
   assert.equal(baseline.non_conversation_contexts_enabled, 0);
   assert.equal(baseline.bucket_policies, 0);
+  assert.equal(
+    baseline.legacy_storage_policies,
+    3,
+    "Supabase-owned Storage policies are preserved",
+  );
+  assert.equal(baseline.auth_vendor_parent_read, false);
+  assert.equal(baseline.auth_vendor_self_rpc, true);
+  assert.equal(baseline.anon_vendor_self_rpc, false);
+  assert.equal(baseline.auth_vendor_queue_rpc, true);
+  assert.equal(baseline.anon_vendor_queue_rpc, false);
   assert.equal(baseline.anon_catalog_read, false);
   assert.equal(baseline.auth_catalog_read, false);
   assert.equal(baseline.service_catalog_read, false);
@@ -829,6 +847,53 @@ export async function runPrivateAttachmentsDatabaseCheck(db) {
     );
   const [vendorAppA] = await submitVendor(vendorApplicant);
   const [vendorAppB] = await submitVendor(otherVendorApplicant);
+  await assert.rejects(
+    asUser(vendorApplicant, "aal1", (tx) => tx`select id from public.vendor_applications`),
+    /permission denied for table vendor_applications/i,
+    "browser roles cannot read the vendor parent table directly",
+  );
+  const [ownVendorApps] = await asUser(
+    vendorApplicant,
+    "aal1",
+    (tx) => tx`select * from public.list_my_vendor_applications()`,
+  );
+  assert.equal(
+    ownVendorApps.id,
+    vendorAppA.id,
+    "the applicant read RPC returns only the caller's application",
+  );
+  assert.equal(
+    (
+      await asUser(
+        vendorApplicant,
+        "aal1",
+        (tx) => tx`select count(*)::int as count from public.list_my_vendor_applications()`,
+      )
+    )[0].count,
+    1,
+    "the applicant read RPC does not enumerate a different applicant's application",
+  );
+  await assert.rejects(
+    asUser(
+      vendorManager,
+      "aal1",
+      (tx) => tx`select * from public.list_vendor_application_review_queue()`,
+    ),
+    /VENDOR_MANAGER_AAL2_REQUIRED/,
+    "vendor review queue reads require fresh manager AAL2",
+  );
+  assert.equal(
+    (
+      await asUser(
+        vendorManager,
+        "aal2",
+        (tx) =>
+          tx`select count(*)::int as count from public.list_vendor_application_review_queue()`,
+      )
+    )[0].count,
+    2,
+    "fresh AAL2 manager RPC lists only open vendor applications",
+  );
   const vendorDocKey = randomUUID();
   const beginVendorDocument = (actor, applicationId, key, category = "business_registration") =>
     asUser(

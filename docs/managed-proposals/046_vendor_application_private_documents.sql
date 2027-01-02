@@ -45,6 +45,8 @@ BEGIN
      OR to_regprocedure('public.private_attachment_begin_upload_scoped(text,uuid,uuid,text,bigint,text,text,text,text)') IS NOT NULL
      OR to_regprocedure('public.begin_vendor_application_document_upload(uuid,uuid,text,bigint,text,text,text,text)') IS NOT NULL
      OR to_regprocedure('public.begin_private_review_evidence_upload(uuid,uuid,text,bigint,text,text,text,text)') IS NOT NULL
+     OR to_regprocedure('public.list_my_vendor_applications()') IS NOT NULL
+     OR to_regprocedure('public.list_vendor_application_review_queue()') IS NOT NULL
      OR EXISTS (SELECT 1 FROM public.private_attachments
         WHERE context_kind IN ('vendor_application','review_evidence')) THEN
     RAISE EXCEPTION 'PRIVATE_ATTACHMENT_046_OBJECTS_OR_ROWS_ALREADY_EXIST_REVIEW';
@@ -104,15 +106,55 @@ ALTER TABLE public.private_attachments
       AND document_category IS NULL AND document_description IS NULL)
   );
 
--- Stop further direct client Storage access and catalog registration through
--- Proposal 014. Existing legacy rows/objects caused the precondition to stop;
--- no object, bucket or table is dropped here.
-DROP POLICY vendor_application_documents_select ON storage.objects;
-DROP POLICY vendor_application_documents_insert ON storage.objects;
-DROP POLICY vendor_application_documents_delete_unregistered ON storage.objects;
+-- Supabase owns storage.objects with supabase_storage_admin; the normal
+-- postgres migration role cannot alter its policies. Leave that managed table
+-- untouched. The legacy policies require a caller-visible vendor_applications
+-- row, so removing client SELECT on the parent makes direct legacy Storage
+-- reads/writes fail closed. Current screens use the narrow definer RPCs below.
 REVOKE ALL ON public.vendor_application_documents FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.register_vendor_application_document(uuid,text,text,text,bigint,text)
   FROM PUBLIC,anon,authenticated,service_role;
+REVOKE SELECT ON public.vendor_applications FROM PUBLIC,anon,authenticated;
+
+CREATE FUNCTION public.list_my_vendor_applications()
+RETURNS TABLE(
+  id uuid,applicant_user_id uuid,legal_name text,display_name text,contact_email text,
+  country_code text,business_description text,status text,version integer,
+  information_request text,applicant_response text,submitted_at timestamptz,
+  updated_at timestamptz,reviewed_at timestamptz,decision_reason text
+) LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+  SELECT a.id,a.applicant_user_id,a.legal_name,a.display_name,a.contact_email,
+    a.country_code,a.business_description,a.status,a.version,a.information_request,
+    a.applicant_response,a.submitted_at,a.updated_at,a.reviewed_at,a.decision_reason
+  FROM public.vendor_applications a
+  WHERE a.applicant_user_id=(SELECT auth.uid())
+    AND EXISTS(SELECT 1 FROM auth.users u WHERE u.id=(SELECT auth.uid())
+      AND u.email_confirmed_at IS NOT NULL AND NOT coalesce(u.is_anonymous,false)
+      AND (u.banned_until IS NULL OR u.banned_until<=pg_catalog.statement_timestamp()))
+  ORDER BY a.submitted_at DESC,a.id DESC
+$$;
+
+CREATE FUNCTION public.list_vendor_application_review_queue()
+RETURNS TABLE(
+  id uuid,applicant_user_id uuid,legal_name text,display_name text,contact_email text,
+  country_code text,business_description text,status text,version integer,
+  information_request text,applicant_response text,submitted_at timestamptz,
+  updated_at timestamptz,reviewed_at timestamptz,decision_reason text
+) LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+  IF NOT public.access_global_manager() THEN RAISE EXCEPTION 'VENDOR_MANAGER_AAL2_REQUIRED'; END IF;
+  RETURN QUERY SELECT a.id,a.applicant_user_id,a.legal_name,a.display_name,a.contact_email,
+    a.country_code,a.business_description,a.status,a.version,a.information_request,
+    a.applicant_response,a.submitted_at,a.updated_at,a.reviewed_at,a.decision_reason
+  FROM public.vendor_applications a
+  WHERE a.status IN ('under_review','needs_information')
+  ORDER BY a.submitted_at DESC,a.id DESC;
+END
+$$;
+REVOKE ALL ON FUNCTION public.list_my_vendor_applications() FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.list_my_vendor_applications() TO authenticated;
+REVOKE ALL ON FUNCTION public.list_vendor_application_review_queue() FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.list_vendor_application_review_queue() TO authenticated;
 
 -- Keep the accepted conversation and operational predicates. Vendor applicants
 -- are scoped to their own open application; reviewer access is fresh AAL2 via

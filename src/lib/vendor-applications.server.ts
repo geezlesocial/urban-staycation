@@ -37,12 +37,7 @@ export type VendorDocument = {
 };
 type VendorError = { code?: string; message?: string } | null;
 type VendorResult = { data: unknown; error: VendorError };
-type VendorQuery = PromiseLike<VendorResult> & {
-  eq(column: string, value: string): VendorQuery;
-  order(column: string, options: { ascending: boolean }): VendorQuery;
-};
 type VendorClient = {
-  from(table: string): { select(columns: string): VendorQuery };
   rpc(name: string, args: Record<string, unknown>): Promise<VendorResult>;
 };
 
@@ -75,18 +70,13 @@ export async function listMyVendorApplications(caller: Caller) {
       documentsReady: false as const,
       applications: [] as VendorApplication[],
     };
-  const result = await client(caller)
-    .from("vendor_applications")
-    .select(
-      "id,applicant_user_id,legal_name,display_name,contact_email,country_code,business_description,status,version,information_request,applicant_response,submitted_at,updated_at,reviewed_at,decision_reason",
-    )
-    .eq("applicant_user_id", caller.userId)
-    .order("submitted_at", { ascending: false });
-  if (result.error) throw new Error("Vendor applications are temporarily unavailable.");
+  const result = await client(caller).rpc("list_my_vendor_applications", {});
+  if (result.error || !Array.isArray(result.data))
+    throw new Error("Vendor applications are temporarily unavailable.");
   return {
     ready: true as const,
     documentsReady: privateVendorDocumentsEnabled(),
-    applications: (result.data ?? []) as VendorApplication[],
+    applications: result.data as VendorApplication[],
   };
 }
 export async function listVendorApplicationDocuments(caller: Caller, applicationId: string) {
@@ -137,17 +127,13 @@ export async function listVendorReviewQueue(caller: Caller) {
       documentsReady: false as const,
       applications: [] as VendorApplication[],
     };
-  const result = await client(caller)
-    .from("vendor_applications")
-    .select(
-      "id,applicant_user_id,legal_name,display_name,contact_email,country_code,business_description,status,version,information_request,applicant_response,submitted_at,updated_at,reviewed_at,decision_reason",
-    )
-    .order("submitted_at", { ascending: false });
-  if (result.error) throw new Error("Vendor review queue is temporarily unavailable.");
+  const result = await client(caller).rpc("list_vendor_application_review_queue", {});
+  if (result.error || !Array.isArray(result.data))
+    throw new Error("Vendor review queue is temporarily unavailable.");
   return {
     ready: true as const,
     documentsReady: privateVendorDocumentsEnabled(),
-    applications: (result.data ?? []) as VendorApplication[],
+    applications: result.data as VendorApplication[],
   };
 }
 async function rpc(caller: Caller, name: string, args: Record<string, unknown>) {

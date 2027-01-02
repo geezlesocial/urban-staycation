@@ -4985,6 +4985,16 @@ try {
         (await vendorApplicantClient.auth.signInWithPassword(customer.credentials)).error,
         null,
       );
+      const legacyDirectUpload = await vendorApplicantClient.storage
+        .from("vendor-application-documents")
+        .upload(`${vendorApplication.id}/legacy-direct-upload.png`, onePixelPng(180, 90, 40), {
+          contentType: "image/png",
+          upsert: false,
+        });
+      assert(
+        legacyDirectUpload.error,
+        "legacy direct Storage uploads stay denied without modifying Supabase-owned policies",
+      );
       assert(
         (
           await vendorApplicantClient.storage
