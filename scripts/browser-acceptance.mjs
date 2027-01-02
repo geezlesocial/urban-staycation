@@ -5018,6 +5018,7 @@ try {
         await database`select status from public.bookings where id=${lifecycleBooking.id}`;
       assert.equal(completedStay.status, "completed");
       await guest.goto("/account/bookings");
+      await guest.getByRole("button", { name: "Completed", exact: true }).click();
       const completedGuestCard = guest
         .locator("li")
         .filter({ hasText: lifecycleHold.reference })
