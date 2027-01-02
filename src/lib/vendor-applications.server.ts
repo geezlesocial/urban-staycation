@@ -41,9 +41,19 @@ type VendorClient = {
   rpc(name: string, args: Record<string, unknown>): Promise<VendorResult>;
 };
 
-function ready() {
-  return currentPolicy().secure && process.env["MANAGED_VENDOR_APPLICATION_RPC_READY"] === "true";
+export function vendorApplicationsReady() {
+  const policy = currentPolicy();
+  const syntheticLocalTest =
+    policy.mode === "test" &&
+    policy.allowed &&
+    !import.meta.env.PROD &&
+    process.env["PRIVATE_ATTACHMENTS_ALLOW_SYNTHETIC_KEY_REUSE"] === "true";
+  return (
+    (policy.secure || syntheticLocalTest) &&
+    process.env["MANAGED_VENDOR_APPLICATION_RPC_READY"] === "true"
+  );
 }
+const ready = vendorApplicationsReady;
 function client(caller: Caller) {
   return caller.supabase as unknown as VendorClient;
 }
