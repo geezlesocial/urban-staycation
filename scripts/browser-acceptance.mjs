@@ -987,6 +987,8 @@ try {
         MANAGED_UNIT_OPERATIONS_RPC_READY: hardenedContract ? "true" : "false",
         MANAGED_UNIT_LIFECYCLE_RPC_READY: hardenedContract ? "true" : "false",
         MANAGED_UNIT_ADVANCED_OPERATIONS_READY: hardenedContract ? "true" : "false",
+        MANAGED_UNIT_ASSIGNMENT_DIRECTORY_READY: hardenedContract ? "true" : "false",
+        MANAGED_BOOKING_OPERATIONS_RPC_READY: hardenedContract ? "true" : "false",
         VITE_MANAGED_UNIT_GUEST_OPERATIONS_RPC_READY: hardenedContract ? "true" : "false",
         VITE_CHAT_ATTACHMENTS: hardenedContract ? "true" : "false",
         PROPERTY_GALLERY_MANAGED_RPC_READY: hardenedContract ? "true" : "false",
@@ -4756,6 +4758,209 @@ try {
       await database`select status from bookings where reference=${hold.reference}`;
     assert.equal(savedReservation.status, "confirmed");
     if (hardenedContract && width === 390) {
+      step = "confirmed reservation, check-in, guest request, checkout and turnover lifecycle";
+      const lifecycleUnitId = randomUUID();
+      const lifecycleUnitName = "Synthetic lifecycle unit " + randomUUID().slice(0, 8);
+      await database`
+        insert into public.units(id,property_id,name,base_price_minor)
+        values(${lifecycleUnitId},${second},${lifecycleUnitName},20000)`;
+      const [lifecycleProperty] = await database`
+        update public.properties
+        set check_out_time=(clock_timestamp() at time zone 'UTC' - interval '1 minute')::time
+        where id=${second}
+        returning to_char(check_out_time::time,'HH24:MI') as check_out_time`;
+      await database`
+        insert into public.user_roles(user_id,role,property_id)
+        values(${other.userId},'housekeeping',${second})`;
+      const [lifecycleHold] = await database`select * from create_booking_hold(
+          ${second},array[${lifecycleUnitId}::uuid],current_date+30,current_date+32,
+          ${customer.userId},'Synthetic lifecycle guest',${customer.credentials.email},
+          null,1,0,0,null,'PHP',40000,20000,
+          ${JSON.stringify({
+            houseRules: ["Respect quiet hours"],
+            units: [lifecycleUnitName],
+            cancellationPolicy: "flexible",
+            checkInTime: "14:00",
+            checkOutTime: lifecycleProperty.check_out_time,
+          })},
+          null,${randomUUID()},15)`;
+      await database`select finalize_booking_hold(${lifecycleHold.reference},'pending_request')`;
+      await admin.goto("/admin/bookings");
+      let lifecycleCard = admin
+        .locator("details")
+        .filter({ hasText: lifecycleHold.reference })
+        .first();
+      await lifecycleCard.waitFor();
+      await lifecycleCard.locator("summary").click();
+      admin.once("dialog", (dialog) => dialog.accept());
+      await lifecycleCard.getByRole("button", { name: "Approve request" }).click();
+      await lifecycleCard.getByText("Confirmed", { exact: true }).waitFor();
+      const [lifecycleBooking] =
+        await database`select id from public.bookings where reference=${lifecycleHold.reference}`;
+      assert(lifecycleBooking?.id);
+      await database`
+        update public.bookings set arrival=current_date,departure=current_date+1
+        where id=${lifecycleBooking.id}`;
+      await database`
+        update public.unit_allocations
+        set stay=daterange(current_date,current_date+1,'[)')
+        where booking_id=${lifecycleBooking.id} and unit_id=${lifecycleUnitId}
+          and kind='booking' and status='active'`;
+      const syntheticPaymentReference = "browser-lifecycle-" + randomUUID();
+      // Synthetic disposable-ledger evidence only; no gateway or money movement occurs.
+      await database`
+        insert into public.payments(
+          booking_id,provider,provider_ref,kind,status,amount_minor,currency,idempotency_key
+        ) values(
+          ${lifecycleBooking.id},'synthetic',${syntheticPaymentReference},'full','paid',
+          40000,'PHP',${syntheticPaymentReference}
+        )`;
+
+      await guest.goto("/account/bookings");
+      const guestLifecycleCard = guest
+        .locator("li")
+        .filter({ hasText: lifecycleHold.reference })
+        .first();
+      await guestLifecycleCard.waitFor();
+      await guestLifecycleCard
+        .getByText("Stay readiness: ready for check-in", { exact: true })
+        .waitFor();
+      await admin.goto("/admin/bookings");
+      lifecycleCard = admin.locator("details").filter({ hasText: lifecycleHold.reference }).first();
+      await lifecycleCard.waitFor();
+      await lifecycleCard.locator("summary").click();
+      await lifecycleCard.getByRole("checkbox").check();
+      admin.once("dialog", (dialog) => dialog.accept());
+      await lifecycleCard.getByRole("button", { name: "Check in", exact: true }).click();
+      await lifecycleCard.getByText("Checked in", { exact: true }).waitFor();
+      const [checkedInBooking] =
+        await database`select status,check_in_guest_verified from public.bookings where id=${lifecycleBooking.id}`;
+      assert.deepEqual(checkedInBooking, { status: "checked_in", check_in_guest_verified: true });
+      await guest.goto("/account/bookings");
+      await guest
+        .locator("li")
+        .filter({ hasText: lifecycleHold.reference })
+        .getByText("Stay readiness: checked in", { exact: true })
+        .waitFor();
+
+      const lifecycleServiceDescription = "Synthetic stay service request " + randomUUID();
+      await guest
+        .locator("li")
+        .filter({ hasText: lifecycleHold.reference })
+        .getByLabel("What do you need?")
+        .fill(lifecycleServiceDescription);
+      await guestLifecycleCard.getByRole("button", { name: "Send request", exact: true }).click();
+      await guest.getByText(lifecycleServiceDescription, { exact: true }).waitFor();
+      const [lifecycleRequest] = await database`
+        select id,status from public.unit_service_requests
+        where booking_id=${lifecycleBooking.id} and requester_id=${customer.userId}
+          and description=${lifecycleServiceDescription}`;
+      assert(lifecycleRequest?.id);
+      assert.equal(lifecycleRequest.status, "open");
+
+      await admin.goto("/admin/bookings");
+      let lifecycleRequestCard = admin
+        .locator("article")
+        .filter({ hasText: lifecycleServiceDescription })
+        .first();
+      await lifecycleRequestCard.getByRole("button", { name: "Acknowledge" }).click();
+      await lifecycleRequestCard.getByRole("button", { name: "Start request" }).waitFor();
+      await lifecycleRequestCard.getByRole("button", { name: "Start request" }).click();
+      const internalResolutionNote = "Synthetic staff-only resolution note " + randomUUID();
+      await lifecycleRequestCard.getByLabel("Resolution note").fill(internalResolutionNote);
+      await lifecycleRequestCard.getByRole("button", { name: "Resolve request" }).click();
+      await lifecycleRequestCard.getByRole("button", { name: "Close request" }).waitFor();
+      await lifecycleRequestCard.getByRole("button", { name: "Close request" }).click();
+      const [closedRequest] = await database`
+        select status from public.unit_service_requests where id=${lifecycleRequest.id}`;
+      assert.equal(closedRequest.status, "closed");
+      const [resolutionEvent] = await database`
+        select note from public.unit_service_request_events
+        where request_id=${lifecycleRequest.id} and action='resolve'
+        order by id desc limit 1`;
+      assert.equal(resolutionEvent.note, internalResolutionNote);
+      await guest.goto("/account/bookings");
+      const guestResolvedRequest = guest
+        .locator("li")
+        .filter({ hasText: lifecycleHold.reference })
+        .locator("article")
+        .filter({ hasText: lifecycleServiceDescription })
+        .first();
+      await guestResolvedRequest.getByText("closed", { exact: false }).waitFor();
+      assert.equal(
+        await guestResolvedRequest.getByText(internalResolutionNote, { exact: true }).count(),
+        0,
+        "staff-only service resolution notes must not be exposed in renter history",
+      );
+
+      // The disposable fixture advances only the stay dates to its checkout day;
+      // booking operations and synthetic payment reconciliation remain real RPCs.
+      await database`
+        update public.bookings set arrival=current_date-1,departure=current_date
+        where id=${lifecycleBooking.id}`;
+      await database`
+        update public.unit_allocations
+        set stay=daterange(current_date-1,current_date,'[)')
+        where booking_id=${lifecycleBooking.id} and unit_id=${lifecycleUnitId}
+          and kind='booking' and status='active'`;
+      await admin.goto("/admin/bookings");
+      lifecycleCard = admin.locator("details").filter({ hasText: lifecycleHold.reference }).first();
+      await lifecycleCard.waitFor();
+      await lifecycleCard.locator("summary").click();
+      admin.once("dialog", (dialog) => dialog.accept());
+      await lifecycleCard.getByRole("button", { name: "Check out", exact: true }).click();
+      await lifecycleCard.getByText("Checked out", { exact: true }).waitFor();
+      const [turnover] = await database`
+        select t.id,t.status,t.version,s.state
+        from public.unit_operational_tasks t
+        join public.unit_operational_status s on s.unit_id=t.unit_id
+        where t.booking_id=${lifecycleBooking.id} and t.unit_id=${lifecycleUnitId}
+          and t.task_type='housekeeping'`;
+      assert(turnover?.id, "checkout must create the reservation-linked turnover task");
+      assert.equal(turnover.status, "pending");
+      assert.equal(turnover.state, "dirty");
+
+      await admin.goto("/admin/units");
+      const turnoverCard = admin
+        .locator("article")
+        .filter({ hasText: lifecycleUnitName })
+        .filter({ hasText: "Turnover cleaning and inspection" })
+        .first();
+      await turnoverCard.waitFor();
+      await turnoverCard.getByLabel("Assign to").selectOption(other.userId);
+      await turnoverCard.getByRole("button", { name: "Assign task" }).click();
+      await turnoverCard.getByRole("button", { name: "Start work" }).waitFor();
+      await turnoverCard.getByRole("button", { name: "Start work" }).click();
+      await turnoverCard.getByRole("button", { name: "Send for inspection" }).waitFor();
+      await turnoverCard.getByRole("button", { name: "Send for inspection" }).click();
+      await turnoverCard.getByRole("button", { name: "Pass inspection" }).waitFor();
+      await turnoverCard.getByRole("button", { name: "Pass inspection" }).click();
+      const [readyAfterInspection] = await database`
+        select s.state,t.status from public.unit_operational_status s
+        join public.unit_operational_tasks t on t.unit_id=s.unit_id
+        where t.id=${turnover.id}`;
+      assert.deepEqual(readyAfterInspection, { state: "ready", status: "completed" });
+
+      await admin.goto("/admin/bookings");
+      lifecycleCard = admin.locator("details").filter({ hasText: lifecycleHold.reference }).first();
+      await lifecycleCard.waitFor();
+      await lifecycleCard.locator("summary").click();
+      admin.once("dialog", (dialog) => dialog.accept());
+      await lifecycleCard.getByRole("button", { name: "Complete stay", exact: true }).click();
+      await lifecycleCard.getByText("Completed", { exact: true }).waitFor();
+      const [completedStay] =
+        await database`select status from public.bookings where id=${lifecycleBooking.id}`;
+      assert.equal(completedStay.status, "completed");
+      await guest.goto("/account/bookings");
+      const completedGuestCard = guest
+        .locator("li")
+        .filter({ hasText: lifecycleHold.reference })
+        .first();
+      await completedGuestCard.getByText("Completed", { exact: true }).waitFor();
+      log(
+        "390 reservation approval, verified check-in, private guest request updates, reconciled synthetic checkout, turnover inspection and completed guest history passed",
+      );
+
       step = "guest service evidence upload, real scanning and authorized delivery";
       await guest.goto("/account/bookings");
       const serviceDescription = "Synthetic maintenance evidence " + randomUUID();
