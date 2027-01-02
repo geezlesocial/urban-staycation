@@ -91,8 +91,8 @@ export async function runPrivateAttachmentsDatabaseCheck(db) {
   assert.equal(baseline.bucket_policies, 0);
   assert.equal(
     baseline.legacy_storage_policies,
-    3,
-    "Supabase-owned Storage policies are preserved",
+    0,
+    "vendor documents do not add direct policies to Supabase-owned Storage",
   );
   assert.equal(baseline.auth_vendor_parent_read, false);
   assert.equal(baseline.auth_vendor_self_rpc, true);

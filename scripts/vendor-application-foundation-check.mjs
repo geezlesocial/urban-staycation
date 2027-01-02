@@ -15,6 +15,20 @@ export async function runVendorApplicationFoundationCheck({ port, password }) {
     ssl: false,
     max: 2,
   });
+  const proposal = readFileSync(
+    new URL("../docs/managed-proposals/014_vendor_application_foundation.sql", import.meta.url),
+    "utf8",
+  );
+  assert.doesNotMatch(
+    proposal,
+    /\balter\s+table\s+storage\.objects\b/i,
+    "vendor proposal must not alter the Supabase-managed Storage table",
+  );
+  assert.doesNotMatch(
+    proposal,
+    /\bcreate\s+policy\s+[\w"]+\s+on\s+storage\.objects\b/i,
+    "vendor proposal must not add direct browser Storage policies",
+  );
   const dbName = "vendor_foundation_" + randomUUID().replaceAll("-", "").slice(0, 12);
   let db;
   try {
@@ -83,12 +97,7 @@ export async function runVendorApplicationFoundationCheck({ port, password }) {
       revoke all on function public.access_verified_staff_identity(),public.access_global_manager() from public,anon;
       grant execute on function public.access_verified_staff_identity(),public.access_global_manager() to authenticated,service_role;
     `);
-    await db.unsafe(
-      readFileSync(
-        new URL("../docs/managed-proposals/014_vendor_application_foundation.sql", import.meta.url),
-        "utf8",
-      ),
-    );
+    await db.unsafe(proposal);
 
     const applicantA = randomUUID(),
       applicantB = randomUUID();
@@ -240,12 +249,9 @@ export async function runVendorApplicationFoundationCheck({ port, password }) {
 
     const documentId = randomUUID();
     const documentPath = appA + "/" + documentId + "/registration.pdf";
-    await asUser(applicantA, "aal1", (tx) =>
-      runQuery(
-        tx,
-        "insert into storage.objects(bucket_id,name) values('vendor-application-documents',$1)",
-        [documentPath],
-      ),
+    await db.unsafe(
+      "insert into storage.objects(bucket_id,name) values('vendor-application-documents',$1)",
+      [documentPath],
     );
     const document = (
       await asUser(applicantA, "aal1", (tx) =>
@@ -278,29 +284,28 @@ export async function runVendorApplicationFoundationCheck({ port, password }) {
     );
     assert.equal(
       (
-        await asUser(applicantB, "aal1", (tx) =>
+        await asUser(applicantA, "aal1", (tx) =>
           runQuery(tx, "select name from storage.objects where name=$1", [documentPath]),
         )
       ).length,
       0,
+      "document objects remain unavailable through direct applicant Storage reads",
     );
     await assert.rejects(
-      asUser(applicantB, "aal1", (tx) =>
+      asUser(applicantA, "aal1", (tx) =>
         runQuery(
           tx,
           "insert into storage.objects(bucket_id,name) values('vendor-application-documents',$1)",
-          [documentPath],
+          [appA + "/" + randomUUID() + "/direct-upload-denied.pdf"],
         ),
       ),
       /row-level security|policy/i,
+      "vendor applicants must use the private attachment service instead of direct Storage writes",
     );
     const unregisteredPath = appA + "/" + randomUUID() + "/temporary.pdf";
-    await asUser(applicantA, "aal1", (tx) =>
-      runQuery(
-        tx,
-        "insert into storage.objects(bucket_id,name) values('vendor-application-documents',$1)",
-        [unregisteredPath],
-      ),
+    await db.unsafe(
+      "insert into storage.objects(bucket_id,name) values('vendor-application-documents',$1)",
+      [unregisteredPath],
     );
     await asUser(applicantA, "aal1", (tx) =>
       runQuery(
@@ -315,8 +320,10 @@ export async function runVendorApplicationFoundationCheck({ port, password }) {
           unregisteredPath,
         ])
       )[0].n,
-      0,
+      1,
+      "vendor applicants cannot directly delete Storage objects",
     );
+    await db.unsafe("delete from storage.objects where name=$1", [unregisteredPath]);
     await assert.rejects(
       asUser(applicantA, "aal1", (tx) =>
         runQuery(
@@ -449,7 +456,8 @@ export async function runVendorApplicationFoundationCheck({ port, password }) {
           runQuery(tx, "select name from storage.objects where name=$1", [documentPath]),
         )
       ).length,
-      1,
+      0,
+      "reviewers must use the authorized private attachment delivery path",
     );
     assert.equal(
       (
@@ -549,7 +557,7 @@ export async function runVendorApplicationFoundationCheck({ port, password }) {
             "tablename='objects' and policyname like 'vendor_application_documents_%'",
         )
       )[0].n,
-      3,
+      0,
     );
     assert.equal(
       (

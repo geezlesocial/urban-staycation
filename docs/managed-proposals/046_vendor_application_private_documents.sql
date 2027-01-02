@@ -60,7 +60,7 @@ BEGIN
      OR (SELECT count(*) FROM pg_catalog.pg_policies
        WHERE schemaname='storage' AND tablename='objects'
          AND policyname IN ('vendor_application_documents_select',
-           'vendor_application_documents_insert','vendor_application_documents_delete_unregistered')) <> 3 THEN
+           'vendor_application_documents_insert','vendor_application_documents_delete_unregistered')) <> 0 THEN
     RAISE EXCEPTION 'LEGACY_VENDOR_DOCUMENT_STORAGE_BASELINE_UNEXPECTED';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute
@@ -107,10 +107,10 @@ ALTER TABLE public.private_attachments
   );
 
 -- Supabase owns storage.objects with supabase_storage_admin; the normal
--- postgres migration role cannot alter its policies. Leave that managed table
--- untouched. The legacy policies require a caller-visible vendor_applications
--- row, so removing client SELECT on the parent makes direct legacy Storage
--- reads/writes fail closed. Current screens use the narrow definer RPCs below.
+-- postgres migration role cannot alter its policies. Proposal 014 therefore
+-- creates no vendor-specific Storage policies. Keep that managed table
+-- untouched and use the existing private-attachment service for all vendor
+-- upload, inspection and reviewer/applicant delivery paths.
 REVOKE ALL ON public.vendor_application_documents FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.register_vendor_application_document(uuid,text,text,text,bigint,text)
   FROM PUBLIC,anon,authenticated,service_role;

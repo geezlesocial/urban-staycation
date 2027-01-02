@@ -34,7 +34,8 @@ begin
   end if;
   if exists (select 1 from pg_catalog.pg_policies
     where schemaname='storage' and tablename='objects'
-      and policyname in ('vendor_application_documents_select','vendor_application_documents_insert')) then
+      and policyname in ('vendor_application_documents_select','vendor_application_documents_insert',
+        'vendor_application_documents_delete_unregistered')) then
     raise exception 'VENDOR_FOUNDATION_STORAGE_POLICY_NAME_IN_USE';
   end if;
 end $$;
@@ -390,27 +391,10 @@ begin
     raise exception 'VENDOR_DOCUMENT_BUCKET_CONFIGURATION_MISMATCH';
   end if;
 end $$;
-alter table storage.objects enable row level security;
-create policy vendor_application_documents_select on storage.objects for select to authenticated using (
-  bucket_id='vendor-application-documents' and (
-    (select public.access_global_manager()) or exists(select 1 from public.vendor_applications a
-      where a.applicant_user_id=(select auth.uid()) and name like a.id::text||'/%')
-  )
-);
-create policy vendor_application_documents_insert on storage.objects for insert to authenticated with check (
-  bucket_id='vendor-application-documents' and position('..' in name)=0 and exists(
-    select 1 from public.vendor_applications a where a.applicant_user_id=(select auth.uid())
-      and a.status in ('under_review','needs_information') and name like a.id::text||'/%'
-  )
-);
-create policy vendor_application_documents_delete_unregistered on storage.objects for delete to authenticated using (
-  bucket_id='vendor-application-documents' and exists(
-    select 1 from public.vendor_applications a where a.applicant_user_id=(select auth.uid())
-      and a.status in ('under_review','needs_information') and name like a.id::text||'/%'
-  ) and not exists(
-    select 1 from public.vendor_application_documents d where d.object_name=storage.objects.name
-  )
-);
+-- Supabase owns storage.objects with its managed Storage role. This proposal
+-- intentionally does not alter that table or add direct browser policies.
+-- Vendor documents stay inaccessible through direct Storage API access; the
+-- accepted private-attachment service owns upload, inspection and delivery.
 
 insert into public.vendor_foundation_schema_versions(version,contract)
 values(1,'010_vendor_marketplace_contract');
