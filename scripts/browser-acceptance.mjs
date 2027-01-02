@@ -1629,9 +1629,7 @@ try {
               .filter({ hasText: "Synthetic G3 Stay" })
               .first();
             await syntheticReviewCard.waitFor();
-            await syntheticReviewCard
-              .getByText(/under review|needs information/i)
-              .waitFor();
+            await syntheticReviewCard.getByText(/under review|needs information/i).waitFor();
           }
         } else {
           await panel
