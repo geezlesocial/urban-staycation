@@ -4929,6 +4929,7 @@ try {
       await lifecycleRequestCard.getByRole("button", { name: "Resolve request" }).click();
       await lifecycleRequestCard.getByRole("button", { name: "Close request" }).waitFor();
       await lifecycleRequestCard.getByRole("button", { name: "Close request" }).click();
+      await lifecycleRequestCard.getByText("closed", { exact: false }).waitFor();
       const [closedRequest] = await database`
         select status from public.unit_service_requests where id=${lifecycleRequest.id}`;
       assert.equal(closedRequest.status, "closed");
