@@ -2,21 +2,23 @@
 
 Current G.4/P0 evidence and release decisions are consolidated in
 [G4_P0_SECURITY_RECOVERY_CHECKPOINT.md](G4_P0_SECURITY_RECOVERY_CHECKPOINT.md).
-The G.4 private review evidence implementation is a proposal-only candidate
-until exact-head Linux and Windows validation passes; the section below for
-G.3 records its historical accepted scope.
+G.4 private review evidence passed exact-head Linux and Windows validation in
+[run 53270543872](https://github.com/geezlesocial/urban-staycation/actions/runs/53270543872)
+at `7c669ca93fd0acf3abc82eeac73b105762ca8605`. Acceptance is limited to the
+documented isolated synthetic scope; persistent and hosted gates remain closed.
 
-## Milestone G.4 — private review evidence (candidate; exact-head CI pending)
+## Milestone G.4 — private review evidence (accepted in isolated synthetic CI, 2027-01-02)
 
 Proposal 047 and the gated owner/moderator UI reuse the G.1–G.3 private
 attachment catalog, ClamAV queue, private delivery path and audit model.
-Synthetic database and browser cases now cover booking ownership, pending-only
+Disposable database and browser cases cover booking ownership, pending-only
 submission, quarantined/clean delivery, property-scoped and global fresh-AAL2
 moderation, active-session and role revocation, direct Storage/API denial,
-moderation history, archive and stale decisions. These checks are implemented
-but are not accepted until the complete exact-head Linux/Windows workflow
-passes. Persistent/hosted gates remain closed. The current P0 evidence and
-capability classifications are in the linked checkpoint above.
+moderation history, archive and stale decisions. Exact-head Linux and Windows
+CI passed in [run 53270543872](https://github.com/geezlesocial/urban-staycation/actions/runs/53270543872)
+at `7c669ca93fd0acf3abc82eeac73b105762ca8605`. Persistent/hosted gates remain
+closed. The current P0 evidence and capability classifications are in the
+linked checkpoint above.
 
 ## Milestone G.1 — private conversation attachments (accepted in isolated synthetic CI, 2027-01-01)
 
@@ -24,13 +26,13 @@ Proposal 044 implements the private conversation attachment lifecycle only. The 
 
 ## Milestone G.2 — ClamAV-inspected operational private attachments (accepted in isolated synthetic CI, 2027-01-02)
 
-Proposal 045 reuses Proposal 044's private catalog and queue for `unit_task` and `guest_service_request`. Exact-head CI [run 53218157973](https://github.com/geezlesocial/urban-staycation/actions/runs/53218157973) passed Linux and Windows validation at `fdcea26db3ebfa1c8aee70891d52e9aaaaffc142`, including actual ClamAV 1.5.5 scanning in a pinned Bubblewrap 0.9.0 networkless namespace, signature validation, scanner failure/quarantine and stored-byte digest checks, direct Storage denial, scoped delivery, and browser preview/download for guest-request and work-order evidence. Fresh AAL2, assignment and property checks were exercised for those supported parents. This does not accept vendor documents, private review evidence, every housekeeping/equipment/inspection category, or persistent/hosted operation. Upload, scanner, download and worker gates remain closed outside disposable synthetic tests.
+Proposal 045 reuses Proposal 044's private catalog and queue for `unit_task` and `guest_service_request`. Exact-head CI [run 53218157973](https://github.com/geezlesocial/urban-staycation/actions/runs/53218157973) passed Linux and Windows validation at `fdcea26db3ebfa1c8aee70891d52e9aaaaffc142`, including actual ClamAV 1.5.5 scanning in a pinned Bubblewrap 0.9.0 networkless namespace, signature validation, scanner failure/quarantine and stored-byte digest checks, direct Storage denial, scoped delivery, and browser preview/download for guest-request and work-order evidence. Fresh AAL2, assignment and property checks were exercised for those supported parents. That run alone did not accept vendor documents, private review evidence, every housekeeping/equipment/inspection category, or persistent/hosted operation. G.3 and G.4 later accepted their separately documented vendor-document and review-evidence scopes in isolated synthetic CI. Upload, scanner, download and worker gates remain closed outside disposable synthetic tests.
 
 ClamAV is a screening control, not a guarantee of harmless content. The one-host worker lock does not provide distributed concurrency control; persistent multi-host activation remains blocked pending an explicit replica limit and operational review.
 
 ## Milestone G.3 — communication, vendor documents and restricted evidence (accepted in isolated synthetic CI, 2027-01-02)
 
-Proposal 014 now leaves Supabase-owned `storage.objects` untouched and creates no direct vendor-document Storage policies. Proposal 046 adds applicant-owned document metadata and upload/archive RPCs to the existing 044/045 private catalog; direct client SELECT on the vendor parent table is revoked and scoped read RPCs preserve applicant/admin views. The applicant and administrator interfaces use authenticated server delivery through the private attachment service; browser code has no direct Storage path. Disposable PostgreSQL checks cover applicant isolation, stale/idempotent metadata, direct Storage denial, fresh-AAL2 reviewer access, and booking-owner/pending-only review-evidence checks. They also exercise checkout-created housekeeping evidence after the task reaches `needs_inspection` and an asset-linked maintenance work order. The browser harness covers vendor document quarantine, actual ClamAV inspection, applicant/reviewer previews, information correction, archive and replacement; this browser/ClamAV scope passed exact-head Linux and Windows CI [run 53251908037](https://github.com/geezlesocial/urban-staycation/actions/runs/53251908037) on `dd661d98c81724e83d934b139731a9a0416aa082`. Review evidence remains proposal-only and default-off: the current review moderation surface does not independently satisfy its fresh-AAL2 reviewer acceptance. Upload cancellation is intentionally unavailable after server submission because a timed-out private object write can be ambiguous; same-request idempotent retry and durable status are used instead. No persistent, hosted or production gate is enabled.
+Proposal 014 now leaves Supabase-owned `storage.objects` untouched and creates no direct vendor-document Storage policies. Proposal 046 adds applicant-owned document metadata and upload/archive RPCs to the existing 044/045 private catalog; direct client SELECT on the vendor parent table is revoked and scoped read RPCs preserve applicant/admin views. The applicant and administrator interfaces use authenticated server delivery through the private attachment service; browser code has no direct Storage path. Disposable PostgreSQL checks cover applicant isolation, stale/idempotent metadata, direct Storage denial, fresh-AAL2 reviewer access, and booking-owner/pending-only review-evidence checks. They also exercise checkout-created housekeeping evidence after the task reaches `needs_inspection` and an asset-linked maintenance work order. The browser harness covers vendor document quarantine, actual ClamAV inspection, applicant/reviewer previews, information correction, archive and replacement; this browser/ClamAV scope passed exact-head Linux and Windows CI [run 53251908037](https://github.com/geezlesocial/urban-staycation/actions/runs/53251908037) on `dd661d98c81724e83d934b139731a9a0416aa082`. G.4 subsequently passed fresh-AAL2 review-evidence moderation in isolated synthetic CI, [run 53270543872](https://github.com/geezlesocial/urban-staycation/actions/runs/53270543872). Upload cancellation is intentionally unavailable after server submission because a timed-out private object write can be ambiguous; same-request idempotent retry and durable status are used instead. No persistent, hosted or production gate is enabled.
 
 ## Milestone F.1 — secure remote media import (accepted in isolated synthetic CI, 2027-01-01)
 

@@ -2,10 +2,13 @@
 
 Date: 2027-01-02. Starting revision: `3b98ab8ce934d480473843b9b34f3e1e3afc1ef1`.
 
-This checkpoint preserves G.3's isolated synthetic acceptance and records the
-G.4 candidate and P0 evidence without conflating local, isolated, persistent,
-hosted, and production environments. G.4 is **pending exact-head CI** until the
-new disposable database, browser, native, build, and workflow checks pass.
+This checkpoint preserves G.3's isolated synthetic acceptance and records G.4
+and P0 evidence without conflating local, isolated, persistent, hosted, and
+production environments. G.4 passed exact-head Linux and Windows CI in
+[run 53270543872](https://github.com/geezlesocial/urban-staycation/actions/runs/53270543872)
+at `7c669ca93fd0acf3abc82eeac73b105762ca8605`. This accepts the documented
+isolated synthetic scope only; persistent, hosted, and production gates remain
+closed.
 
 ## G.4 scope and controls
 
@@ -28,11 +31,14 @@ elapsed `not_after`. Supabase documents that time-box and inactivity expiry can
 leave the session row present; this check does **not** independently establish
 those project settings ([session documentation](https://supabase.com/docs/guides/auth/sessions)).
 Reviewers can preview/download available evidence and archive through the existing versioned private
-attachment operation. Upload, scanner, review RPC and private delivery gates
-remain closed by default; Proposal 047 is a managed proposal and has not been
-applied to persistent preview or a hosted project.
+attachment operation. Exact-head CI run 53270543872 passed the disposable
+database, hardened browser, ClamAV, responsive, native, build, dependency,
+secret-scan, and Windows credential/lifecycle checks. Upload, scanner, review
+RPC, and private delivery gates remain closed by default; Proposal 047 is a
+managed proposal and has not been applied to persistent preview or a hosted
+project.
 
-The candidate disposable PostgreSQL suite covers booking-owner and pending-only
+The disposable PostgreSQL suite covers booking-owner and pending-only
 submission, direct Storage and table denial, cross-booking and cross-property
 denial, ordinary renter/support/unassigned staff/no-factor/low-AAL denial,
 global and scoped positive moderation, revoked global and scoped sessions,
@@ -69,7 +75,7 @@ The detailed capability matrix remains in the [master completion roadmap](MASTER
 | Property, unit, availability, pricing, booking and guest operations                        | Multiple lifecycle workflows have disposable PostgreSQL/browser coverage; settlements, hosted contracts, several exceptions, and production operations remain incomplete or gated.                |
 | Pages, blog, CMS and centralized media                                                     | Named synthetic workflows exist; durable hosted records, selected CMS/media scope, provider configuration and reference-safe purge remain gated/incomplete.                                       |
 | Video/media                                                                                | E.1–E.3 and F.1–F.3 are isolated-synthetic accepted at their cited commits; persistent storage/workers/providers remain closed.                                                                   |
-| Private attachments                                                                        | G.1–G.3 accepted only for their documented contexts; G.4 review evidence is pending exact-head CI.                                                                                                |
+| Private attachments                                                                        | G.1–G.4 accepted only for their documented isolated synthetic contexts, including review evidence in run 53270543872. Persistent and hosted activation remain closed.                                 |
 | Messaging, support, housekeeping and maintenance                                           | Proposal-backed isolated paths exist with context-specific acceptance limits; hosted service/realtime and broader category coverage remain.                                                       |
 | Vendor marketplace                                                                         | Application foundation and private vendor documents are isolated-test accepted; vendor operations and activation remain gated.                                                                    |
 | Affiliates, full finance/settlement, email delivery, analytics/audit and module activation | Partially implemented or proposal-only; live delivery/settlement and full operational contracts are not accepted.                                                                                 |
@@ -98,7 +104,7 @@ owner separately approves the supported transition.
 
 ## Decisions
 
-- G.4 isolated implementation: **pending exact-head CI** (do not enable gates).
+- G.4 isolated implementation: **GO** for the documented synthetic scope at `7c669ca93fd0acf3abc82eeac73b105762ca8605` / [run 53270543872](https://github.com/geezlesocial/urban-staycation/actions/runs/53270543872). Persistent/hosted gates remain disabled.
 - P0 credential security: **NO-GO**; the exposed local privileged key remains unresolved, GitHub invalidation is not independently proven, and renter denial is pending.
 - Actual platform recovery: **NO-GO**; no disposable restoration rehearsal has passed.
 - Database ownership/binding readiness: **NO-GO pending external evidence**.
