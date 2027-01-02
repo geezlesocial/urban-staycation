@@ -5018,7 +5018,64 @@ try {
         await database`select status,user_id from public.bookings where id=${lifecycleBooking.id}`;
       assert.equal(completedStay.status, "completed");
       assert.equal(completedStay.user_id, customer.userId);
+      const guestReadinessResponse = guest.waitForResponse((response) => {
+        const request = response.request();
+        return (
+          new URL(request.url()).pathname.endsWith(
+            "/rest/v1/rpc/read_my_booking_unit_readiness",
+          ) && (request.postData() ?? "").includes(lifecycleBooking.id)
+        );
+      });
+      const guestServiceHistoryResponse = guest.waitForResponse((response) => {
+        const request = response.request();
+        return (
+          new URL(request.url()).pathname.endsWith(
+            "/rest/v1/rpc/read_my_unit_service_request_history",
+          ) && (request.postData() ?? "").includes(lifecycleBooking.id)
+        );
+      });
       await guest.goto("/account/bookings");
+      const [readinessResult, serviceHistoryResult] = await Promise.all([
+        guestReadinessResponse,
+        guestServiceHistoryResponse,
+      ]);
+      assert(
+        readinessResult.ok(),
+        "completed guest readiness RPC must succeed; HTTP " + readinessResult.status(),
+      );
+      assert(
+        serviceHistoryResult.ok(),
+        "completed guest service history RPC must succeed; HTTP " + serviceHistoryResult.status(),
+      );
+      const readinessPayload = await readinessResult.json();
+      const readinessRow = Array.isArray(readinessPayload) ? readinessPayload[0] : readinessPayload;
+      assert(
+        readinessRow &&
+          ["post_stay", "ready", "occupied", "preparing", "unavailable"].includes(
+            readinessRow.readiness,
+          ) &&
+          (readinessRow.updated_at === null || typeof readinessRow.updated_at === "string"),
+        "completed guest readiness RPC must return a supported readiness state",
+      );
+      const serviceHistoryRows = await serviceHistoryResult.json();
+      assert(
+        Array.isArray(serviceHistoryRows) &&
+          serviceHistoryRows.every(
+            (request) =>
+              typeof request.request_id === "string" &&
+              typeof request.booking_id === "string" &&
+              typeof request.unit_id === "string" &&
+              ["maintenance", "housekeeping", "amenity", "other"].includes(request.request_type) &&
+              typeof request.description === "string" &&
+              ["open", "acknowledged", "in_progress", "resolved", "closed"].includes(
+                request.status,
+              ) &&
+              typeof request.created_at === "string" &&
+              typeof request.updated_at === "string" &&
+              Array.isArray(request.history),
+          ),
+        "completed guest service history RPC must return normalized request rows",
+      );
       const completedBookingsResponse = guest.waitForResponse((response) => {
         const url = new URL(response.url());
         return (
