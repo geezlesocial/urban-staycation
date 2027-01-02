@@ -4858,12 +4858,70 @@ try {
       assert(lifecycleRequest?.id);
       assert.equal(lifecycleRequest.status, "open");
 
+      const lifecycleOwnerAccessToken = await admin.evaluate(() => {
+        for (const key of Object.keys(localStorage).filter((item) =>
+          item.endsWith("-auth-token"),
+        )) {
+          try {
+            const value = JSON.parse(localStorage.getItem(key) ?? "null");
+            if (typeof value?.access_token === "string") return value.access_token;
+          } catch {
+            // Ignore unrelated storage values; never print session material.
+          }
+        }
+        return null;
+      });
+      assert(
+        lifecycleOwnerAccessToken,
+        "the fresh owner session must remain available for RLS verification",
+      );
+      const lifecycleOwnerReader = createClient(API_URL, ANON_KEY, {
+        global: { headers: { Authorization: `Bearer ${lifecycleOwnerAccessToken}` } },
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      const lifecycleOwnerRequestRead = await lifecycleOwnerReader
+        .from("unit_service_requests")
+        .select("id,status")
+        .eq("id", lifecycleRequest.id);
+      assert.equal(
+        lifecycleOwnerRequestRead.error,
+        null,
+        "the verified owner request read must not error",
+      );
+      assert.deepEqual(lifecycleOwnerRequestRead.data, [
+        { id: lifecycleRequest.id, status: "open" },
+      ]);
+
       await admin.goto("/admin/bookings");
-      let lifecycleRequestCard = admin
+      await admin.waitForURL("**/admin/bookings");
+      const lifecycleRequestQueue = admin.locator('section[aria-label="Guest service requests"]');
+      await lifecycleRequestQueue.waitFor({ state: "visible" });
+      const lifecycleRequestCard = lifecycleRequestQueue
         .locator("article")
         .filter({ hasText: lifecycleServiceDescription })
         .first();
-      await lifecycleRequestCard.getByRole("button", { name: "Acknowledge" }).click();
+      await lifecycleRequestCard.waitFor({ state: "visible" }).catch(async () => {
+        const queueText = (await lifecycleRequestQueue.innerText())
+          .replace(/\s+/g, " ")
+          .slice(0, 240);
+        throw new Error(
+          "The AAL2 owner can read the open request through RLS, but the booking operations queue did not render it. Queue text: " +
+            queueText,
+        );
+      });
+      const acknowledgeLifecycleRequest = lifecycleRequestCard.getByRole("button", {
+        name: "Acknowledge",
+      });
+      await acknowledgeLifecycleRequest.waitFor({ state: "visible" }).catch(async () => {
+        const requestText = (await lifecycleRequestCard.innerText())
+          .replace(/\s+/g, " ")
+          .slice(0, 240);
+        throw new Error(
+          "The rendered open service request is missing its acknowledgement action. Request card: " +
+            requestText,
+        );
+      });
+      await acknowledgeLifecycleRequest.click();
       await lifecycleRequestCard.getByRole("button", { name: "Start request" }).waitFor();
       await lifecycleRequestCard.getByRole("button", { name: "Start request" }).click();
       const internalResolutionNote = "Synthetic staff-only resolution note " + randomUUID();
