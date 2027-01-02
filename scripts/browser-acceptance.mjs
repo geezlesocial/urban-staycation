@@ -1621,7 +1621,18 @@ try {
       if (path === "/admin/vendor-applications") {
         await panel.getByRole("heading", { name: "Application review" }).waitFor();
         if (hardenedContract) {
-          await panel.getByText("No open applications", { exact: true }).waitFor();
+          if (width === 390) {
+            await panel.getByText("No open applications", { exact: true }).waitFor();
+          } else {
+            const syntheticReviewCard = panel
+              .locator("article")
+              .filter({ hasText: "Synthetic G3 Stay" })
+              .first();
+            await syntheticReviewCard.waitFor();
+            await syntheticReviewCard
+              .getByText(/under review|needs information/i)
+              .waitFor();
+          }
         } else {
           await panel
             .getByText(/Review is unavailable until the managed application schema/)
