@@ -4,6 +4,11 @@ Current private review-evidence work and its release boundary are recorded in
 [G.4/P0 security and recovery checkpoint](G4_P0_SECURITY_RECOVERY_CHECKPOINT.md).
 This implementation reuses the accepted private attachment system and remains
 closed outside disposable synthetic validation.
+The latest ownership/recovery reconciliation records the operator-supplied
+2027-01-02 project counts without treating aggregate equality as data recovery;
+the existing staging archive remains unrestored and hosted authorization is
+not accepted. See the checkpoint for evidence classification and operator
+actions.
 
 ## Milestone G.4 — private review evidence (accepted in isolated synthetic CI, 2027-01-02)
 
@@ -123,6 +128,12 @@ hosted staging or production acceptance. The accepted P0 schema equivalence is
 preserved and is not repeated here.
 
 ## Readiness summary
+
+**P0 reconciliation:** an earlier note reports an ordinary-renter admin-route
+denial, but later operator messages requested a private way to retrieve the
+existing account and the current checkpoint calls the route test outstanding.
+Count it as pending until a dated direct-open result is recorded; see the
+[consolidated checkpoint](G4_P0_SECURITY_RECOVERY_CHECKPOINT.md).
 
 **Operator-reported local administrator acceptance (2026-12-30):** in a fresh
 private browser session, anonymous administrator access redirected to sign-in;

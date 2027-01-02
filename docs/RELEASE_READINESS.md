@@ -3,6 +3,11 @@
 The current G.4/P0 decision and exact evidence classifications are in the
 [G.4/P0 security and recovery checkpoint](G4_P0_SECURITY_RECOVERY_CHECKPOINT.md).
 No persistent or hosted readiness flag is enabled by this implementation.
+As of the 2027-01-02 reconciliation, operator-reported source aggregates and
+an encrypted staging archive do not constitute a completed restore. Local
+credential rejection, ordinary-renter denial, hosted identity/AAL2 and direct
+authorization acceptance remain explicit blockers; no readiness flag is
+enabled.
 
 ## Milestone G.4 — private review-evidence path (accepted in isolated synthetic CI, 2027-01-02)
 
@@ -117,8 +122,12 @@ flow passed with synthetic private Storage. It does not add cross-context
 property writes or change persistent media gates.
 **Operator preview:** the operator reports successful fresh synthetic-owner
 password and TOTP authentication, administrator dashboard rendering after hard
-refresh, anonymous and ordinary-renter admin-route denial, and an empty state
-on the owner Bookings view. These are operator-reported UI results; they do not
+refresh, anonymous admin-route denial, and an empty state on the owner Bookings
+view. An earlier note reported ordinary-renter denial, but a later exchange
+requested a private way to retrieve that existing account and the current P0
+checkpoint treats the direct-route check as outstanding; count it as pending
+until a dated direct-open result is recorded. These are operator-reported UI
+results; they do not
 prove every RPC or explain whether the empty bookings result is database-empty
 or RLS-filtered. Private loopback forwarding remains in use. **Recovery:** the
 independent encrypted copy is operator-reported checksum-verified; disposable

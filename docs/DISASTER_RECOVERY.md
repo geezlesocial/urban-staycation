@@ -1,6 +1,6 @@
 # Database and media disaster recovery
 
-**Current status: hosted recovery NOT VERIFIED.** Operator screenshots identify the Frankfurt project as Free and show no backup in the dashboard. No backup artifact or restore rehearsal from that project exists in the evidence. No hosted backup/export was taken. The dashboard observation does not independently enumerate all provider recovery capability or prove data isolation.
+**Current status: hosted recovery NOT VERIFIED.** The operator reports an encrypted logical archive for Frankfurt staging (`rxxghbklppwbvnirzfzr`) named `urban-staycation-staging-exit-verified-20261226T131743Z.dump`, with SHA-256 `E452D2A46171B883795A707E7E136074E33F2490C6249DD64F1BC2784483916A`. The private artifact and its manifest are not in this repository and were not opened during this reconciliation. Its presence and checksum do not establish complete coverage or a successful restore. Keep it distinct from the separate Codespace volume backup set. No restore of either artifact set has passed.
 
 ## Provider limitations and data coverage
 
@@ -12,7 +12,7 @@ Supabase CLI `db dump` is a logical-export mechanism. The current CLI reference 
 
 | Recovery check | Result |
 | --- | --- |
-| Hosted Frankfurt database backup/export | **NOT RUN**; target identity is operator-confirmed, but no authenticated export connection or approved encrypted destination is available here |
+| Hosted Frankfurt database backup/export | **Operator-reported artifact exists** with the filename and SHA-256 above; encrypted artifact/manifest not inspected here and full coverage not independently revalidated |
 | Hosted Auth/identity recovery | **NOT RUN**; must use a supported, approved provider path and preserve UUID references |
 | Storage object backup | **NOT RUN**; object bytes need a separate export and integrity manifest |
 | Hosted restore into an isolated target | **NOT RUN** |
@@ -21,6 +21,20 @@ Supabase CLI `db dump` is a logical-export mechanism. The current CLI reference 
 | RTO/RPO | **NOT SET**; business owner must choose acceptable downtime and data loss |
 
 The successful CI restore is a disposable synthetic rehearsal, not a backup or restore of the user's hosted project.
+
+## 2027-01-02 operator inventory reconciliation
+
+The owner reports repeated read-only aggregate queries against staging and the
+Recovery Rehearsal project. Both reportedly contain 24 application tables, RLS
+enabled on all 24, 67 policies, identical table names and matching per-table
+policy counts. Staging reportedly has 2 Auth users, 2 identities, 1 MFA factor,
+2 profiles, 1 role grant and 1 audit row; the Recovery Rehearsal reports zero
+for those records. Both reportedly have zero properties, units, bookings,
+payments, Storage buckets and Storage objects. The raw query exports and their
+checksums were not supplied in this repository. These aggregates do not prove
+exact definitions, record identity, authorization behavior, or that the
+archive was restored. The existing V16 schema-only acceptance remains
+preserved and is not repeated here.
 
 ## Recovery procedure to establish
 
@@ -38,7 +52,7 @@ No paid recovery add-on or infrastructure was enabled. The business must decide 
 
 | Component | Required recovery material | Current state |
 | --- | --- | --- |
-| Application schema and data | Schema, rows, constraints, indexes, sequences and data checksums; split schema/data/role exports as required by the CLI | No hosted export or approved destination |
+| Application schema and data | Schema, rows, constraints, indexes, sequences and data checksums; split schema/data/role exports as required by the CLI | Operator reports the canonical encrypted archive and checksum above; contents, full coverage and restore remain unverified in this repository |
 | Managed changes | Migration identifiers and timestamps, source migration files, checksums and an approved forward/rollback sequence | Repository artifacts are versioned; hosted installed state is unknown |
 | Functions and authorization | Function definitions and ACLs, RLS policies, grants, default privileges, triggers, publication membership and post-restore denial tests | Synthetic restore covered these; hosted inventory and restore remain unverified |
 | Auth | Supported user/identity recovery, stable UUID mapping, provider setup, confirmation policy, MFA recovery and session invalidation | Not exported or rehearsed from hosted Auth; do not assume database dump includes all settings/factors |

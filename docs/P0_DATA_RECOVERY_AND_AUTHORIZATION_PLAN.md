@@ -15,6 +15,22 @@ Encrypted backup material, native exports, private evidence, and schema dumps
 remain on the approved encrypted recovery volume and are not repository
 artifacts.
 
+## 2027-01-02 operator evidence reconciliation
+
+The owner reports staging aggregate counts of 2 Auth users, 2 identities, 1
+MFA factor, 2 profiles, 1 role grant and 1 role-audit row. The isolated
+Recovery Rehearsal reportedly has zero in each category. Both projects
+reportedly have the same 24 application table names, RLS enabled on all 24 and
+67 policies, with zero properties, units, bookings, payments, Storage buckets
+and Storage objects. The operator says a second aggregate query reproduced
+the first. The query export files and hashes were not supplied to this
+repository, and no private row digest or identity mapping is recorded here.
+Treat these as operator-reported counts, not proof of backup content or data
+restoration. The operator also reports the canonical encrypted staging archive
+and checksum recorded in the [disaster recovery record](DISASTER_RECOVERY.md).
+It remains unrestored. The accepted V16 public-schema comparison is preserved;
+no schema dump or restoration is repeated by this reconciliation.
+
 ## Recovery sequence for staging data
 
 1. **Preserve source and target.** Keep Frankfurt staging unchanged. Keep the

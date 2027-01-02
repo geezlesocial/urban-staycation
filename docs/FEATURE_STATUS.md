@@ -2,6 +2,11 @@
 
 Current G.4/P0 evidence and release decisions are consolidated in
 [G4_P0_SECURITY_RECOVERY_CHECKPOINT.md](G4_P0_SECURITY_RECOVERY_CHECKPOINT.md).
+The 2027-01-02 inventory and management-ownership update is operator-supplied;
+raw query exports and their checksums were not committed. The checkpoint keeps
+the Staging archive distinct from Codespace-volume backups and records restore,
+credential invalidation, hosted authorization and ordinary-renter denial as
+open gates.
 G.4 private review evidence passed exact-head Linux and Windows validation in
 [run 53270543872](https://github.com/geezlesocial/urban-staycation/actions/runs/53270543872)
 at `7c669ca93fd0acf3abc82eeac73b105762ca8605`. Acceptance is limited to the
@@ -133,9 +138,12 @@ acceptance. The owner-session Bookings view showed its empty state; this is a
 rendering observation only. The checked-in page displays query errors with a
 separate alert/retry state, while a successful zero-row response (including
 rows filtered by RLS) displays as empty; operator-side query/network evidence
-was not captured, so the cause is unresolved. The operator also reports that an
-ordinary renter’s direct `/admin/dashboard` visit was denied or redirected;
-this covers that route only, not direct RPC/API calls or every admin operation.
+was not captured, so the cause is unresolved. Earlier status text reports an
+ordinary renter’s direct `/admin/dashboard` denial, but a later operator
+exchange requested a private command to retrieve that account and the current
+P0 checklist calls the check outstanding. Without a dated direct-open result,
+count it as pending; even a pass covers that route only, not direct RPC/API
+calls or every admin operation.
 
 Use the [Master Platform Completion Roadmap](MASTER_PLATFORM_COMPLETION_ROADMAP.md)
 as the consolidated phase index; the route and feature tables below remain the

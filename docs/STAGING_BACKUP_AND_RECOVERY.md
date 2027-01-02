@@ -174,12 +174,27 @@ or reconfiguration steps.
 
 ## Current decision
 
+### 2027-01-02 evidence update
+
+The operator reports that the approved staging logical archive already exists
+on encrypted R: as
+`urban-staycation-staging-exit-verified-20261226T131743Z.dump`, SHA-256
+`E452D2A46171B883795A707E7E136074E33F2490C6249DD64F1BC2784483916A`.
+This supersedes the older statement that no export had been taken. The archive
+and its private manifest were not mounted or inspected during this update, and
+no restore rehearsal has passed. The separately backed up Codespace volumes
+are a different artifact set and are not a substitute for the staging archive.
+The owner also reports matching aggregate source/target table names and RLS
+counts, with staging Auth/application ownership counts present and the recovery
+project empty; raw query exports and checksums were not supplied here. See the
+[consolidated P0 checkpoint](G4_P0_SECURITY_RECOVERY_CHECKPOINT.md).
+
 | Capability | Status |
 | --- | --- |
 | Tool and drive assessment | **COMPLETED AND VERIFIED locally**: PostgreSQL 17.6 utilities found; Supabase CLI absent from PATH; E: is FAT32 with 10.78 GiB free. |
-| Encrypted backup location and custody | **BLOCKED BY OPERATOR APPROVAL** |
-| Authenticated database export | **BLOCKED BY OPERATOR APPROVAL and private credential setup** |
-| Database export coverage | **NOT VERIFIED** |
-| Storage object export | **NOT VERIFIED; bucket/object inventory not accessed** |
-| Restore rehearsal | **NOT PERFORMED; isolated target approval and export are pending** |
+| Encrypted backup location and custody | **Operator reports encrypted R: custody and an independent encrypted Codespace backup copy; private manifests not independently inspected in this update** |
+| Staging logical database export | **Operator-reported artifact and checksum recorded above; not independently opened or re-exported** |
+| Database export coverage | **NOT independently verified in this update; source aggregate counts do not prove archive contents** |
+| Storage object export | **Operator reports zero buckets/objects in both projects; no object bytes are reported or expected, but reconfirm before any recovery** |
+| Restore rehearsal | **NOT PERFORMED; requires a newly named isolated target and separate approval** |
 | Recovery readiness for hosted SQL | **NO-GO** |

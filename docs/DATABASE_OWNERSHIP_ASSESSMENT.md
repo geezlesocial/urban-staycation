@@ -44,3 +44,36 @@ No connected account or hosted settings were inspected for this addendum. It doe
 ## Earlier provider reference points
 
 The earlier pricing snapshot is superseded by the dated provider check above. [Lovable hosting options](https://docs.lovable.dev/features/hosting-options) describe hosting portability but do not prove export permissions or project ownership for this workspace.
+
+## Ownership and binding evidence update (2027-01-02)
+
+The operator reports that the My Urban Staycation Supabase organization Team
+page shows the operator as Owner with MFA verified, and that a fresh
+management-account password/MFA login succeeded. This is management-account
+evidence, not proof of membership on either named project, a database role,
+application owner authorization, or a running application's project binding.
+The operator classifies Staging `rxxghbklppwbvnirzfzr` and Recovery Rehearsal
+`nbgyzgjkkuvhulwrxiap` as non-production. Repeated aggregate query results are
+recorded in the [P0 checkpoint](G4_P0_SECURITY_RECOVERY_CHECKPOINT.md); raw
+exports/checksums were not supplied for independent review.
+
+Repository inspection shows environment-driven application configuration and
+example environment files only; no `.env.local` is present in this checkout.
+The checked-in `.env.local.example` names the Staging project reference, but an
+example is not evidence that a process loaded it. `Start-Dev.ps1` can read a
+private `.env.local` or inherited process environment and validates configured
+and expected project references before connecting. The isolated Codespace
+launcher source instead pins its preview to loopback Supabase and passes a
+publishable key. Neither repository fact proves the current hosted/Lovable
+runtime binding. AGENTS.md's existing
+Lovable-managed schema, generated types and secret governance remains in force.
+No project was repointed, no migration authority changed, and no hosted
+database or secret was accessed by this documentation update.
+
+Before a business-controlled transition, the owner must provide sanitized,
+read-only evidence of (1) organization and project membership/roles for each
+project, (2) the actual deployed runtime's project reference and its managed
+secret custody, (3) Lovable's current database/schema authority and migration
+permissions, and (4) named recovery custodians plus approved RPO/RTO. Do not
+disconnect Lovable, transfer secrets, regenerate database types or apply
+managed SQL until a separate transition approval and tested rollback plan.
