@@ -21,6 +21,10 @@ export async function runPrivateAttachmentsDatabaseCheck(db) {
     ),
     "utf8",
   );
+  const reviewModerationProposal = readFileSync(
+    new URL("../docs/managed-proposals/047_review_evidence_moderation.sql", import.meta.url),
+    "utf8",
+  );
   const proposalBody = (source) => {
     const lines = source.replace(/^\uFEFF/u, "").split(/\r?\n/u);
     const statements = lines
@@ -32,14 +36,19 @@ export async function runPrivateAttachmentsDatabaseCheck(db) {
       .filter((_, index) => index !== statements[0].index && index !== statements.at(-1).index)
       .join("\n");
   };
-  for (const source of [proposal, inspectionProposal, restrictedEvidenceProposal]) {
+  for (const source of [
+    proposal,
+    inspectionProposal,
+    restrictedEvidenceProposal,
+    reviewModerationProposal,
+  ]) {
     await db.begin((transaction) => transaction.unsafe(proposalBody(source)));
   }
 
   const [baseline] = await db`
     select
-      exists(select 1 from public.private_attachment_schema_versions where version=3
-        and contract='046_vendor_and_review_private_evidence') as versioned,
+      exists(select 1 from public.private_attachment_schema_versions where version=4
+        and contract='047_property_scoped_review_moderation') as versioned,
       (select not public from storage.buckets where id='private-attachments') as private_bucket,
       (select enabled=false and scanner_required and cleanup_enabled=false
         and operational_contexts_enabled=false and vendor_documents_enabled=false
@@ -82,7 +91,9 @@ export async function runPrivateAttachmentsDatabaseCheck(db) {
       has_function_privilege('anon',
         'public.private_attachment_actor_allowed(text,uuid,uuid,boolean)','execute') as anon_actor_helper_execute,
       has_function_privilege('service_role',
-        'public.private_attachment_record_allowed(uuid,uuid,boolean)','execute') as service_record_helper_execute
+        'public.private_attachment_record_allowed(uuid,uuid,boolean)','execute') as service_record_helper_execute,
+      has_function_privilege('authenticated',
+        'public.access_review_session_current()','execute') as review_session_helper_execute
   `;
   assert.equal(baseline.versioned, true);
   assert.equal(baseline.private_bucket, true);
@@ -114,6 +125,35 @@ export async function runPrivateAttachmentsDatabaseCheck(db) {
   assert.equal(baseline.auth_actor_helper_execute, false);
   assert.equal(baseline.anon_actor_helper_execute, false);
   assert.equal(baseline.service_record_helper_execute, false);
+  assert.equal(baseline.review_session_helper_execute, false);
+  assert.equal(
+    (
+      await db`select has_table_privilege('authenticated',
+        'public.private_review_moderation_events','select') as allowed`
+    )[0].allowed,
+    false,
+    "moderation audit rows are not directly readable through the client API",
+  );
+  assert.equal(
+    (
+      await db`select has_function_privilege('anon',
+        'public.moderate_private_review(uuid,text,text)','execute') as allowed`
+    )[0].allowed,
+    false,
+    "anonymous callers cannot execute review moderation",
+  );
+  for (const signature of [
+    "public.list_review_moderation_queue(uuid)",
+    "public.list_private_review_moderation_events(uuid)",
+    "public.moderate_private_review(uuid,text,text)",
+  ]) {
+    assert.equal(
+      (await db`select has_function_privilege('anon',${signature},'execute') as allowed`)[0]
+        .allowed,
+      false,
+      `anonymous callers cannot execute ${signature}`,
+    );
+  }
   assert.equal(
     (
       await db`select has_table_privilege('authenticated','public.vendor_application_documents','select') as allowed`
@@ -156,11 +196,22 @@ export async function runPrivateAttachmentsDatabaseCheck(db) {
     values(${conversation},${guest},'Synthetic attachment test',${assignedSupport})
   `;
 
-  const asUser = (userId, aal, action) =>
+  const asUser = (userId, aal, action, options = {}) =>
     db.begin(async (tx) => {
+      const sessionId = options.sessionId ?? randomUUID();
+      if (options.registerSession !== false) {
+        await tx.unsafe(
+          "insert into auth.sessions(id,user_id) values ($1,$2) on conflict(id) do nothing",
+          [sessionId, userId],
+        );
+      }
       await tx.unsafe("set local role authenticated");
       await tx.unsafe("select set_config('request.jwt.claim.sub',$1,true)", [userId]);
       await tx.unsafe("select set_config('request.jwt.claim.aal',$1,true)", [aal]);
+      await tx.unsafe("select set_config('request.jwt.claim.session_id',$1,true)", [sessionId]);
+      await tx.unsafe("select set_config('request.jwt.claims',$1,true)", [
+        JSON.stringify({ sub: userId, aal, session_id: sessionId }),
+      ]);
       return action(tx);
     });
   const asService = (action) =>
@@ -1023,16 +1074,96 @@ export async function runPrivateAttachmentsDatabaseCheck(db) {
         ${id},${key},'synthetic-inspection.png',512,'image/png',${"c".repeat(64)},
         'cleanliness','Synthetic review evidence for disposable test only.')`,
     );
-  const [reviewEvidence] = await beginReviewEvidence(
-    reviewParent.requester_id,
-    reviewId,
-    reviewKey,
-  );
+  const finalizeReviewEvidenceUpload = async (attachmentId) => {
+    const [attachment] = await db`
+      select object_key from public.private_attachments where id=${attachmentId}
+    `;
+    assert(attachment, "synthetic review upload creates a scoped private attachment record");
+    await db`insert into storage.objects(bucket_id,name)
+      values('private-attachments',${attachment.object_key})`;
+    const [finalized] = await asService(
+      (tx) =>
+        tx`select public.finalize_private_attachment_upload(
+          ${attachmentId},'image/png',512,${"c".repeat(64)}) as version`,
+    );
+    return finalized.version;
+  };
+  let [reviewEvidence] = await beginReviewEvidence(reviewParent.requester_id, reviewId, reviewKey);
   assert(reviewEvidence, "only the pending review's matching booking owner can add evidence");
+  reviewEvidence.attachment_version = await finalizeReviewEvidenceUpload(
+    reviewEvidence.attachment_id,
+  );
+  await assert.rejects(
+    asUser(
+      reviewParent.requester_id,
+      "aal1",
+      (tx) =>
+        tx`select * from public.begin_private_review_evidence_upload(
+          ${reviewId},${randomUUID()},'invalid-type.txt',512,'text/plain',${"c".repeat(64)},
+          'other','Synthetic invalid media type test.')`,
+    ),
+    /PRIVATE_ATTACHMENT_POLICY_REJECTED/,
+    "review evidence rejects MIME types outside the managed allowlist",
+  );
+  await assert.rejects(
+    asUser(
+      reviewParent.requester_id,
+      "aal1",
+      (tx) =>
+        tx`select * from public.begin_private_review_evidence_upload(
+          ${reviewId},${randomUUID()},'oversized.png',10485761,'image/png',${"c".repeat(64)},
+          'other','Synthetic oversize media test.')`,
+    ),
+    /PRIVATE_ATTACHMENT_POLICY_REJECTED/,
+    "review evidence rejects files above the 10 MiB per-file bound",
+  );
+  await assert.rejects(
+    asUser(
+      reviewParent.requester_id,
+      "aal1",
+      (tx) =>
+        tx`select * from public.begin_private_review_evidence_upload(
+          ${reviewId},${randomUUID()},'invalid-category.png',512,'image/png',${"c".repeat(64)},
+          'credential','Synthetic invalid category test.')`,
+    ),
+    /PRIVATE_RESTRICTED_ATTACHMENT_CATEGORY_INVALID/,
+    "review evidence rejects unapproved categories",
+  );
   await assert.rejects(
     beginReviewEvidence(vendorApplicant, reviewId, randomUUID()),
     /PRIVATE_REVIEW_EVIDENCE_REQUIRES_PENDING_OWNED_REVIEW/,
     "review evidence is tied to both review authorship and booking ownership",
+  );
+  const crossBookingReference = "MUS-" + randomUUID().replaceAll("-", "").slice(0, 8).toUpperCase();
+  const [crossBooking] = await db`
+    insert into public.bookings(
+      reference,property_id,user_id,guest_name,guest_email,guest_token_hash,status,
+      arrival,departure,currency,total_minor,deposit_minor,quote
+    ) values (
+      ${crossBookingReference},${reviewParent.property_id},${reviewParent.requester_id},
+      'Synthetic Booking Owner','synthetic-owner@example.invalid',${randomUUID()},'completed',
+      current_date-2,current_date-1,'PHP',10000,0,
+      ${JSON.stringify({ quote: { currency: "PHP", lines: [] }, units: [] })}::jsonb
+    ) returning id
+  `;
+  const crossBookingReviewId = randomUUID();
+  await db`insert into public.reviews(id,property_id,booking_id,user_id,author_name,rating,body,status)
+    values(${crossBookingReviewId},${reviewParent.property_id},${crossBooking.id},${vendorApplicant},
+      'Synthetic Other Guest',5,'Cross-booking evidence must remain inaccessible.','pending')`;
+  await assert.rejects(
+    beginReviewEvidence(vendorApplicant, crossBookingReviewId, randomUUID()),
+    /PRIVATE_REVIEW_EVIDENCE_REQUIRES_PENDING_OWNED_REVIEW/,
+    "a review author cannot attach evidence to a booking they do not own",
+  );
+  await assert.rejects(
+    asUser(
+      reviewParent.requester_id,
+      "aal1",
+      (tx) => tx`insert into storage.objects(bucket_id,name)
+        values('private-attachments',${`review_evidence/${reviewId}/${randomUUID()}`})`,
+    ),
+    /row-level security|permission denied/i,
+    "review evidence cannot be uploaded through direct Storage access",
   );
   await assert.rejects(
     asUser(
@@ -1065,6 +1196,256 @@ export async function runPrivateAttachmentsDatabaseCheck(db) {
     1,
     "only a fresh AAL2 moderator sees private review evidence",
   );
+  const [reviewPropertyModerator] = await db`
+    select r.user_id
+    from public.user_roles r
+    join auth.mfa_factors f on f.user_id=r.user_id and f.factor_type='totp' and f.status='verified'
+    where r.role='admin' and r.property_id=${reviewParent.property_id}
+    limit 1
+  `;
+  const [otherReviewPropertyModerator] = await db`
+    select r.user_id
+    from public.user_roles r
+    join auth.mfa_factors f on f.user_id=r.user_id and f.factor_type='totp' and f.status='verified'
+    where r.role='admin' and r.property_id is not null and r.property_id<>${reviewParent.property_id}
+    limit 1
+  `;
+  assert(
+    reviewPropertyModerator,
+    "review moderation requires a scoped AAL2 property-admin fixture",
+  );
+  assert(
+    otherReviewPropertyModerator,
+    "review moderation requires a different-property AAL2 fixture",
+  );
+  const archivedReviewVersion = await asUser(
+    reviewPropertyModerator.user_id,
+    "aal2",
+    (tx) =>
+      tx`select public.archive_private_attachment(${reviewEvidence.attachment_id},${reviewEvidence.attachment_version},'business_request') as version`,
+  );
+  assert.equal(archivedReviewVersion[0].version, reviewEvidence.attachment_version + 1);
+  const firstReviewEvidenceId = reviewEvidence.attachment_id;
+  [reviewEvidence] = await beginReviewEvidence(reviewParent.requester_id, reviewId, randomUUID());
+  assert.notEqual(reviewEvidence.attachment_id, firstReviewEvidenceId);
+  reviewEvidence.attachment_version = await finalizeReviewEvidenceUpload(
+    reviewEvidence.attachment_id,
+  );
+  const [reviewReplacementState] = await db`
+    select
+      (select lifecycle_state from public.private_attachments where id=${firstReviewEvidenceId}) as archived_state,
+      (select lifecycle_state from public.private_attachments where id=${reviewEvidence.attachment_id}) as replacement_state
+  `;
+  assert.equal(reviewReplacementState.archived_state, "archived");
+  assert.equal(reviewReplacementState.replacement_state, "quarantined");
+  assert.equal(
+    (
+      await db`select count(*)::int as count from public.private_attachment_events
+        where attachment_id=${firstReviewEvidenceId} and event_type='archived'`
+    )[0].count,
+    1,
+    "review replacement retains the archived attachment and its audit event",
+  );
+  await assert.rejects(
+    asUser(
+      reviewParent.requester_id,
+      "aal1",
+      (tx) => tx`select * from public.list_review_moderation_queue(${reviewParent.property_id})`,
+    ),
+    /REVIEW_MODERATOR_PROPERTY_SCOPE_DENIED/,
+    "a renter cannot read the property review moderation queue",
+  );
+  await assert.rejects(
+    asUser(
+      vendorManager,
+      "aal1",
+      (tx) => tx`select * from public.list_review_moderation_queue(null)`,
+    ),
+    /REVIEW_MODERATOR_AAL2_REQUIRED/,
+    "a global administrator without fresh AAL2 cannot read the moderation queue",
+  );
+  await assert.rejects(
+    asUser(
+      noMfaVendorManager,
+      "aal2",
+      (tx) => tx`select * from public.list_review_moderation_queue(null)`,
+    ),
+    /REVIEW_MODERATOR_AAL2_REQUIRED/,
+    "a claimed AAL2 without a verified authenticator cannot read the queue",
+  );
+  const globalReviewQueue = await asUser(
+    vendorManager,
+    "aal2",
+    (tx) => tx`select * from public.list_review_moderation_queue(null)`,
+  );
+  assert(
+    globalReviewQueue.some((row) => row.id === reviewId),
+    "a current-session global AAL2 administrator can read an eligible review",
+  );
+  assert.equal(
+    globalReviewQueue.some((row) => row.id === crossBookingReviewId),
+    false,
+    "the global queue excludes a review whose owner does not match its booking",
+  );
+  const revokedGlobalReviewSessionId = randomUUID();
+  await db`insert into auth.sessions(id,user_id)
+    values(${revokedGlobalReviewSessionId},${vendorManager})`;
+  await db`delete from auth.sessions where id=${revokedGlobalReviewSessionId}`;
+  await assert.rejects(
+    asUser(
+      vendorManager,
+      "aal2",
+      (tx) => tx`select * from public.list_review_moderation_queue(null)`,
+      { sessionId: revokedGlobalReviewSessionId, registerSession: false },
+    ),
+    /REVIEW_MODERATOR_AAL2_REQUIRED/,
+    "a revoked global moderator session cannot use a still-unexpired AAL2 access token",
+  );
+  const expiredGlobalReviewSessionId = randomUUID();
+  await db`insert into auth.sessions(id,user_id,not_after)
+    values(${expiredGlobalReviewSessionId},${vendorManager},statement_timestamp()-interval '1 second')`;
+  await assert.rejects(
+    asUser(
+      vendorManager,
+      "aal2",
+      (tx) => tx`select * from public.list_review_moderation_queue(null)`,
+      { sessionId: expiredGlobalReviewSessionId, registerSession: false },
+    ),
+    /REVIEW_MODERATOR_AAL2_REQUIRED/,
+    "an elapsed Auth session not_after denies an otherwise valid AAL2 moderator",
+  );
+  await db`delete from auth.sessions where id=${expiredGlobalReviewSessionId}`;
+  await assert.rejects(
+    asUser(
+      assignedSupport,
+      "aal2",
+      (tx) => tx`select * from public.list_review_moderation_queue(${reviewParent.property_id})`,
+    ),
+    /REVIEW_MODERATOR_PROPERTY_SCOPE_DENIED/,
+    "support staff without a property-admin review grant cannot moderate reviews",
+  );
+  const scopedReviewQueue = await asUser(
+    reviewPropertyModerator.user_id,
+    "aal2",
+    (tx) => tx`select * from public.list_review_moderation_queue(${reviewParent.property_id})`,
+  );
+  assert.equal(scopedReviewQueue.length, 1);
+  assert.equal(scopedReviewQueue[0].id, reviewId);
+  assert.equal(
+    scopedReviewQueue.some((row) => row.id === crossBookingReviewId),
+    false,
+    "moderation queue excludes reviews whose owner does not match the booking owner",
+  );
+  await assert.rejects(
+    asUser(
+      otherReviewPropertyModerator.user_id,
+      "aal2",
+      (tx) => tx`select * from public.list_review_moderation_queue(${reviewParent.property_id})`,
+    ),
+    /REVIEW_MODERATOR_PROPERTY_SCOPE_DENIED/,
+    "an AAL2 moderator assigned to another property cannot inspect this queue",
+  );
+  assert.equal(
+    (
+      await asUser(
+        reviewPropertyModerator.user_id,
+        "aal2",
+        (tx) =>
+          tx`select public.authorize_private_attachment_download(${reviewEvidence.attachment_id}) as allowed`,
+      )
+    )[0].allowed,
+    false,
+    "quarantined review evidence is never downloadable, even by an authorized moderator",
+  );
+  const [moderatedStatus] = await asUser(
+    reviewPropertyModerator.user_id,
+    "aal2",
+    (tx) => tx`select public.moderate_private_review(${reviewId},'published',null) as status`,
+  );
+  assert.equal(moderatedStatus.status, "published");
+  await assert.rejects(
+    asUser(
+      reviewParent.requester_id,
+      "aal1",
+      (tx) =>
+        tx`select * from public.begin_private_review_evidence_upload(
+        ${reviewId},${randomUUID()},'late.png',512,'image/png',${"e".repeat(64)},
+        'cleanliness','Attempt after moderation is closed.')`,
+    ),
+    /PRIVATE_REVIEW_EVIDENCE_REQUIRES_PENDING_OWNED_REVIEW/,
+    "a review owner cannot add or replace evidence after moderation closes",
+  );
+  await assert.rejects(
+    asUser(
+      reviewPropertyModerator.user_id,
+      "aal2",
+      (tx) => tx`select public.moderate_private_review(${reviewId},'rejected','policy')`,
+    ),
+    /REVIEW_NOT_PENDING/,
+    "a second or stale moderator decision cannot overwrite a completed decision",
+  );
+  const reviewAudit = await asUser(
+    reviewPropertyModerator.user_id,
+    "aal2",
+    (tx) => tx`select * from public.list_private_review_moderation_events(${reviewId})`,
+  );
+  assert.equal(reviewAudit.length, 1);
+  assert.equal(reviewAudit[0].actor_user_id, reviewPropertyModerator.user_id);
+  assert.equal(reviewAudit[0].from_status, "pending");
+  assert.equal(reviewAudit[0].to_status, "published");
+  const revokedReviewSessionId = randomUUID();
+  await db`insert into auth.sessions(id,user_id)
+    values(${revokedReviewSessionId},${reviewPropertyModerator.user_id})`;
+  await db`delete from auth.sessions where id=${revokedReviewSessionId}`;
+  await assert.rejects(
+    asUser(
+      reviewPropertyModerator.user_id,
+      "aal2",
+      (tx) => tx`select * from public.list_review_moderation_queue(${reviewParent.property_id})`,
+      { sessionId: revokedReviewSessionId, registerSession: false },
+    ),
+    /REVIEW_MODERATOR_PROPERTY_SCOPE_DENIED/,
+    "an expired or revoked Auth session cannot read review evidence with a still-asserted AAL2 claim",
+  );
+  await assert.rejects(
+    asUser(
+      reviewPropertyModerator.user_id,
+      "aal2",
+      (tx) => tx`select * from public.private_review_moderation_events`,
+    ),
+    /permission denied/i,
+    "moderation history is available only through its property-scoped safe RPC",
+  );
+  const archivedVersion = await asUser(
+    reviewPropertyModerator.user_id,
+    "aal2",
+    (tx) =>
+      tx`select public.archive_private_attachment(${reviewEvidence.attachment_id},${reviewEvidence.attachment_version},'business_request') as version`,
+  );
+  assert.equal(archivedVersion[0].version, reviewEvidence.attachment_version + 1);
+  assert.equal(
+    (
+      await asUser(
+        reviewParent.requester_id,
+        "aal1",
+        (tx) =>
+          tx`select public.authorize_private_attachment_download(${reviewEvidence.attachment_id}) as allowed`,
+      )
+    )[0].allowed,
+    false,
+    "archived evidence is no longer deliverable and its catalog/audit tombstone is retained",
+  );
+  await db`delete from public.user_roles where user_id=${reviewPropertyModerator.user_id}
+    and role='admin' and property_id=${reviewParent.property_id}`;
+  await assert.rejects(
+    asUser(
+      reviewPropertyModerator.user_id,
+      "aal2",
+      (tx) => tx`select * from public.list_review_moderation_queue(${reviewParent.property_id})`,
+    ),
+    /REVIEW_MODERATOR_PROPERTY_SCOPE_DENIED/,
+    "revoking the property administrator role immediately denies further moderation",
+  );
   assert.equal(
     (
       await db`select has_function_privilege('anon',
@@ -1082,6 +1463,6 @@ export async function runPrivateAttachmentsDatabaseCheck(db) {
     "the disposable test explicitly opened only its local review evidence gate",
   );
   console.log(
-    "PASS Proposals 044/045/046 disposable contract: original scanner/operations controls, private vendor documents and review evidence, applicant/booking ownership, AAL2 reviewer denial/allow, legacy direct-Storage denial, metadata idempotency, and gated shared attachment catalog",
+    "PASS Proposals 044/045/046/047 disposable contract: original scanner/operations controls, private vendor/review evidence, booking-owner and pending-only upload, property-scoped fresh-AAL2 moderation, cross-property and stale-decision denial, private audit, attachment archive, and direct Storage denial",
   );
 }

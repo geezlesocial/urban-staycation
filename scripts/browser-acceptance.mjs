@@ -807,6 +807,7 @@ try {
       "044_private_attachment_lifecycle.sql",
       "045_clamav_inspection_and_operational_attachments.sql",
       "046_vendor_application_private_documents.sql",
+      "047_review_evidence_moderation.sql",
     ]) {
       await database.unsafe(
         readFileSync(new URL("../docs/managed-proposals/" + proposal, import.meta.url), "utf8"),
@@ -971,8 +972,8 @@ try {
         PRIVATE_OPERATIONAL_ATTACHMENTS_READY: hardenedContract ? "true" : "false",
         MANAGED_VENDOR_APPLICATION_RPC_READY: hardenedContract ? "true" : "false",
         PRIVATE_VENDOR_DOCUMENTS_READY: hardenedContract ? "true" : "false",
-        MANAGED_REVIEW_EVIDENCE_RPC_READY: "false",
-        PRIVATE_REVIEW_EVIDENCE_READY: "false",
+        MANAGED_REVIEW_EVIDENCE_RPC_READY: hardenedContract ? "true" : "false",
+        PRIVATE_REVIEW_EVIDENCE_READY: hardenedContract ? "true" : "false",
         MANAGED_UNIT_OPERATIONS_RPC_READY: hardenedContract ? "true" : "false",
         MANAGED_UNIT_LIFECYCLE_RPC_READY: hardenedContract ? "true" : "false",
         MANAGED_UNIT_ADVANCED_OPERATIONS_READY: hardenedContract ? "true" : "false",
@@ -1524,7 +1525,7 @@ try {
           log("caller-bound first-owner bootstrap, audit, session revocation and fresh MFA passed");
         }
       }
-      return { page, context, userId, credentials };
+      return { page, context, userId, credentials, totpSecret };
     };
     const customer = await open("customer A");
     const other = await open("customer B");
@@ -5132,8 +5133,343 @@ try {
       );
       await vendorApplicantClient.auth.signOut({ scope: "local" });
       await foreignApplicantClient.auth.signOut({ scope: "local" });
+      step = "private review evidence, ClamAV release and AAL2 moderation acceptance";
+      const reviewReference = "MUS-" + randomBytes(4).toString("hex").toUpperCase();
+      const reviewBody = "Synthetic private-evidence review " + randomUUID();
+      const reviewBooking = randomUUID();
+      await database`
+        insert into public.bookings(
+          id,reference,property_id,user_id,guest_name,guest_email,guest_token_hash,status,
+          arrival,departure,currency,total_minor,deposit_minor,quote
+        ) values(
+          ${reviewBooking},${reviewReference},${property},${customer.userId},
+          'Synthetic Reviewer',${customer.credentials.email},${createHash("sha256").update(randomUUID()).digest("hex")},
+          'completed',current_date-2,current_date-1,'PHP',12000,0,
+          ${JSON.stringify({ quote: { currency: "PHP", lines: [] }, units: ["QA unit"] })}::jsonb
+        )
+      `;
+      await guest.goto("/booking/" + reviewReference);
+      await guest.getByRole("heading", { name: "Review your stay", exact: true }).waitFor();
+      await guest.getByLabel("Rating out of five").selectOption("5");
+      await guest.getByLabel("Your review").fill(reviewBody);
+      await guest.getByRole("button", { name: "Submit review", exact: true }).click();
+      await guest
+        .getByText("Thank you. Your review is awaiting moderation.", { exact: true })
+        .waitFor();
+      const [privateReview] = await database`
+        select id,status from public.reviews where booking_id=${reviewBooking}
+      `;
+      assert(privateReview && privateReview.status === "pending");
+      const ownerReviewPanel = guest.getByRole("region", { name: "Private review evidence" });
+      await ownerReviewPanel
+        .getByText("No private evidence has been submitted.", { exact: true })
+        .waitFor();
+      const reviewEvidenceFilename = "synthetic-private-review-evidence.png";
+      await ownerReviewPanel
+        .getByLabel("Evidence description")
+        .fill("Synthetic review evidence for disposable browser acceptance.");
+      await ownerReviewPanel
+        .getByLabel("Select a private image or PDF (up to 10 MB)")
+        .setInputFiles({
+          name: reviewEvidenceFilename,
+          mimeType: "image/png",
+          buffer: onePixelPng(45, 170, 90),
+        });
+      await ownerReviewPanel
+        .getByRole("button", { name: "Upload private evidence", exact: true })
+        .click();
+      await ownerReviewPanel.getByText("quarantined", { exact: false }).waitFor();
+      let [reviewEvidence] = await database`
+        select id,lifecycle_state,object_key,sha256_hex,version
+        from public.private_attachments where context_kind='review_evidence'
+          and context_id=${privateReview.id} and created_by=${customer.userId}
+        order by created_at desc limit 1
+      `;
+      assert(reviewEvidence && reviewEvidence.lifecycle_state === "quarantined");
+      const reviewOwnerClient = createClient(API_URL, ANON_KEY, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      assert.equal(
+        (await reviewOwnerClient.auth.signInWithPassword(customer.credentials)).error,
+        null,
+      );
+      assert(
+        (
+          await reviewOwnerClient.storage
+            .from("private-attachments")
+            .download(reviewEvidence.object_key)
+        ).error,
+        "review evidence remains unavailable through direct Storage even to its owner",
+      );
+      assert(
+        (
+          await reviewOwnerClient.storage
+            .from("private-attachments")
+            .upload(
+              `review_evidence/${privateReview.id}/${randomUUID()}`,
+              onePixelPng(20, 35, 140),
+              { contentType: "image/png", upsert: false },
+            )
+        ).error,
+        "review evidence cannot bypass the catalog through direct Storage upload",
+      );
+      const reviewOwnerToken = (await reviewOwnerClient.auth.getSession()).data.session
+        ?.access_token;
+      assert(reviewOwnerToken);
+      const otherCustomerPrivateRpc = await foreignApplicantClient.rpc("list_private_attachments", {
+        p_context_kind: "review_evidence",
+        p_context_id: privateReview.id,
+      });
+      assert(
+        otherCustomerPrivateRpc.error,
+        "a different customer cannot read review evidence metadata",
+      );
+      const crossBookingDelivery = await fetch(
+        `${baseURL}/api/private-attachments/${reviewEvidence.id}`,
+        {
+          headers: {
+            Authorization: `Bearer ${(await foreignApplicantClient.auth.getSession()).data.session?.access_token}`,
+          },
+          cache: "no-store",
+          redirect: "error",
+        },
+      );
+      assert.equal(crossBookingDelivery.status, 404);
+      const reviewScanner = runPrivateAttachmentInspection({
+        url: API_URL,
+        serviceRoleKey: SERVICE_ROLE_KEY,
+      });
+      assert.match(reviewScanner, /worker: available\s*$/u);
+      [reviewEvidence] = await database`
+        select id,lifecycle_state,object_key,sha256_hex,version,inspection_engine,inspected_sha256_hex
+        from public.private_attachments where id=${reviewEvidence.id}
+      `;
+      assert.equal(reviewEvidence.lifecycle_state, "available");
+      assert.equal(reviewEvidence.inspection_engine, "clamav");
+      assert.equal(reviewEvidence.inspected_sha256_hex, reviewEvidence.sha256_hex);
+      assert(
+        (
+          await reviewOwnerClient.storage
+            .from("private-attachments")
+            .download(reviewEvidence.object_key)
+        ).error,
+        "clean review evidence remains unavailable through direct Storage to its owner",
+      );
+      const ownerEvidenceResponse = await fetch(
+        `${baseURL}/api/private-attachments/${reviewEvidence.id}`,
+        {
+          headers: { Authorization: `Bearer ${reviewOwnerToken}` },
+          cache: "no-store",
+          redirect: "error",
+        },
+      );
+      assert.equal(ownerEvidenceResponse.status, 200);
+      assert.equal(
+        createHash("sha256")
+          .update(Buffer.from(await ownerEvidenceResponse.arrayBuffer()))
+          .digest("hex"),
+        reviewEvidence.sha256_hex,
+      );
+      await guest.reload();
+      const refreshedOwnerEvidence = guest.getByRole("region", { name: "Private review evidence" });
+      await refreshedOwnerEvidence.getByText(reviewEvidenceFilename, { exact: true }).waitFor();
+      await refreshedOwnerEvidence.getByRole("button", { name: "Preview", exact: true }).click();
+      await guest.getByRole("img", { name: /Private review evidence preview/ }).waitFor();
+      const ownerEvidenceDownload = guest.waitForEvent("download");
+      await refreshedOwnerEvidence.getByRole("button", { name: "Download", exact: true }).click();
+      assert.equal(await (await ownerEvidenceDownload).failure(), null);
+      step = "fresh-AAL2 moderator queue, session revocation and private evidence delivery";
+      const moderatorSession = createClient(API_URL, ANON_KEY, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      assert.equal(
+        (await moderatorSession.auth.signInWithPassword(manager.credentials)).error,
+        null,
+      );
+      const moderatorFactors = await moderatorSession.auth.mfa.listFactors();
+      const moderatorFactor = moderatorFactors.data?.totp.find(
+        (factor) => factor.status === "verified",
+      );
+      assert(
+        moderatorFactor && manager.totpSecret,
+        "the synthetic moderator must have verified TOTP",
+      );
+      const moderatorStepUp = await moderatorSession.auth.mfa.challengeAndVerify({
+        factorId: moderatorFactor.id,
+        code: testTotp(manager.totpSecret),
+      });
+      assert.equal(moderatorStepUp.error, null);
+      const moderatorAal = await moderatorSession.auth.mfa.getAuthenticatorAssuranceLevel();
+      assert.equal(moderatorAal.data?.currentLevel, "aal2");
+      const moderatorToken = moderatorStepUp.data?.session?.access_token;
+      assert(moderatorToken);
+      assert(
+        (
+          await moderatorSession.storage
+            .from("private-attachments")
+            .download(reviewEvidence.object_key)
+        ).error,
+        "fresh-AAL2 moderators still cannot bypass authorized private delivery with direct Storage",
+      );
+      const activeModeration = await moderatorSession.rpc("list_review_moderation_queue", {
+        p_property_id: property,
+      });
+      assert.equal(activeModeration.error, null);
+      assert(activeModeration.data.some((row) => row.id === privateReview.id));
+      const moderatorEvidenceResponse = await fetch(
+        `${baseURL}/api/private-attachments/${reviewEvidence.id}`,
+        {
+          headers: { Authorization: `Bearer ${moderatorToken}` },
+          cache: "no-store",
+          redirect: "error",
+        },
+      );
+      assert.equal(moderatorEvidenceResponse.status, 200);
+      assert.equal(
+        createHash("sha256")
+          .update(Buffer.from(await moderatorEvidenceResponse.arrayBuffer()))
+          .digest("hex"),
+        reviewEvidence.sha256_hex,
+      );
+      await moderatorSession.auth.signOut({ scope: "local" });
+      const revokedSessionRpc = await fetch(`${API_URL}/rest/v1/rpc/list_review_moderation_queue`, {
+        method: "POST",
+        headers: {
+          apikey: ANON_KEY,
+          Authorization: `Bearer ${moderatorToken}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ p_property_id: property }),
+        cache: "no-store",
+      });
+      assert.notEqual(
+        revokedSessionRpc.status,
+        200,
+        "a still-unexpired token from a signed-out Auth session must fail the session-row check",
+      );
+      const revokedError = await revokedSessionRpc.text();
+      assert.match(revokedError, /REVIEW_MODERATOR_PROPERTY_SCOPE_DENIED/u);
+      await manager.page.goto("/admin/reviews");
+      const reviewCard = manager.page.locator("article").filter({ hasText: reviewBody }).first();
+      await reviewCard.waitFor();
+      const moderatorEvidence = reviewCard.getByRole("region", {
+        name: "Private review evidence moderation",
+      });
+      await moderatorEvidence.getByText(reviewEvidenceFilename, { exact: true }).waitFor();
+      await moderatorEvidence.getByRole("button", { name: "Preview", exact: true }).click();
+      await manager.page.getByRole("img", { name: /Private review evidence preview/ }).waitFor();
+      const moderatorEvidenceDownload = manager.page.waitForEvent("download");
+      await moderatorEvidence.getByRole("button", { name: "Download", exact: true }).click();
+      assert.equal(await (await moderatorEvidenceDownload).failure(), null);
+      await moderatorEvidence.getByRole("button", { name: "Archive" }).click();
+      await moderatorEvidence.getByText("archived", { exact: false }).waitFor();
+      const archivedEvidenceDelivery = await fetch(
+        `${baseURL}/api/private-attachments/${reviewEvidence.id}`,
+        {
+          headers: { Authorization: `Bearer ${reviewOwnerToken}` },
+          cache: "no-store",
+          redirect: "error",
+        },
+      );
+      assert.equal(archivedEvidenceDelivery.status, 404);
+      await guest.reload();
+      const replacementOwnerEvidence = guest.getByRole("region", {
+        name: "Private review evidence",
+      });
+      await replacementOwnerEvidence.getByText("archived", { exact: false }).waitFor();
+      const reviewReplacementFilename = "synthetic-private-review-evidence-replacement.png";
+      await replacementOwnerEvidence
+        .getByLabel("Evidence description")
+        .fill("Synthetic replacement after moderator archive in disposable acceptance.");
+      await replacementOwnerEvidence
+        .getByLabel("Select a private image or PDF (up to 10 MB)")
+        .setInputFiles({
+          name: reviewReplacementFilename,
+          mimeType: "image/png",
+          buffer: onePixelPng(140, 60, 90),
+        });
+      await replacementOwnerEvidence
+        .getByRole("button", { name: "Upload private evidence", exact: true })
+        .click();
+      await replacementOwnerEvidence.getByText("quarantined", { exact: false }).waitFor();
+      let [replacementReviewEvidence] = await database`
+        select id,lifecycle_state,object_key,sha256_hex,version
+        from public.private_attachments where context_kind='review_evidence'
+          and context_id=${privateReview.id} and created_by=${customer.userId}
+          and original_filename=${reviewReplacementFilename}
+        order by created_at desc limit 1
+      `;
+      assert(
+        replacementReviewEvidence && replacementReviewEvidence.lifecycle_state === "quarantined",
+      );
+      const replacementReviewScanner = runPrivateAttachmentInspection({
+        url: API_URL,
+        serviceRoleKey: SERVICE_ROLE_KEY,
+      });
+      assert.match(replacementReviewScanner, /worker: available\s*$/u);
+      [replacementReviewEvidence] = await database`
+        select id,lifecycle_state,object_key,sha256_hex,version,inspection_engine,inspected_sha256_hex
+        from public.private_attachments where id=${replacementReviewEvidence.id}
+      `;
+      assert.equal(replacementReviewEvidence.lifecycle_state, "available");
+      assert.equal(replacementReviewEvidence.inspection_engine, "clamav");
+      assert.equal(
+        replacementReviewEvidence.inspected_sha256_hex,
+        replacementReviewEvidence.sha256_hex,
+      );
+      await guest.reload();
+      await guest
+        .getByRole("region", { name: "Private review evidence" })
+        .getByText(reviewReplacementFilename, { exact: true })
+        .waitFor();
+      await manager.page.reload();
+      const replacementReviewCard = manager.page
+        .locator("article")
+        .filter({ hasText: reviewBody })
+        .first();
+      await replacementReviewCard.waitFor();
+      await replacementReviewCard
+        .getByRole("region", { name: "Private review evidence moderation" })
+        .getByText(reviewReplacementFilename, { exact: true })
+        .waitFor();
+      await reviewCard.getByLabel("Rejection reason").selectOption("policy");
+      await reviewCard.getByRole("button", { name: "Reject", exact: true }).click();
+      await manager.page.getByText("Changes saved", { exact: true }).waitFor();
+      const [rejectedReview] = await database`
+        select status from public.reviews where id=${privateReview.id}
+      `;
+      assert.equal(rejectedReview.status, "rejected");
+      const reviewDecisionEvents = await database`
+        select from_status,to_status,reason_code from public.private_review_moderation_events
+        where review_id=${privateReview.id}
+      `;
+      assert.deepEqual(reviewDecisionEvents, [
+        { from_status: "pending", to_status: "rejected", reason_code: "policy" },
+      ]);
+      await guest.reload();
+      await guest.getByText("Review status: rejected", { exact: true }).waitFor();
+      assert.equal(
+        await guest.getByRole("region", { name: "Private review evidence" }).count(),
+        0,
+        "review evidence controls disappear when moderation closes",
+      );
+      const postModerationUpload = await reviewOwnerClient.rpc(
+        "begin_private_review_evidence_upload",
+        {
+          p_review: privateReview.id,
+          p_idempotency_key: randomUUID(),
+          p_original_filename: "late.png",
+          p_expected_size: 64,
+          p_expected_mime: "image/png",
+          p_expected_sha256_hex: "a".repeat(64),
+          p_evidence_category: "other",
+          p_description: "A late evidence upload must be rejected.",
+        },
+      );
+      assert(postModerationUpload.error, "closed reviews reject additional evidence upload");
+      await reviewOwnerClient.auth.signOut({ scope: "local" });
       log(
-        "guest and work-order evidence passed quarantine, actual ClamAV, scoped delivery and UI preview/download; vendor evidence passed applicant isolation, AAL2 review, correction, archive and replacement",
+        "guest, work-order, vendor and private review evidence passed synthetic ClamAV and scope checks; review evidence passed owner and fresh-AAL2 moderator UI delivery, audited rejection/archive and post-sign-out JWT denial",
       );
     }
     await guest.goto("/booking/" + hold.reference);

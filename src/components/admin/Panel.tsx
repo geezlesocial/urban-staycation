@@ -28,6 +28,7 @@ import { ContentManager } from "@/components/admin/ContentManager";
 import { MediaLibraryDashboard } from "@/components/admin/MediaLibraryDashboard";
 import { RefundReviewQueue } from "@/components/admin/RefundReviewQueue";
 import { OperationalAttachments } from "@/components/private/OperationalAttachments";
+import { ReviewEvidencePanel } from "@/components/private/ReviewEvidencePanel";
 import type { OperationsScheduleEntry } from "@/lib/admin-operations-schedule";
 import {
   emailTemplateVariables,
@@ -1790,6 +1791,9 @@ function Content({
   role,
   userId,
 }: { data: DeskData; role: StaffRole; userId: string } & Actions) {
+  const [reviewReasons, setReviewReasons] = useState<
+    Record<string, "privacy" | "policy" | "irrelevant" | "other">
+  >({});
   switch (data.section) {
     case "dashboard":
       return (
@@ -2108,14 +2112,47 @@ function Content({
               <p>
                 {row.author_name}: {row.body}
               </p>
+              {data.privateEvidenceReady && row.booking_id && (
+                <ReviewEvidencePanel reviewId={row.id} mode="moderator" status={row.status} />
+              )}
               {row.booking_id && row.status === "pending" && (
-                <div className="flex gap-2">
+                <div className="grid gap-2 sm:flex sm:flex-wrap sm:items-end">
+                  {data.privateEvidenceReady && (
+                    <label className="grid gap-1 text-xs font-semibold">
+                      Rejection reason
+                      <select
+                        value={reviewReasons[row.id] ?? "other"}
+                        onChange={(event) =>
+                          setReviewReasons((previous) => ({
+                            ...previous,
+                            [row.id]: event.currentTarget.value as
+                              "privacy" | "policy" | "irrelevant" | "other",
+                          }))
+                        }
+                        className="min-h-10 rounded-lg border bg-background px-3 text-sm"
+                      >
+                        <option value="privacy">Privacy or personal information</option>
+                        <option value="policy">Policy violation</option>
+                        <option value="irrelevant">Not relevant to the stay</option>
+                        <option value="other">Other moderation reason</option>
+                      </select>
+                    </label>
+                  )}
                   <Button onClick={() => save({ kind: "review", id: row.id, status: "published" })}>
                     Publish
                   </Button>
                   <Button
                     variant="outline"
-                    onClick={() => save({ kind: "review", id: row.id, status: "rejected" })}
+                    onClick={() =>
+                      save({
+                        kind: "review",
+                        id: row.id,
+                        status: "rejected",
+                        ...(data.privateEvidenceReady
+                          ? { reasonCode: reviewReasons[row.id] ?? "other" }
+                          : {}),
+                      })
+                    }
                   >
                     Reject
                   </Button>

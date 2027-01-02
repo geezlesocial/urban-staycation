@@ -24,6 +24,8 @@ import { emailDeliveryReadiness } from "./email-delivery-readiness.server";
 import { z } from "zod";
 import { isServiceRoleSupabaseKey } from "./supabase-key";
 import { emailNotificationEvents } from "./email-templates";
+import { privateReviewEvidenceEnabled } from "./private-attachments.server";
+import { moderatePrivateReview } from "./review-moderation.server";
 import { guestStayRequestsReady, readStayRequestsForBookings } from "./stay-requests.server";
 import {
   createUnitMaintenanceTask,
@@ -641,16 +643,24 @@ export async function edit(caller: Caller, command: Edit) {
       );
       break;
     case "review":
-      checked(
-        await supabaseAdmin
-          .from("reviews")
-          .update({ status: command.status })
-          .eq("id", command.id)
-          .eq("status", "pending")
-          .not("booking_id", "is", null)
-          .select("id")
-          .single(),
-      );
+      if (privateReviewEvidenceEnabled()) {
+        await moderatePrivateReview(caller, {
+          reviewId: command.id,
+          decision: command.status,
+          ...(command.reasonCode ? { reasonCode: command.reasonCode } : {}),
+        });
+      } else {
+        checked(
+          await supabaseAdmin
+            .from("reviews")
+            .update({ status: command.status })
+            .eq("id", command.id)
+            .eq("status", "pending")
+            .not("booking_id", "is", null)
+            .select("id")
+            .single(),
+        );
+      }
       break;
     case "announcement": {
       const end = new Date(command.ends + "T00:00:00Z");
@@ -1119,6 +1129,7 @@ export async function loadAdmin(
     case "reviews":
       return {
         section,
+        privateEvidenceReady: privateReviewEvidenceEnabled(),
         rows: checked(
           await db
             .from("reviews")

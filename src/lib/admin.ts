@@ -492,7 +492,12 @@ export const editSchema = z.discriminatedUnion("kind", [
       "Maximum discount is 10000 basis points.",
     ),
   z.object({ kind: z.literal("promotion"), id, active: z.boolean() }),
-  z.object({ kind: z.literal("review"), id, status: z.enum(["published", "rejected"]) }),
+  z.object({
+    kind: z.literal("review"),
+    id,
+    status: z.enum(["published", "rejected"]),
+    reasonCode: z.enum(["privacy", "policy", "irrelevant", "other"]).optional(),
+  }),
   z.object({
     kind: z.literal("announcement"),
     message: z.string().trim().min(1).max(240),

@@ -21,6 +21,17 @@ export type PrivateAttachmentContext =
   | "vendor_review_evidence"
   | "review_evidence";
 
+export type PrivateReviewEvidence = {
+  id: string;
+  filename: string;
+  mimeType: PrivateAttachmentMimeType | null;
+  sizeBytes: number | null;
+  state: string;
+  version: number;
+  createdAt: string;
+  errorCode: string | null;
+};
+
 type RpcResult = { data: unknown; error: { code?: string; message?: string } | null };
 type RpcClient = { rpc(name: string, args: Record<string, unknown>): Promise<RpcResult> };
 type StorageFileResult = { data: Blob | null; error: { code?: string; message?: string } | null };
@@ -426,6 +437,74 @@ export async function uploadPrivateReviewEvidence(
       p_description: input.description,
     }),
   );
+}
+
+export async function listPrivateReviewEvidence(caller: Caller, reviewId: string) {
+  if (!privateReviewEvidenceEnabled())
+    return { ready: false as const, attachments: [] as PrivateReviewEvidence[] };
+  const result = await callerClient(caller).rpc("list_private_attachments", {
+    p_context_kind: "review_evidence",
+    p_context_id: reviewId,
+  });
+  if (result.error || !Array.isArray(result.data))
+    throw new Error("Authorized private review evidence could not be loaded.");
+  const attachments = result.data.map((row) => {
+    if (!row || typeof row !== "object") throw new Error("Review evidence metadata is invalid.");
+    const item = row as Record<string, unknown>;
+    if (
+      typeof item["id"] !== "string" ||
+      item["context_kind"] !== "review_evidence" ||
+      item["context_id"] !== reviewId ||
+      typeof item["original_filename"] !== "string" ||
+      typeof item["lifecycle_state"] !== "string" ||
+      typeof item["version"] !== "number" ||
+      typeof item["created_at"] !== "string"
+    )
+      throw new Error("Review evidence metadata is invalid.");
+    const mimeType =
+      typeof item["actual_mime_type"] === "string" &&
+      (privateAttachmentMimeTypes as readonly string[]).includes(item["actual_mime_type"])
+        ? (item["actual_mime_type"] as PrivateAttachmentMimeType)
+        : null;
+    const size = item["actual_size_bytes"];
+    return {
+      id: item["id"],
+      filename:
+        mimeType && safePrivateAttachmentFilename(item["original_filename"], mimeType)
+          ? item["original_filename"]
+          : "Private review evidence",
+      mimeType,
+      sizeBytes:
+        typeof size === "number" || (typeof size === "string" && /^\d+$/u.test(size))
+          ? Number(size)
+          : null,
+      state: item["lifecycle_state"],
+      version: item["version"],
+      createdAt: item["created_at"],
+      errorCode: typeof item["safe_error_code"] === "string" ? item["safe_error_code"] : null,
+    } satisfies PrivateReviewEvidence;
+  });
+  return { ready: true as const, attachments };
+}
+
+export async function archivePrivateReviewEvidence(
+  caller: Caller,
+  input: {
+    attachmentId: string;
+    expectedVersion: number;
+    reason: "customer_request" | "business_request";
+  },
+) {
+  if (!privateReviewEvidenceEnabled())
+    throw new Error("Private review evidence is unavailable until its acceptance gate is open.");
+  const result = await callerClient(caller).rpc("archive_private_attachment", {
+    p_attachment_id: input.attachmentId,
+    p_expected_version: input.expectedVersion,
+    p_reason: input.reason,
+  });
+  if (result.error || typeof result.data !== "number")
+    throw new Error("The evidence changed or is not authorized to be archived.");
+  return { version: result.data };
 }
 
 export async function privateAttachmentDownload(

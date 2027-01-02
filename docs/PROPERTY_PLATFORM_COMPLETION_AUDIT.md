@@ -1,5 +1,22 @@
 # Property platform completion audit
 
+Current private review-evidence work and its release boundary are recorded in
+[G.4/P0 security and recovery checkpoint](G4_P0_SECURITY_RECOVERY_CHECKPOINT.md).
+This implementation reuses the accepted private attachment system and remains
+closed outside disposable synthetic validation.
+
+## Milestone G.4 — private review evidence (candidate; exact-head CI pending)
+
+The candidate adds booking-owner-only evidence submission for pending reviews,
+reusing Proposals 044–046 for private storage, ClamAV inspection and
+server-mediated delivery. Moderator queue/decision/history operations require
+property scope, verified AAL2 and a non-revoked Auth session row; public review
+and property routes do not expose evidence. Time-box/inactivity expiry may
+leave the session row present and is not covered by this check. Disposable database and synthetic
+browser acceptance are implemented but remain pending the complete exact-head
+workflow. The current classification supersedes older G.3 review-evidence
+status text below only when CI passes. No persistent or hosted gate is open.
+
 ## Milestone G.2 — ClamAV-inspected operational private attachments (accepted in isolated synthetic CI, 2027-01-02)
 
 Proposal 045 extends Proposal 044. Actual ClamAV 1.5.5 and pinned Bubblewrap 0.9.0 execution, stored-byte SHA-256 checks, quarantine/fail-closed cases, direct Storage denial and scoped browser preview/download passed exact-head Linux/Windows CI [run 53218157973](https://github.com/geezlesocial/urban-staycation/actions/runs/53218157973) at `fdcea26db3ebfa1c8aee70891d52e9aaaaffc142`. The accepted parent scopes are guest-service requests and unit operational tasks/work orders, with fresh AAL2 and existing assignment/property authorization. This run did not independently accept vendor document workflows, private review-moderation evidence, each housekeeping/equipment/inspection category, or persistent/hosted activation. All persistent/hosted/vendor/production gates remain closed.

@@ -400,6 +400,21 @@ describe("Staff authorisation", () => {
     );
     expect(editSchema.safeParse({ kind: "settings", minutes: 20 }).success).toBe(false);
   });
+  it("preserves the legacy review-rejection command shape and validates supplied reason codes", () => {
+    expect(editSchema.safeParse({ kind: "review", id, status: "rejected" }).success).toBe(true);
+    expect(
+      editSchema.safeParse({
+        kind: "review",
+        id,
+        status: "rejected",
+        reasonCode: "policy",
+      }).success,
+    ).toBe(true);
+    expect(
+      editSchema.safeParse({ kind: "review", id, status: "rejected", reasonCode: "unknown" })
+        .success,
+    ).toBe(false);
+  });
   it("validates property maintenance and versioned task operations", () => {
     const maintenance = {
       kind: "unit_maintenance_task",

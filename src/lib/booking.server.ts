@@ -258,7 +258,7 @@ export async function viewBooking(reference: string, token: string | undefined) 
         .eq("booking_id", b.id)
         .order("created_at"),
       user && user.id === b.user_id && b.status === "completed"
-        ? sb.from("reviews").select("status").eq("booking_id", b.id).maybeSingle()
+        ? sb.from("reviews").select("id,status").eq("booking_id", b.id).maybeSingle()
         : null,
       sb.from("booking_units").select("unit_id,unit_name").eq("booking_id", b.id).order("unit_id"),
       sb
@@ -320,6 +320,7 @@ export async function viewBooking(reference: string, token: string | undefined) 
       !!review?.data,
     ),
     reviewStatus: review?.data?.status ?? null,
+    reviewId: review?.data?.id ?? null,
     status: b.status,
     arrival: b.arrival,
     departure: b.departure,

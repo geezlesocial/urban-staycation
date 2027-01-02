@@ -1,5 +1,21 @@
 # Release readiness
 
+The current G.4/P0 decision and exact evidence classifications are in the
+[G.4/P0 security and recovery checkpoint](G4_P0_SECURITY_RECOVERY_CHECKPOINT.md).
+No persistent or hosted readiness flag is enabled by this implementation.
+
+## Milestone G.4 — candidate review-evidence path (exact-head CI pending)
+
+The proposal and UI candidate reuse the private attachment service for
+booking-owner evidence, malware quarantine, fresh-AAL2 global/property-scoped
+moderation, sign-out-revoked session-row denial and audited archive. Supabase
+time-box/inactivity expiry may leave the row present and is not covered here. Disposable
+positive/negative database and browser cases are part of the changed workflow.
+Do not mark G.4 accepted until both required exact-head CI jobs pass. Even after
+isolated acceptance, persistent preview, hosted deployment and production
+remain NO-GO pending separate authorization, service configuration and
+recovery/security gates. See the [P0 checkpoint](G4_P0_SECURITY_RECOVERY_CHECKPOINT.md).
+
 ## Milestone G.2 — ClamAV and operational attachments (accepted in isolated synthetic CI, 2027-01-02)
 
 Proposal 045 reuses Proposal 044. Admin Bookings/Units, renter guest-request and conversation paths use protected server delivery; browsers have no direct Storage path. Exact-head Linux/Windows CI [run 53218157973](https://github.com/geezlesocial/urban-staycation/actions/runs/53218157973) passed at `fdcea26db3ebfa1c8aee70891d52e9aaaaffc142`, including actual ClamAV 1.5.5 in pinned Bubblewrap 0.9.0 networkless isolation, signature freshness and failure checks, byte-digest verification, quarantine, direct Storage denial, and scoped browser preview/download for guest-service and unit-task/work-order evidence. Fresh AAL2, assignment and property rules were exercised for accepted parent paths. Vendor-document administration, private review evidence, each further housekeeping/equipment/inspection scenario, and persistent/hosted operation are not accepted by this run. All persistent, hosted and production gates remain closed.

@@ -9,6 +9,7 @@ import { submitGuestAction, type getBooking } from "@/lib/booking.functions";
 import { outstanding } from "@/lib/guest-actions";
 import { formatDate, formatMoney } from "@/lib/format";
 import { GuestStayRequests } from "@/components/stays/GuestStayRequests";
+import { ReviewEvidencePanel } from "@/components/private/ReviewEvidencePanel";
 
 type Booking = Awaited<ReturnType<typeof getBooking>>;
 type Command = Parameters<typeof submitGuestAction>[0]["data"];
@@ -209,6 +210,12 @@ export function GuestActions({ booking, verified }: { booking: Booking; verified
         </div>
       )}
       {booking.reviewStatus && <p>Review status: {booking.reviewStatus}</p>}
+      {booking.reviewId &&
+        booking.reviewStatus === "pending" &&
+        booking.isBookingOwner &&
+        verified && (
+          <ReviewEvidencePanel reviewId={booking.reviewId} mode="owner" status="pending" />
+        )}
       <GuestStayRequests booking={booking} verified={verified} />
       {actions.review && verified && (
         <form
