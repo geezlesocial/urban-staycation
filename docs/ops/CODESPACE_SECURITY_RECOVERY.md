@@ -107,7 +107,7 @@ MFA/AAL2 flow. A restored MFA row alone is not proof that its secret is usable.
 
 ## Remaining operator acceptance
 
-- Complete the remaining ordinary-renter denial in a fresh private browser session using the existing renter account only; direct-open `http://127.0.0.1:18080/admin/dashboard` and record denial/redirect without exposing credentials. Fresh synthetic-owner MFA/dashboard acceptance is already operator-reported and must not be repeated.
+- The operator reports screenshot-supported denial when a newly registered development customer directly opened `http://127.0.0.1:18080/admin/dashboard`; the app redirected to the profile administrator-access explanation and stated that no global administrator role was assigned. The original Synthetic Preview Customer was not tested. Direct REST/RPC and server-side AAL2 acceptance remain open. Fresh synthetic-owner MFA/dashboard acceptance is already operator-reported and must not be repeated.
 - A disposable restoration rehearsal needs separate approval before any new containers or volumes are created.
 - Run the reusable `Start`, `Status`, and `Stop` lifecycle commands. Do not stop the currently available Codespace just to test graceful shutdown.
 - The present local app and Auth endpoints return HTTP 200, and the remote preview health check passes. One current SSH process owns both local forward ports, but Windows does not expose its command line; the revised launcher therefore will not adopt or terminate it without a recorded helper ownership marker or an exact visible command line.

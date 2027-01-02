@@ -1416,7 +1416,7 @@ try {
         await page.locator("form button[type=submit]").first().click();
         await page.waitForURL("**/account/bookings");
       }
-      if (["admin", "support"].includes(role)) {
+      if (["admin", "support", "customer B"].includes(role)) {
         const authStatuses = [];
         page.on("response", (response) => {
           if (new URL(response.url()).pathname.includes("/auth/v1/factors"))
@@ -1545,13 +1545,24 @@ try {
     step = "administrative route guards";
     await visitor.page.goto("/admin/dashboard");
     await visitor.page.waitForURL(/\/auth\?redirect/);
+    await customer.page.goto("/admin/dashboard");
+    await customer.page.waitForURL(/\/account\/profile(?:\?|$)/);
+    await customer.page
+      .getByRole("heading", { name: "Administrator access", exact: true })
+      .waitFor();
+    await customer.page
+      .getByRole("status")
+      .filter({
+        hasText: "A verified authenticator is required before the staff role can be checked",
+      })
+      .waitFor();
     await other.page.goto("/admin/dashboard");
     await other.page.waitForURL(/\/account\/profile(?:\?|$)/);
     await other.page.getByRole("heading", { name: "Administrator access", exact: true }).waitFor();
     await other.page
       .getByRole("status")
       .filter({
-        hasText: "A verified authenticator is required before the staff role can be checked",
+        hasText: "This account does not have a global administrator role.",
       })
       .waitFor();
     await manager.page.goto("/admin/dashboard");
@@ -1572,7 +1583,10 @@ try {
     await manager.page
       .getByText(/Booking and property counts exclude records marked as demo/)
       .waitFor();
-    log(width + " authenticated four accounts and checked visitor and customer guards");
+    log(
+      width +
+        " authenticated four accounts and checked anonymous, no-MFA, and ordinary-role admin denials",
+    );
     const panel = manager.page;
     if (width === 390) {
       step = "admin global search and property deep link";

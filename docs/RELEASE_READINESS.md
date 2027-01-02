@@ -4,9 +4,11 @@ The current G.4/P0 decision and exact evidence classifications are in the
 [G.4/P0 security and recovery checkpoint](G4_P0_SECURITY_RECOVERY_CHECKPOINT.md).
 No persistent or hosted readiness flag is enabled by this implementation.
 As of the 2027-01-02 reconciliation, operator-reported source aggregates and
-an encrypted staging archive do not constitute a completed restore. Local
-credential rejection, ordinary-renter denial, hosted identity/AAL2 and direct
-authorization acceptance remain explicit blockers; no readiness flag is
+an encrypted staging archive do not constitute a completed restore. A newly
+registered development customer's screenshot-supported administrator-route
+denial is recorded as local route evidence. Local privileged-key invalidation,
+GitHub credential rejection evidence, actual restore, hosted identity/AAL2 and
+direct REST/RPC authorization remain explicit blockers; no readiness flag is
 enabled.
 
 ## Milestone G.4 — private review-evidence path (accepted in isolated synthetic CI, 2027-01-02)
@@ -123,12 +125,12 @@ property writes or change persistent media gates.
 **Operator preview:** the operator reports successful fresh synthetic-owner
 password and TOTP authentication, administrator dashboard rendering after hard
 refresh, anonymous admin-route denial, and an empty state on the owner Bookings
-view. An earlier note reported ordinary-renter denial, but a later exchange
-requested a private way to retrieve that existing account and the current P0
-checkpoint treats the direct-route check as outstanding; count it as pending
-until a dated direct-open result is recorded. These are operator-reported UI
-results; they do not
-prove every RPC or explain whether the empty bookings result is database-empty
+view. On 2027-01-02, the operator also reported a newly registered development
+customer's direct `/admin/dashboard` denial, redirect to
+`/account/profile?showAdminAccess=true`, and explicit no-global-role message.
+This is screenshot-supported operator evidence for one local route; the
+original Synthetic Preview Customer was not tested. These are operator-
+reported UI results; they do not prove every RPC or explain whether the empty bookings result is database-empty
 or RLS-filtered. Private loopback forwarding remains in use. **Recovery:** the
 independent encrypted copy is operator-reported checksum-verified; disposable
 restore acceptance remains open. **Security:** the historically exposed local

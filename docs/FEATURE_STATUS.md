@@ -4,9 +4,11 @@ Current G.4/P0 evidence and release decisions are consolidated in
 [G4_P0_SECURITY_RECOVERY_CHECKPOINT.md](G4_P0_SECURITY_RECOVERY_CHECKPOINT.md).
 The 2027-01-02 inventory and management-ownership update is operator-supplied;
 raw query exports and their checksums were not committed. The checkpoint keeps
-the Staging archive distinct from Codespace-volume backups and records restore,
-credential invalidation, hosted authorization and ordinary-renter denial as
-open gates.
+the Staging archive distinct from Codespace-volume backups. A newly registered
+development customer's screenshot-supported `/admin/dashboard` denial is
+recorded as route-level local evidence; the original Synthetic Preview Customer,
+direct REST/RPC authorization and hosted authorization remain unverified.
+Restore acceptance and credential invalidation also remain open.
 G.4 private review evidence passed exact-head Linux and Windows validation in
 [run 53270543872](https://github.com/geezlesocial/urban-staycation/actions/runs/53270543872)
 at `7c669ca93fd0acf3abc82eeac73b105762ca8605`. Acceptance is limited to the
@@ -138,12 +140,15 @@ acceptance. The owner-session Bookings view showed its empty state; this is a
 rendering observation only. The checked-in page displays query errors with a
 separate alert/retry state, while a successful zero-row response (including
 rows filtered by RLS) displays as empty; operator-side query/network evidence
-was not captured, so the cause is unresolved. Earlier status text reports an
-ordinary renter’s direct `/admin/dashboard` denial, but a later operator
-exchange requested a private command to retrieve that account and the current
-P0 checklist calls the check outstanding. Without a dated direct-open result,
-count it as pending; even a pass covers that route only, not direct RPC/API
-calls or every admin operation.
+was not captured, so the cause is unresolved. On 2027-01-02, the operator
+reported that a newly registered development customer was redirected from
+`/admin/dashboard` to `/account/profile?showAdminAccess=true` and saw an
+explicit denial because no global administrator role was assigned. This is
+operator-supplied, screenshot-supported local route evidence; the original
+Synthetic Preview Customer was not tested. It does not prove direct RPC/API
+authorization or hosted access. The current browser acceptance change adds
+separate no-MFA and MFA-verified/no-global-role ordinary-customer cases; its
+exact-head CI result is pending.
 
 Use the [Master Platform Completion Roadmap](MASTER_PLATFORM_COMPLETION_ROADMAP.md)
 as the consolidated phase index; the route and feature tables below remain the

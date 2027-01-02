@@ -129,10 +129,12 @@ preserved and is not repeated here.
 
 ## Readiness summary
 
-**P0 reconciliation:** an earlier note reports an ordinary-renter admin-route
-denial, but later operator messages requested a private way to retrieve the
-existing account and the current checkpoint calls the route test outstanding.
-Count it as pending until a dated direct-open result is recorded; see the
+**P0 reconciliation:** on 2027-01-02, the operator reported that a newly
+registered development customer was denied at `/admin/dashboard`, redirected to
+`/account/profile?showAdminAccess=true`, and shown an explicit no-global-role
+message. This is screenshot-supported operator evidence for one local route.
+The original Synthetic Preview Customer was not tested; direct REST/RPC and
+hosted authorization remain unverified. See the
 [consolidated checkpoint](G4_P0_SECURITY_RECOVERY_CHECKPOINT.md).
 
 **Operator-reported local administrator acceptance (2026-12-30):** in a fresh
@@ -143,16 +145,20 @@ rendered after a hard refresh. The Security page reportedly showed the verified
 global-owner role and MFA. The 19-section navigation was observed/rendered, not
 functionally accepted section by section. The owner-session Bookings page
 showed an empty state; query health and the cause of that empty state remain
-unverified. The operator also reports that an ordinary renter’s direct
-`/admin/dashboard` visit was denied or redirected. This is one route check, not
-acceptance of every protected API/RPC or admin action. These are operator-
+unverified. The operator also reports that a newly registered ordinary
+development customer was redirected from `/admin/dashboard` to the profile
+administrator-access explanation with a no-global-role denial. This is one
+route check, not acceptance of every protected API/RPC or admin action. The
+original Synthetic Preview Customer remains untested. These are operator-
 supplied local observations, not hosted acceptance.
 
 **Disposable CI browser acceptance:** run 52434140976 on commit
 096618caf274ed3bbc0653ddefbfd48afebfeb7b passed. It confirmed visitor and
 ordinary-user denial at /admin/dashboard, owner route access, and responsive
-dashboard, bookings, and settings layouts at nine viewport widths. This is
-synthetic environment evidence, not hosted acceptance.
+dashboard, bookings, and settings layouts at nine viewport widths. The
+current pending harness change separates the no-MFA customer denial from an
+MFA-verified ordinary-user/no-global-role denial; exact-head CI is pending.
+This is synthetic environment evidence, not hosted acceptance.
 
 | Area                                              | Repository status                                                                                                                                                                                                                                                   | Release boundary                                                                                                                                                                                                                                                                                                                                                      |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

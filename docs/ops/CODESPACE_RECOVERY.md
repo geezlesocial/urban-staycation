@@ -12,9 +12,13 @@ matching private SSH tunnel; `/`, `/auth`, and the local Auth health endpoint
 returned HTTP 200; Vite and all eight original Supabase services were healthy.
 The original database and Storage volumes remained present, and aggregate
 Auth, identity, MFA, profile, owner-role, audit and Storage counts were
-unchanged. This is the operator-supplied live checkpoint; no recovery or
-database operation was repeated for this record. It does not verify fresh
-owner AAL2, ordinary-user denial, backup restoration or hosted authorization.
+unchanged. The operator later reported a new development customer's screenshot-
+supported denial at `/admin/dashboard` and redirection to the profile's
+administrator-access explanation. This is a route-only local observation; the
+original Synthetic Preview Customer, direct REST/RPC authorization and hosted
+access remain unverified. No recovery or database operation was repeated for
+this record. It does not independently verify owner AAL2, backup restoration
+or hosted authorization.
 
 From the repository root in Windows PowerShell:
 

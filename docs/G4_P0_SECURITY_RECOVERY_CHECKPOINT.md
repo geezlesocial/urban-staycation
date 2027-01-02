@@ -60,7 +60,7 @@ workflow, not from the planned checks.
 | Synthetic owner password/TOTP                              | Operator reports the isolated synthetic owner's password and TOTP were rotated and a fresh sign-in, TOTP step-up, dashboard render, and hard refresh succeeded. No sanitized session claim or server-side evidence of the resulting `aal2` value was supplied in this checkpoint.                                                                                          | Operator-reported isolated UI acceptance; technical AAL2 claim and hosted-owner acceptance remain unverified. Do not repeat rotation. |
 | Supabase management-account ownership/security             | Owner reports the My Urban Staycation organization Team view displays their Owner role and MFA checkmark, independent password authentication, enabled authenticator MFA, ten recovery codes available, and a successful fresh password/MFA sign-in in a separate browser session. No underlying screenshot or recovery code was added to the repository. | Operator-reported management-account acceptance. This is not application Auth MFA/AAL2, application owner-role proof, or proof of the running app's project binding. |
 | Anonymous administrator denial                             | Operator reports a fresh unauthenticated `/admin/dashboard` session was redirected to sign-in.                                                                                                                                                                                                                                                    | Operator-verified local isolated denial.                                                                                                |
-| Ordinary renter administrator denial                       | Earlier roadmap/audit notes say denial or redirect was observed, but the later operator exchange requested a private way to retrieve the existing renter credentials and this checkpoint identifies the route test as outstanding. No dated direct-open result or supporting sanitized capture is present here. | **Pending/ambiguous; do not count as passed.** Use only the existing account; do not create an account or change roles. |
+| Ordinary customer administrator denial                      | On 2027-01-02 the operator reports that a newly registered development customer signed in, opened `/admin/dashboard`, was redirected to `/account/profile?showAdminAccess=true`, and saw the explicit no-global-administrator-role denial. The operator describes this as screenshot-supported. The original Synthetic Preview Customer was not tested. | **Local route-level denial recorded (operator-supplied).** This does not prove direct REST/RPC denial, hosted authorization, or server-side AAL2. |
 | Protected RPC/API, property, customer and vendor isolation | Disposable PostgreSQL and synthetic browser coverage exists in the cited proposal/workflow history. Proposal 047 adds its own positive and negative review-evidence cases.                                                                                                                                                                        | Isolated-only evidence; exact-hosted direct API/REST acceptance remains unverified.                                                     |
 | Historical authorization findings                          | The disposable baseline intentionally reproduces support-finance reads, non-assignee transcript reads, and cross-property booking reads. Proposals 001/003 and their hardened disposable checks require denial after remediation.                                                                                                                 | Historical baseline is not evidence of current hosted state. Hosted RLS/grants and direct REST/RPC denials remain unverified.           |
 | Private Storage                                            | G.1–G.3 isolated acceptance verifies direct Storage denial and scoped server delivery for the named accepted contexts. G.4 extends the same boundary for review evidence.                                                                                                                                                                         | No persistent/hosted bucket/policy/gate activation is accepted.                                                                         |
@@ -123,21 +123,14 @@ hosted project. Green isolated CI is not hosted security acceptance.
 
 ## Remaining operator acceptance and recovery sequence
 
-Earlier roadmap/audit text mentions an ordinary-renter denial, but later
-operator messages requested a private way to retrieve the existing account
-credentials and the supplied P0 checkpoint calls this test outstanding. With
-no dated direct-open result or sanitized capture, count renter denial as
-pending. Use the existing renter account only:
-
-1. In a fresh private browser session, sign in through the normal renter UI
-   without sharing credentials in chat.
-2. Directly navigate to `http://127.0.0.1:18080/admin/dashboard`.
-3. Confirm denial or redirect to the normal account route, with no
-   administrator shell or protected data rendered.
-4. Record only the route, outcome and timestamp (and a sanitized screenshot
-   if useful), then sign out. Do not create an account or change its role.
-
-This route check does not replace direct REST/RPC tests. The three historical
+On 2027-01-02 the operator supplied screenshot-supported evidence for a newly
+registered development customer's direct `/admin/dashboard` denial and
+redirection to the profile's administrator-access explanation. The original
+Synthetic Preview Customer remains untested. The current browser harness also
+adds distinct disposable cases for a customer without MFA and an MFA-verified
+ordinary customer with no global role; exact-head CI for that change is pending
+until the current branch update completes. This local route evidence does not
+replace direct REST/RPC tests. The three historical
 support-finance, non-assignee transcript and cross-property booking findings
 have disposable remediation coverage in Proposals 001/003, but their current
 hosted state is unverified. No hosted query or mutation is part of this
@@ -204,7 +197,7 @@ owner separately approves the supported transition.
 ## Decisions
 
 - G.4 isolated implementation: **GO** for the documented synthetic scope at `7c669ca93fd0acf3abc82eeac73b105762ca8605` / [run 53270543872](https://github.com/geezlesocial/urban-staycation/actions/runs/53270543872). Persistent/hosted gates remain disabled.
-- P0 credential security: **NO-GO**; the exposed local privileged key remains unresolved, GitHub invalidation is not independently proven, and renter denial is pending.
+- P0 credential/recovery security: **NO-GO**; the exposed local privileged key remains unresolved, GitHub invalidation is not independently proven, and the actual restore rehearsal remains open. One newly registered ordinary customer's local route denial is recorded, but direct REST/RPC authorization, the original Synthetic Preview Customer and hosted acceptance remain unverified.
 - Staging backup custody: **operator-reported archive and checksum**, not independently inspected in this repository; Codespace backup-copy integrity is operator-reported. Actual platform recovery remains **NO-GO** until a separately authorized disposable restore passes.
 - Database ownership/binding readiness: **NO-GO pending external evidence**.
 - Persistent preview and hosted authorization: **NO-GO**; no hosted mutation authorized or performed.
