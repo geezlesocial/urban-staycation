@@ -26,6 +26,7 @@ const { chromium } = createRequire(import.meta.url)("playwright-core");
 const baseURL = "http://127.0.0.1:4175";
 const mailpitURL = "http://127.0.0.1:54324";
 const hardenedContract = process.env.HARDENED_DATABASE_CONTRACT === "true";
+const stackName = process.env.URBAN_BROWSER_STACK ?? "urban-stage";
 const serverRpcDiagnostics = [];
 const serverDiagnosticRemainders = new Set();
 const videoWorkerDiagnostics = new WeakMap();
@@ -748,10 +749,11 @@ try {
   assert.equal(process.env.RUNNER_ENVIRONMENT, "github-hosted");
   const root = process.env.RUNNER_TEMP;
   assert(root);
+  assert.match(stackName, /^urban-stage(?:-hardened)?$/);
   step = "read disposable stack status";
   const settings = JSON.parse(
     execFileSync(root + "/supabase", ["status", "-o", "json"], {
-      cwd: root + "/urban-stage",
+      cwd: join(root, stackName),
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     }),

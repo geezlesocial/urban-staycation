@@ -124,11 +124,18 @@ jobs:
           sed -i '/^\[auth.mfa.totp\]/,/^\[/ s/^\(enroll_enabled\|verify_enabled\) = false/\1 = true/' "$RUNNER_TEMP/urban-stage/supabase/config.toml"
           grep -q '^enable_confirmations = true$' "$RUNNER_TEMP/urban-stage/supabase/config.toml"
           "$RUNNER_TEMP/supabase" config validate >/dev/null
-          trap '"$RUNNER_TEMP/supabase" stop --no-backup >/dev/null 2>&1' EXIT
+          cleanup_supabase_stacks() {
+            for project in urban-stage-hardened urban-stage; do
+              if test -f "$RUNNER_TEMP/$project/supabase/config.toml"; then
+                (cd "$RUNNER_TEMP/$project" && "$RUNNER_TEMP/supabase" stop --no-backup >/dev/null 2>&1) || true
+              fi
+            done
+          }
+          trap cleanup_supabase_stacks EXIT
           "$RUNNER_TEMP/supabase" start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor >/dev/null 2>&1
           NODE_PATH="$RUNNER_TEMP/browser/node_modules" node "$GITHUB_WORKSPACE/scripts/browser-acceptance.mjs"
           node "$GITHUB_WORKSPACE/scripts/prepare-hardened-browser.mjs"
-          HARDENED_DATABASE_CONTRACT=true NODE_PATH="$RUNNER_TEMP/browser/node_modules" node "$GITHUB_WORKSPACE/scripts/browser-acceptance.mjs"
+          URBAN_BROWSER_STACK=urban-stage-hardened HARDENED_DATABASE_CONTRACT=true NODE_PATH="$RUNNER_TEMP/browser/node_modules" node "$GITHUB_WORKSPACE/scripts/browser-acceptance.mjs"
       - name: Remove temporary ClamAV AppArmor profile
         if: always()
         run: bash scripts/cleanup-pinned-clamav-apparmor.sh
