@@ -14,16 +14,36 @@ export async function runPrivateAttachmentsDatabaseCheck(db) {
     ),
     "utf8",
   );
-  await db.unsafe(proposal);
-  await db.unsafe(inspectionProposal);
+  const restrictedEvidenceProposal = readFileSync(
+    new URL(
+      "../docs/managed-proposals/046_vendor_application_private_documents.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const proposalBody = (source) => {
+    const lines = source.replace(/^\uFEFF/u, "").split(/\r?\n/u);
+    const statements = lines
+      .map((line, index) => ({ index, statement: line.trim().toLowerCase() }))
+      .filter(({ statement }) => statement.length > 0 && !statement.startsWith("--"));
+    assert.equal(statements[0]?.statement, "begin;", "managed proposal must start with BEGIN;");
+    assert.equal(statements.at(-1)?.statement, "commit;", "managed proposal must end with COMMIT;");
+    return lines
+      .filter((_, index) => index !== statements[0].index && index !== statements.at(-1).index)
+      .join("\n");
+  };
+  for (const source of [proposal, inspectionProposal, restrictedEvidenceProposal]) {
+    await db.begin((transaction) => transaction.unsafe(proposalBody(source)));
+  }
 
   const [baseline] = await db`
     select
-      exists(select 1 from public.private_attachment_schema_versions where version=2
-        and contract='045_clamav_inspection_operational_attachments') as versioned,
+      exists(select 1 from public.private_attachment_schema_versions where version=3
+        and contract='046_vendor_and_review_private_evidence') as versioned,
       (select not public from storage.buckets where id='private-attachments') as private_bucket,
       (select enabled=false and scanner_required and cleanup_enabled=false
-        and operational_contexts_enabled=false
+        and operational_contexts_enabled=false and vendor_documents_enabled=false
+        and review_evidence_enabled=false
         from public.private_attachment_settings where singleton) as fail_closed,
       (select count(*)::int from public.private_attachment_policies
         where context_kind<>'conversation' and enabled) as non_conversation_contexts_enabled,
@@ -76,6 +96,21 @@ export async function runPrivateAttachmentsDatabaseCheck(db) {
   assert.equal(baseline.auth_actor_helper_execute, false);
   assert.equal(baseline.anon_actor_helper_execute, false);
   assert.equal(baseline.service_record_helper_execute, false);
+  assert.equal(
+    (
+      await db`select has_table_privilege('authenticated','public.vendor_application_documents','select') as allowed`
+    )[0].allowed,
+    false,
+    "legacy vendor document rows must not remain directly readable through the client API",
+  );
+  assert.equal(
+    (
+      await db`select has_function_privilege('authenticated',
+        'public.register_vendor_application_document(uuid,text,text,text,bigint,text)','execute') as allowed`
+    )[0].allowed,
+    false,
+    "legacy vendor document registration must be revoked",
+  );
 
   const guest = randomUUID();
   const outsider = randomUUID();
@@ -388,6 +423,119 @@ export async function runPrivateAttachmentsDatabaseCheck(db) {
     /PARENT_ACCESS_DENIED/,
     "another property's administrator cannot access unit evidence",
   );
+  const [globalUnitManager] = await db`
+    select r.user_id from public.user_roles r
+    join auth.mfa_factors f on f.user_id=r.user_id and f.factor_type='totp' and f.status='verified'
+    where r.role in ('owner','admin') and r.property_id is null limit 1
+  `;
+  assert(globalUnitManager, "a global synthetic AAL2 manager is required for operational evidence");
+  const housekeepingBookingId = randomUUID();
+  const housekeepingReference = `G3-${housekeepingBookingId.replaceAll("-", "").slice(0, 14)}`;
+  await db`insert into public.bookings(
+    id,reference,property_id,user_id,guest_name,guest_email,guest_token_hash,status,
+    arrival,departure,currency,total_minor,deposit_minor,quote
+  ) values(
+    ${housekeepingBookingId},${housekeepingReference},${unitTask.property_id},${serviceRequest.requester_id},
+    'Synthetic Housekeeping Guest','g3-housekeeping@example.invalid','synthetic-only','checked_out',
+    current_date-2,current_date-1,'USD',10000,0,'{}'::jsonb
+  )`;
+  const [taskUnit] = await db`
+    select t.unit_id,u.name from public.unit_operational_tasks t
+    join public.units u on u.id=t.unit_id where t.id=${unitTask.id}
+  `;
+  await db`insert into public.booking_units(booking_id,unit_id,unit_name)
+    values(${housekeepingBookingId},${taskUnit.unit_id},${taskUnit.name})`;
+  const [checkoutEvent] = await db`
+    insert into public.booking_events(booking_id,from_status,to_status,actor_id,note)
+    values(${housekeepingBookingId},'checked_in','checked_out',${globalUnitManager.user_id},
+      'Synthetic G.3 housekeeping attachment fixture') returning id
+  `;
+  const [housekeepingTask] = await db`
+    select id,task_type,status,version from public.unit_operational_tasks
+    where source_event_id=${checkoutEvent.id} and unit_id=${taskUnit.unit_id}
+  `;
+  assert.equal(housekeepingTask?.task_type, "housekeeping");
+  assert.notEqual(housekeepingTask.status, "completed");
+  await db`update public.unit_operational_tasks
+    set scheduled_for=pg_catalog.clock_timestamp()-interval '1 minute'
+    where id=${housekeepingTask.id}`;
+  let [housekeepingState] = await db`
+    select status,version from public.unit_operational_tasks where id=${housekeepingTask.id}
+  `;
+  assert.equal(
+    (
+      await asUser(
+        globalUnitManager.user_id,
+        "aal2",
+        (tx) =>
+          tx`select public.transition_unit_operational_task(
+            ${housekeepingTask.id},'start',null,${housekeepingState.version},${randomUUID()},null) as status`,
+      )
+    )[0].status,
+    "in_progress",
+    "a synthetic checkout-created task can enter its assigned operational stage",
+  );
+  [housekeepingState] = await db`
+    select status,version from public.unit_operational_tasks where id=${housekeepingTask.id}
+  `;
+  assert.equal(
+    (
+      await asUser(
+        globalUnitManager.user_id,
+        "aal2",
+        (tx) =>
+          tx`select public.transition_unit_operational_task(
+            ${housekeepingTask.id},'work_completed',null,${housekeepingState.version},${randomUUID()},null) as status`,
+      )
+    )[0].status,
+    "needs_inspection",
+    "inspection evidence is tied to a task that actually reached needs_inspection",
+  );
+  [housekeepingState] = await db`
+    select status,version from public.unit_operational_tasks where id=${housekeepingTask.id}
+  `;
+  assert.equal(housekeepingState.status, "needs_inspection");
+  const [housekeepingEvidence] = await asUser(
+    globalUnitManager.user_id,
+    "aal2",
+    (tx) =>
+      tx`select * from public.begin_private_attachment_upload(
+      'unit_task',${housekeepingTask.id},${randomUUID()},'housekeeping-inspection.png',128,
+      'image/png',${"2".repeat(64)})`,
+  );
+  assert(
+    housekeepingEvidence,
+    "checkout-created housekeeping records accept scoped private evidence",
+  );
+
+  const [equipmentWorkOrder] = await db`
+    select t.id,t.asset_id,t.unit_id from public.unit_operational_tasks t
+    where t.task_type='maintenance' and t.asset_id is not null
+      and t.status not in ('completed','cancelled') order by t.created_at desc limit 1
+  `;
+  assert(equipmentWorkOrder?.asset_id, "an active synthetic equipment work order is required");
+  const [equipmentEvidence] = await asUser(
+    globalUnitManager.user_id,
+    "aal2",
+    (tx) =>
+      tx`select * from public.begin_private_attachment_upload(
+      'unit_task',${equipmentWorkOrder.id},${randomUUID()},'equipment-service-inspection.png',128,
+      'image/png',${"3".repeat(64)})`,
+  );
+  assert(
+    equipmentEvidence,
+    "asset-linked maintenance work orders accept scoped inspection evidence",
+  );
+  assert.equal(
+    (
+      await db`select count(*)::int as count from public.unit_operational_tasks t
+        join public.private_attachments a on a.context_kind='unit_task' and a.context_id=t.id
+        where t.id in (${housekeepingTask.id},${equipmentWorkOrder.id})
+          and a.lifecycle_state='uploading'`
+    )[0].count,
+    2,
+    "housekeeping and equipment evidence remain durable upload sessions pending inspection",
+  );
   await assert.rejects(
     asUser(
       guest,
@@ -646,7 +794,229 @@ export async function runPrivateAttachmentsDatabaseCheck(db) {
     select lifecycle_state from public.private_attachments where id=${referencedExpired.attachment_id}
   `;
   assert.equal(stillUploading.lifecycle_state, "uploading");
+
+  const vendorApplicant = randomUUID();
+  const otherVendorApplicant = randomUUID();
+  const vendorManager = randomUUID();
+  const noMfaVendorManager = randomUUID();
+  await db.unsafe(
+    `insert into auth.users(id,email,email_confirmed_at,is_anonymous) values
+      ($1,'vendor-g3-a@example.invalid',now(),false),
+      ($2,'vendor-g3-b@example.invalid',now(),false),
+      ($3,'vendor-g3-manager@example.invalid',now(),false),
+      ($4,'vendor-g3-no-mfa@example.invalid',now(),false)`,
+    [vendorApplicant, otherVendorApplicant, vendorManager, noMfaVendorManager],
+  );
+  await db.unsafe(
+    "insert into auth.mfa_factors(user_id,factor_type,status) values ($1,'totp','verified'),($2,'totp','unverified')",
+    [vendorManager, noMfaVendorManager],
+  );
+  await db.unsafe("insert into public.user_roles(user_id,role) values ($1,'admin'),($2,'admin')", [
+    vendorManager,
+    noMfaVendorManager,
+  ]);
+  await db`update public.private_attachment_settings
+    set enabled=true,vendor_documents_enabled=true,review_evidence_enabled=true where singleton`;
+  await db`update public.private_attachment_policies set enabled=true
+    where context_kind in ('vendor_application','review_evidence')`;
+  const submitVendor = (userId, key = randomUUID()) =>
+    asUser(
+      userId,
+      "aal1",
+      (tx) =>
+        tx`select public.submit_vendor_application(${key},'G3 Synthetic Ltd','G3 Synthetic','SG',
+        'Synthetic application evidence for disposable security acceptance.') as id`,
+    );
+  const [vendorAppA] = await submitVendor(vendorApplicant);
+  const [vendorAppB] = await submitVendor(otherVendorApplicant);
+  const vendorDocKey = randomUUID();
+  const beginVendorDocument = (actor, applicationId, key, category = "business_registration") =>
+    asUser(
+      actor,
+      "aal1",
+      (tx) =>
+        tx`select * from public.begin_vendor_application_document_upload(
+        ${applicationId},${key},'synthetic-registration.pdf',2048,'application/pdf',${"a".repeat(64)},
+        ${category},'Synthetic registration for disposable test only.')`,
+    );
+  const [vendorDocument] = await beginVendorDocument(vendorApplicant, vendorAppA.id, vendorDocKey);
+  assert(vendorDocument, "the owning applicant can create a restricted document upload session");
+  assert.equal(
+    (await beginVendorDocument(vendorApplicant, vendorAppA.id, vendorDocKey))[0].attachment_id,
+    vendorDocument.attachment_id,
+    "a matching vendor document retry returns the same idempotent session",
+  );
+  await assert.rejects(
+    beginVendorDocument(vendorApplicant, vendorAppA.id, vendorDocKey, "insurance"),
+    /PRIVATE_ATTACHMENT_IDEMPOTENCY_KEY_REUSED/,
+    "reusing a document key with different classification is rejected",
+  );
+  await assert.rejects(
+    asUser(
+      vendorApplicant,
+      "aal1",
+      (tx) =>
+        tx`select * from public.begin_private_attachment_upload(
+        'vendor_application',${vendorAppA.id},${randomUUID()},'bypass.pdf',2048,'application/pdf',${"b".repeat(64)})`,
+    ),
+    /PRIVATE_ATTACHMENT_DEDICATED_METADATA_RPC_REQUIRED/,
+    "the generic attachment RPC cannot create unclassified vendor documents",
+  );
+  await assert.rejects(
+    beginVendorDocument(otherVendorApplicant, vendorAppA.id, randomUUID()),
+    /VENDOR_APPLICATION_DOCUMENTS_CLOSED/,
+    "a different applicant cannot upload to another application",
+  );
+  await assert.rejects(
+    asUser(
+      otherVendorApplicant,
+      "aal1",
+      (tx) =>
+        tx`select * from public.list_private_attachments('vendor_application',${vendorAppA.id})`,
+    ),
+    /PRIVATE_ATTACHMENT_PARENT_ACCESS_DENIED/,
+    "vendor application metadata is isolated from another applicant",
+  );
+  const [vendorListed] = await asUser(
+    vendorApplicant,
+    "aal1",
+    (tx) =>
+      tx`select * from public.list_private_attachments('vendor_application',${vendorAppA.id})`,
+  );
+  assert.equal(vendorListed.id, vendorDocument.attachment_id);
+  assert.equal(vendorListed.document_category, "business_registration");
+  assert.equal("object_key" in vendorListed, false, "browser metadata must omit storage paths");
+  await assert.rejects(
+    asUser(
+      vendorManager,
+      "aal1",
+      (tx) =>
+        tx`select * from public.list_private_attachments('vendor_application',${vendorAppA.id})`,
+    ),
+    /PRIVATE_ATTACHMENT_PARENT_ACCESS_DENIED/,
+    "vendor document review requires fresh AAL2",
+  );
+  await assert.rejects(
+    asUser(
+      noMfaVendorManager,
+      "aal2",
+      (tx) =>
+        tx`select * from public.list_private_attachments('vendor_application',${vendorAppA.id})`,
+    ),
+    /PRIVATE_ATTACHMENT_PARENT_ACCESS_DENIED/,
+    "a claimed AAL2 without a verified TOTP factor cannot review documents",
+  );
+  assert.equal(
+    (
+      await asUser(
+        vendorManager,
+        "aal2",
+        (tx) =>
+          tx`select * from public.list_private_attachments('vendor_application',${vendorAppA.id})`,
+      )
+    ).length,
+    1,
+    "fresh AAL2 global manager can review the scoped application metadata",
+  );
+  assert.equal(
+    (
+      await db`select count(*)::int as count from public.vendor_application_events
+        where application_id=${vendorAppA.id} and operation='document_registered'`
+    )[0].count,
+    1,
+    "document registration has one idempotent application audit event",
+  );
+  await assert.rejects(
+    asUser(
+      vendorApplicant,
+      "aal1",
+      (tx) =>
+        tx`insert into storage.objects(bucket_id,name)
+        values('vendor-application-documents',${`g3-denied/${randomUUID()}`})`,
+    ),
+    /row-level security|permission denied/i,
+    "legacy applicant Storage insertion is denied after Proposal 046",
+  );
+
+  const [reviewParent] = await db`
+    select q.booking_id,q.requester_id,u.property_id
+    from public.unit_service_requests q join public.units u on u.id=q.unit_id
+    where not exists(select 1 from public.reviews r where r.booking_id=q.booking_id)
+    order by q.created_at desc limit 1`;
+  assert(reviewParent, "review-evidence test requires an owned synthetic booking without a review");
+  const reviewId = randomUUID();
+  await db`insert into public.reviews(id,property_id,booking_id,user_id,author_name,rating,body,status)
+    values(${reviewId},${reviewParent.property_id},${reviewParent.booking_id},${reviewParent.requester_id},
+      'Synthetic Guest',5,'Synthetic pending review evidence test.','pending')`;
+  const reviewKey = randomUUID();
+  const beginReviewEvidence = (actor, id, key) =>
+    asUser(
+      actor,
+      "aal1",
+      (tx) =>
+        tx`select * from public.begin_private_review_evidence_upload(
+        ${id},${key},'synthetic-inspection.png',512,'image/png',${"c".repeat(64)},
+        'cleanliness','Synthetic review evidence for disposable test only.')`,
+    );
+  const [reviewEvidence] = await beginReviewEvidence(
+    reviewParent.requester_id,
+    reviewId,
+    reviewKey,
+  );
+  assert(reviewEvidence, "only the pending review's matching booking owner can add evidence");
+  await assert.rejects(
+    beginReviewEvidence(vendorApplicant, reviewId, randomUUID()),
+    /PRIVATE_REVIEW_EVIDENCE_REQUIRES_PENDING_OWNED_REVIEW/,
+    "review evidence is tied to both review authorship and booking ownership",
+  );
+  await assert.rejects(
+    asUser(
+      reviewParent.requester_id,
+      "aal1",
+      (tx) =>
+        tx`select * from public.begin_private_attachment_upload(
+        'review_evidence',${reviewId},${randomUUID()},'bypass.png',512,'image/png',${"d".repeat(64)})`,
+    ),
+    /PRIVATE_ATTACHMENT_DEDICATED_METADATA_RPC_REQUIRED/,
+    "generic upload cannot create unclassified review evidence",
+  );
+  await assert.rejects(
+    asUser(
+      vendorManager,
+      "aal1",
+      (tx) => tx`select * from public.list_private_attachments('review_evidence',${reviewId})`,
+    ),
+    /PRIVATE_ATTACHMENT_PARENT_ACCESS_DENIED/,
+    "review evidence requires fresh moderator AAL2",
+  );
+  assert.equal(
+    (
+      await asUser(
+        vendorManager,
+        "aal2",
+        (tx) => tx`select * from public.list_private_attachments('review_evidence',${reviewId})`,
+      )
+    ).length,
+    1,
+    "only a fresh AAL2 moderator sees private review evidence",
+  );
+  assert.equal(
+    (
+      await db`select has_function_privilege('anon',
+        'public.begin_private_review_evidence_upload(uuid,uuid,text,bigint,text,text,text,text)','execute') as allowed`
+    )[0].allowed,
+    false,
+    "anonymous users cannot create private review evidence",
+  );
+  assert.equal(
+    (
+      await db`select count(*)::int as count from public.private_attachment_policies
+        where context_kind='review_evidence' and not enabled`
+    )[0].count,
+    0,
+    "the disposable test explicitly opened only its local review evidence gate",
+  );
   console.log(
-    "PASS Proposals 044/045 disposable contract: fail-closed scanner and operational contexts, real Supabase-worker acceptance is exercised separately, digest-bound ClamAV release evidence, stale-fence/digest/version denials, parent-scoped guest/task permissions, AAL2 and property isolation, renter-only visibility of renter-uploaded evidence, quarantined download denial, no browser table/Storage paths, bounded retry, verified cleanup, and tombstone retention",
+    "PASS Proposals 044/045/046 disposable contract: original scanner/operations controls, private vendor documents and review evidence, applicant/booking ownership, AAL2 reviewer denial/allow, legacy direct-Storage denial, metadata idempotency, and gated shared attachment catalog",
   );
 }

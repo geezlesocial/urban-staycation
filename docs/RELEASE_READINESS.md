@@ -6,9 +6,9 @@ Proposal 045 reuses Proposal 044. Admin Bookings/Units, renter guest-request and
 
 ClamAV is a screening signal, not a harmlessness guarantee. A single-host `flock` is not a distributed worker limit; any persistent multi-host deployment needs an explicitly accepted replica/concurrency bound and deployment-specific isolation review.
 
-## Milestone G.3 — communication, vendor documents and restricted evidence (implementation in progress)
+## Milestone G.3 — communication, vendor documents and restricted evidence (local implementation verified; exact-head CI pending)
 
-G.3 reuses the existing private attachment catalog, inspection queue and authorized delivery contracts. G.2 does not establish applicant-document lifecycle acceptance, reviewer AAL2 document delivery, private review-moderation evidence, or separate housekeeping/equipment/inspection parent scenarios. These remain synthetic-development work and gated pending exact-head acceptance.
+Proposal 046 reuses the private attachment catalog, inspection queue and protected delivery route. Disposable PostgreSQL tests pass applicant-only vendor document registration/listing, direct Storage denial, idempotency, cross-applicant denial, fresh-AAL2 reviewer access, and review evidence tied to the pending review's booking owner. Housekeeping evidence is tested on an actual checkout-created task at `needs_inspection`; asset-linked maintenance evidence is also covered. The isolated browser test now exercises real ClamAV processing and applicant/reviewer delivery through information correction, archive and replacement. Exact-head CI is still required before this browser/scanner scope is accepted. Review evidence remains gated because the existing moderation UI has not passed fresh-AAL2 acceptance. Server-mediated uploads expose durable lifecycle states and safe replay; cancellation after submission is withheld because a timeout may leave an ambiguous stored object. No persistent, hosted, or production gate is enabled.
 
 ## Milestone G.1 — private attachment foundation (accepted in isolated synthetic CI, 2027-01-01)
 

@@ -64,7 +64,7 @@ function useTyping(id: string, staff: boolean) {
   };
 }
 
-async function downloadConversationFile(
+async function fetchConversationFile(
   conversationId: string,
   messageId: string,
   attachmentId: string,
@@ -80,6 +80,15 @@ async function downloadConversationFile(
   const blob = await response.blob();
   const contentDisposition = response.headers.get("content-disposition") ?? "";
   const filename = contentDisposition.match(/filename="([^"\\/]+)"/)?.[1] ?? "attachment";
+  return { blob, filename };
+}
+
+async function downloadConversationFile(
+  conversationId: string,
+  messageId: string,
+  attachmentId: string,
+) {
+  const { blob, filename } = await fetchConversationFile(conversationId, messageId, attachmentId);
   const objectUrl = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = objectUrl;
@@ -116,12 +125,23 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
   const [assignmentTarget, setAssignmentTarget] = useState("");
   const [priorityTarget, setPriorityTarget] = useState("normal");
   const [operationReason, setOperationReason] = useState("");
+  const [attachmentPreview, setAttachmentPreview] = useState<{
+    messageId: string;
+    filename: string;
+    url: string;
+  } | null>(null);
   const [subject, setSubject] = useState(
     reference ? `Booking ${reference}` : property ? `Inquiry: ${property}` : "Stay support",
   );
   const pending = useRef<Send | null>(null);
   const pendingFile = useRef<{ fingerprint: string; idempotencyKey: string } | null>(null);
   const viewport = useRef<HTMLDivElement>(null);
+  useEffect(
+    () => () => {
+      if (attachmentPreview) URL.revokeObjectURL(attachmentPreview.url);
+    },
+    [attachmentPreview],
+  );
   const routing = useInfiniteQuery({
     queryKey: [
       "support-routing",
@@ -985,18 +1005,72 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
                             {attachmentName.test(message.body) ? (
                               privateAttachmentId(message.body) &&
                               message.attachmentStatus === "available" ? (
-                                <button
-                                  className="min-h-9 underline"
-                                  onClick={() =>
-                                    void downloadConversationFile(
-                                      id,
-                                      message.id,
-                                      privateAttachmentId(message.body)!,
-                                    ).catch(() => toast.error("Attachment unavailable"))
-                                  }
-                                >
-                                  Download attachment
-                                </button>
+                                <div className="grid gap-2">
+                                  <div className="flex flex-wrap gap-2">
+                                    {message.attachmentMimeType?.startsWith("image/") && (
+                                      <button
+                                        type="button"
+                                        className="min-h-9 underline"
+                                        onClick={() =>
+                                          void fetchConversationFile(
+                                            id,
+                                            message.id,
+                                            privateAttachmentId(message.body)!,
+                                          )
+                                            .then(({ blob, filename }) => {
+                                              setAttachmentPreview((previous) => {
+                                                if (previous) URL.revokeObjectURL(previous.url);
+                                                return {
+                                                  messageId: message.id,
+                                                  filename,
+                                                  url: URL.createObjectURL(blob),
+                                                };
+                                              });
+                                            })
+                                            .catch(() =>
+                                              toast.error("Attachment preview unavailable"),
+                                            )
+                                        }
+                                      >
+                                        Preview image
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      className="min-h-9 underline"
+                                      onClick={() =>
+                                        void downloadConversationFile(
+                                          id,
+                                          message.id,
+                                          privateAttachmentId(message.body)!,
+                                        ).catch(() => toast.error("Attachment unavailable"))
+                                      }
+                                    >
+                                      Download attachment
+                                    </button>
+                                  </div>
+                                  {attachmentPreview?.messageId === message.id && (
+                                    <figure className="space-y-2">
+                                      <img
+                                        src={attachmentPreview.url}
+                                        alt={`Private conversation image: ${attachmentPreview.filename}`}
+                                        className="max-h-72 max-w-full rounded object-contain"
+                                      />
+                                      <figcaption className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                        <span className="break-all">
+                                          {attachmentPreview.filename}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          className="min-h-9 underline"
+                                          onClick={() => setAttachmentPreview(null)}
+                                        >
+                                          Close preview
+                                        </button>
+                                      </figcaption>
+                                    </figure>
+                                  )}
+                                </div>
                               ) : (
                                 <p role="status" className="text-sm">
                                   {privateAttachmentId(message.body)
@@ -1121,6 +1195,7 @@ export function Inbox({ userId, staff = false, property, reference, compact = fa
                     disabled={upload.isPending}
                     aria-label="Choose a private conversation attachment"
                     accept="image/jpeg,image/png,image/webp,application/pdf"
+                    capture="environment"
                     className="block w-full py-2"
                     onChange={(event) => {
                       const file = event.target.files?.[0];

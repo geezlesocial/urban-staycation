@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
 import { FileText, LoaderCircle, RefreshCw } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
 import {
   getMyVendorApplicationDocuments,
   getVendorReviewQueue,
@@ -8,6 +7,10 @@ import {
   reviewVendorApplicationFn,
 } from "@/lib/vendor-applications.functions";
 import type { VendorApplication, VendorDocument } from "@/lib/vendor-applications.server";
+import {
+  fetchAuthorizedPrivateAttachment,
+  savePrivateAttachment,
+} from "@/lib/private-attachment-client";
 
 type QueueState = Awaited<ReturnType<typeof getVendorReviewQueue>>;
 type DocumentState = Record<string, VendorDocument[]>;
@@ -21,6 +24,7 @@ export function VendorReviewQueue() {
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(true);
+  const [preview, setPreview] = useState<{ url: string; filename: string } | null>(null);
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
@@ -34,6 +38,12 @@ export function VendorReviewQueue() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+  useEffect(
+    () => () => {
+      if (preview) URL.revokeObjectURL(preview.url);
+    },
+    [preview],
+  );
 
   async function requestInformation(application: VendorApplication) {
     setBusy(application.id);
@@ -79,6 +89,10 @@ export function VendorReviewQueue() {
     }
   }
   async function loadDocuments(applicationId: string) {
+    if (!state?.documentsReady) {
+      setMessage("Private application documents remain gated until their full acceptance passes.");
+      return;
+    }
     try {
       const rows = await getMyVendorApplicationDocuments({ data: { applicationId } });
       setDocuments((previous) => ({ ...previous, [applicationId]: rows }));
@@ -87,14 +101,17 @@ export function VendorReviewQueue() {
     }
   }
   async function openDocument(document: VendorDocument) {
-    const { data, error } = await supabase.storage
-      .from("vendor-application-documents")
-      .createSignedUrl(document.object_name, 60);
-    if (error || !data?.signedUrl) {
+    try {
+      const blob = await fetchAuthorizedPrivateAttachment(document.id);
+      if (blob.type.startsWith("image/")) {
+        setPreview((previous) => {
+          if (previous) URL.revokeObjectURL(previous.url);
+          return { url: URL.createObjectURL(blob), filename: document.original_filename };
+        });
+      } else savePrivateAttachment(blob, document.original_filename);
+    } catch {
       setMessage("The private document is not available to this reviewer.");
-      return;
     }
-    window.open(data.signedUrl, "_blank", "noopener,noreferrer");
   }
 
   if (loading)
@@ -183,25 +200,58 @@ export function VendorReviewQueue() {
                 )}
               </div>
             )}
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => void loadDocuments(application.id)}
-                className="inline-flex min-h-10 items-center gap-2 rounded-lg border px-3 text-sm font-semibold"
-              >
-                <FileText aria-hidden="true" className="h-4 w-4" /> Load private documents
-              </button>
-              {(documents[application.id] ?? []).map((document) => (
+            {state.documentsReady ? (
+              <div className="grid gap-2 rounded-lg border p-3">
                 <button
-                  key={document.id}
                   type="button"
-                  onClick={() => void openDocument(document)}
-                  className="min-h-10 rounded-lg border px-3 text-sm text-primary underline"
+                  onClick={() => void loadDocuments(application.id)}
+                  className="inline-flex min-h-10 w-fit items-center gap-2 rounded-lg border px-3 text-sm font-semibold"
                 >
-                  {document.original_filename}
+                  <FileText aria-hidden="true" className="h-4 w-4" /> Load private documents
                 </button>
-              ))}
-            </div>
+                {(documents[application.id] ?? []).map((document) => (
+                  <div key={document.id} className="flex flex-wrap items-center gap-2 text-sm">
+                    <span className="min-w-0 flex-1 break-all">
+                      {document.original_filename} · {document.category?.replaceAll("_", " ")} ·{" "}
+                      {document.lifecycle_state.replaceAll("_", " ")}
+                    </span>
+                    {document.lifecycle_state === "available" && (
+                      <button
+                        type="button"
+                        onClick={() => void openDocument(document)}
+                        className="min-h-10 rounded-lg border px-3 text-primary underline"
+                      >
+                        {document.mime_type?.startsWith("image/") ? "Preview" : "Download"}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p role="status" className="rounded-lg border p-3 text-sm text-muted-foreground">
+                Private document review remains gated until its managed authorization and scanner
+                acceptance passes.
+              </p>
+            )}
+            {preview && (
+              <figure className="space-y-2 rounded-lg border p-3">
+                <img
+                  src={preview.url}
+                  alt={`Private vendor document preview: ${preview.filename}`}
+                  className="max-h-96 max-w-full rounded object-contain"
+                />
+                <figcaption className="flex items-center justify-between gap-3 text-sm">
+                  <span className="break-all">{preview.filename}</span>
+                  <button
+                    type="button"
+                    onClick={() => setPreview(null)}
+                    className="min-h-10 rounded-lg border px-3"
+                  >
+                    Close preview
+                  </button>
+                </figcaption>
+              </figure>
+            )}
             {application.status === "under_review" && (
               <div className="grid gap-3 border-t pt-4 lg:grid-cols-2">
                 <label className="grid gap-1 text-sm font-medium">

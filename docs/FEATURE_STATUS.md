@@ -10,9 +10,9 @@ Proposal 045 reuses Proposal 044's private catalog and queue for `unit_task` and
 
 ClamAV is a screening control, not a guarantee of harmless content. The one-host worker lock does not provide distributed concurrency control; persistent multi-host activation remains blocked pending an explicit replica limit and operational review.
 
-## Milestone G.3 — communication, vendor documents and restricted evidence (implementation in progress)
+## Milestone G.3 — communication, vendor documents and restricted evidence (local implementation verified; exact-head CI pending)
 
-G.3 is extending the shared attachment pipeline. Vendor application documents, private review-moderation evidence and separate housekeeping/equipment/inspection scenarios are not yet accepted; no persistent or hosted gate is enabled.
+Proposal 046 adds applicant-owned vendor application document metadata and upload/archive RPCs to the existing 044/045 private catalog. The applicant and administrator interfaces use authenticated server delivery; browser code has no direct Storage path. The disposable PostgreSQL contract passed applicant isolation, stale/idempotent metadata, direct Storage denial, fresh-AAL2 reviewer access, and booking-owner/pending-only review-evidence checks. It also exercises checkout-created housekeeping evidence after the task reaches `needs_inspection` and an asset-linked maintenance work order. The browser harness now covers vendor document quarantine, actual ClamAV inspection, applicant/reviewer previews, information correction, archive and replacement; this browser/ClamAV scope is not accepted until exact-head CI passes. Review-evidence remains proposal-only and default-off: the current review moderation surface does not independently satisfy its fresh-AAL2 reviewer acceptance. Upload cancellation is intentionally unavailable after server submission because a timed-out private object write can be ambiguous; same-request idempotent retry and durable status are used instead. No persistent, hosted or production gate is enabled.
 
 ## Milestone F.1 — secure remote media import (accepted in isolated synthetic CI, 2027-01-01)
 

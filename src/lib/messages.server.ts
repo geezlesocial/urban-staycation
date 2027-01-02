@@ -262,7 +262,7 @@ export async function history(
   });
   if (!Array.isArray(attachmentData))
     throw new Error("Conversation attachment status is unavailable.");
-  const statusById = new Map<string, string>();
+  const statusById = new Map<string, { state: string; mimeType: string | null }>();
   for (const item of attachmentData) {
     if (
       item &&
@@ -271,14 +271,21 @@ export async function history(
       typeof item.id === "string" &&
       "lifecycle_state" in item &&
       typeof item.lifecycle_state === "string"
-    )
-      statusById.set(item.id, item.lifecycle_state);
+    ) {
+      const mimeType =
+        "actual_mime_type" in item && typeof item.actual_mime_type === "string"
+          ? item.actual_mime_type
+          : null;
+      statusById.set(item.id, { state: item.lifecycle_state, mimeType });
+    }
   }
   return rows.map((message) => {
     const attachmentId = privateAttachmentId(message.body);
+    const attachment = attachmentId ? statusById.get(attachmentId) : null;
     return {
       ...message,
-      attachmentStatus: attachmentId ? (statusById.get(attachmentId) ?? "unavailable") : null,
+      attachmentStatus: attachmentId ? (attachment?.state ?? "unavailable") : null,
+      attachmentMimeType: attachment?.mimeType ?? null,
     };
   });
 }
@@ -464,5 +471,5 @@ export async function downloadChatAttachment(
   );
   if (privateAttachmentId(message.body) !== attachmentId)
     return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
-  return privateAttachmentDownload(caller, attachmentId);
+  return privateAttachmentDownload(caller, attachmentId, "conversation");
 }

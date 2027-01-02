@@ -18,7 +18,8 @@ export type PrivateAttachmentContext =
   | "unit_task"
   | "guest_service_request"
   | "vendor_application"
-  | "vendor_review_evidence";
+  | "vendor_review_evidence"
+  | "review_evidence";
 
 type RpcResult = { data: unknown; error: { code?: string; message?: string } | null };
 type RpcClient = { rpc(name: string, args: Record<string, unknown>): Promise<RpcResult> };
@@ -60,6 +61,7 @@ type UploadTarget = {
 };
 
 type DownloadTarget = {
+  context_kind?: PrivateAttachmentContext;
   bucket_id: string;
   object_key: string;
   mime_type: PrivateAttachmentMimeType;
@@ -108,6 +110,32 @@ export function privateOperationalAttachmentsEnabled() {
     process.env["PRIVATE_OPERATIONAL_ATTACHMENTS_READY"] === "true" &&
     process.env["MANAGED_UNIT_LIFECYCLE_RPC_READY"] === "true"
   );
+}
+
+export function privateVendorDocumentsEnabled() {
+  return (
+    privateAttachmentsEnabled() &&
+    process.env["MANAGED_VENDOR_APPLICATION_RPC_READY"] === "true" &&
+    process.env["PRIVATE_VENDOR_DOCUMENTS_READY"] === "true"
+  );
+}
+
+export function privateReviewEvidenceEnabled() {
+  return (
+    privateAttachmentsEnabled() &&
+    process.env["MANAGED_REVIEW_EVIDENCE_RPC_READY"] === "true" &&
+    process.env["PRIVATE_REVIEW_EVIDENCE_READY"] === "true"
+  );
+}
+
+function privateAttachmentContextEnabled(contextKind: PrivateAttachmentContext) {
+  if (contextKind === "conversation")
+    return process.env["VITE_CHAT_ATTACHMENTS"] === "true" && privateAttachmentsEnabled();
+  if (contextKind === "unit_task" || contextKind === "guest_service_request")
+    return privateOperationalAttachmentsEnabled();
+  if (contextKind === "vendor_application") return privateVendorDocumentsEnabled();
+  if (contextKind === "review_evidence") return privateReviewEvidenceEnabled();
+  return false;
 }
 
 function createStorageFetch(key: string): typeof fetch {
@@ -228,7 +256,7 @@ function bytesMatch(actual: Uint8Array, expected: Uint8Array) {
   return actual.length === expected.length && Buffer.from(actual).equals(Buffer.from(expected));
 }
 
-export async function uploadPrivateAttachment(
+async function uploadPrivateAttachmentFromRpc(
   caller: Caller,
   input: {
     contextKind: PrivateAttachmentContext;
@@ -236,18 +264,15 @@ export async function uploadPrivateAttachment(
     idempotencyKey: string;
     file: File;
   },
+  rpcName: string,
+  rpcArgs: (
+    prepared: Awaited<ReturnType<typeof preparePrivateAttachmentBytes>>,
+    digest: string,
+  ) => Record<string, unknown>,
 ): Promise<UploadSummary> {
   const prepared = await preparePrivateAttachmentBytes(input.file);
   const digest = createHash("sha256").update(prepared.bytes).digest("hex");
-  const begin = await callerClient(caller).rpc("begin_private_attachment_upload", {
-    p_context_kind: input.contextKind,
-    p_context_id: input.contextId,
-    p_idempotency_key: input.idempotencyKey,
-    p_original_filename: prepared.filename,
-    p_expected_size: prepared.bytes.length,
-    p_expected_mime: prepared.mimeType,
-    p_expected_sha256_hex: digest,
-  });
+  const begin = await callerClient(caller).rpc(rpcName, rpcArgs(prepared, digest));
   if (begin.error) throw new Error("The parent record does not allow this attachment upload.");
   const session = parseSummary(begin.data);
   if (session.state !== "uploading") return session;
@@ -306,7 +331,108 @@ export async function uploadPrivateAttachment(
   return { ...session, state: "quarantined", version: Number(finalized.data) };
 }
 
-export async function privateAttachmentDownload(caller: Caller, attachmentId: string) {
+export async function uploadPrivateAttachment(
+  caller: Caller,
+  input: {
+    contextKind: PrivateAttachmentContext;
+    contextId: string;
+    idempotencyKey: string;
+    file: File;
+  },
+): Promise<UploadSummary> {
+  if (input.contextKind === "vendor_application" || input.contextKind === "review_evidence")
+    throw new Error("Restricted evidence requires its context-specific upload contract.");
+  return uploadPrivateAttachmentFromRpc(
+    caller,
+    input,
+    "begin_private_attachment_upload",
+    (prepared, digest) => ({
+      p_context_kind: input.contextKind,
+      p_context_id: input.contextId,
+      p_idempotency_key: input.idempotencyKey,
+      p_original_filename: prepared.filename,
+      p_expected_size: prepared.bytes.length,
+      p_expected_mime: prepared.mimeType,
+      p_expected_sha256_hex: digest,
+    }),
+  );
+}
+
+export async function uploadPrivateVendorDocument(
+  caller: Caller,
+  input: {
+    applicationId: string;
+    idempotencyKey: string;
+    file: File;
+    category: string;
+    description: string;
+  },
+): Promise<UploadSummary> {
+  if (!privateVendorDocumentsEnabled())
+    throw new Error(
+      "Private vendor documents are unavailable until their acceptance gate is open.",
+    );
+  return uploadPrivateAttachmentFromRpc(
+    caller,
+    {
+      contextKind: "vendor_application",
+      contextId: input.applicationId,
+      idempotencyKey: input.idempotencyKey,
+      file: input.file,
+    },
+    "begin_vendor_application_document_upload",
+    (prepared, digest) => ({
+      p_application: input.applicationId,
+      p_idempotency_key: input.idempotencyKey,
+      p_original_filename: prepared.filename,
+      p_expected_size: prepared.bytes.length,
+      p_expected_mime: prepared.mimeType,
+      p_expected_sha256_hex: digest,
+      p_document_category: input.category,
+      p_document_description: input.description,
+    }),
+  );
+}
+
+export async function uploadPrivateReviewEvidence(
+  caller: Caller,
+  input: {
+    reviewId: string;
+    idempotencyKey: string;
+    file: File;
+    category: string;
+    description: string;
+  },
+): Promise<UploadSummary> {
+  if (!privateReviewEvidenceEnabled())
+    throw new Error("Private review evidence is unavailable until its acceptance gate is open.");
+  return uploadPrivateAttachmentFromRpc(
+    caller,
+    {
+      contextKind: "review_evidence",
+      contextId: input.reviewId,
+      idempotencyKey: input.idempotencyKey,
+      file: input.file,
+    },
+    "begin_private_review_evidence_upload",
+    (prepared, digest) => ({
+      p_review: input.reviewId,
+      p_idempotency_key: input.idempotencyKey,
+      p_original_filename: prepared.filename,
+      p_expected_size: prepared.bytes.length,
+      p_expected_mime: prepared.mimeType,
+      p_expected_sha256_hex: digest,
+      p_evidence_category: input.category,
+      p_description: input.description,
+    }),
+  );
+}
+
+export async function privateAttachmentDownload(
+  caller: Caller,
+  attachmentId: string,
+  expectedContext?: PrivateAttachmentContext,
+) {
   if (
     !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(attachmentId)
   )
@@ -317,12 +443,25 @@ export async function privateAttachmentDownload(caller: Caller, attachmentId: st
   if (authorization.error || authorization.data !== true)
     return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
   const admin = adminClient();
-  const targetResult = await admin.rpc("private_attachment_storage_target", {
+  let targetResult = await admin.rpc("private_attachment_delivery_target", {
     p_attachment_id: attachmentId,
   });
+  if (targetResult.error || !Array.isArray(targetResult.data) || targetResult.data.length !== 1) {
+    const legacy = await admin.rpc("private_attachment_storage_target", {
+      p_attachment_id: attachmentId,
+    });
+    if (!legacy.error && Array.isArray(legacy.data) && legacy.data.length === 1) {
+      targetResult = {
+        data: [{ ...legacy.data[0], context_kind: expectedContext ?? "unit_task" }],
+        error: null,
+      };
+    }
+  }
   if (targetResult.error || !Array.isArray(targetResult.data) || targetResult.data.length !== 1)
     return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
   const target = targetResult.data[0] as DownloadTarget;
+  if (!target.context_kind || !privateAttachmentContextEnabled(target.context_kind))
+    return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
   const stored = await admin.storage.from(target.bucket_id).download(target.object_key);
   if (stored.error || !stored.data)
     return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });

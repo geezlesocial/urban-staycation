@@ -5,7 +5,8 @@ import {
   listMyVendorApplications,
   listVendorApplicationDocuments,
   listVendorReviewQueue,
-  registerVendorApplicationDocument,
+  uploadVendorApplicationDocument,
+  archiveVendorApplicationDocument,
   requestVendorApplicationInformation,
   respondVendorApplication,
   reviewVendorApplication,
@@ -47,23 +48,30 @@ export const respondVendorApplicationFn = createServerFn({ method: "POST" })
     }),
   )
   .handler(({ context, data }) => respondVendorApplication(context, data));
-export const registerVendorApplicationDocumentFn = createServerFn({ method: "POST" })
+export const uploadVendorApplicationDocumentFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator(
-    z.object({
-      applicationId,
-      objectName: z.string().min(1).max(512),
-      originalFilename: z.string().trim().min(1).max(180),
-      mimeType: z.enum(["application/pdf", "image/jpeg", "image/png", "image/webp"]),
-      sizeBytes: z
-        .number()
-        .int()
-        .min(1)
-        .max(20 * 1024 * 1024),
-      sha256Hex: z.string().regex(/^[0-9a-f]{64}$/),
+  .validator((value: FormData) => z.instanceof(FormData).parse(value))
+  .handler(({ context, data }) =>
+    uploadVendorApplicationDocument(context, {
+      applicationId: z.uuid().parse(data.get("applicationId")),
+      idempotencyKey: z.uuid().parse(data.get("idempotencyKey")),
+      file: z.instanceof(File).parse(data.get("file")),
+      category: z
+        .enum([
+          "business_registration",
+          "tax_document",
+          "insurance",
+          "property_authorization",
+          "other",
+        ])
+        .parse(data.get("category")),
+      description: z.string().trim().min(5).max(500).parse(data.get("description")),
     }),
-  )
-  .handler(({ context, data }) => registerVendorApplicationDocument(context, data));
+  );
+export const archiveVendorApplicationDocumentFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(z.object({ attachmentId: z.uuid(), expectedVersion: version }))
+  .handler(({ context, data }) => archiveVendorApplicationDocument(context, data));
 export const getVendorReviewQueue = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(({ context }) => listVendorReviewQueue(context));

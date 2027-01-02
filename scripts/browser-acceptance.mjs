@@ -785,6 +785,7 @@ try {
       "002_owner_controls.sql",
       "003_guest_arrival.sql",
       "012_hosted_access_helpers.sql",
+      "014_vendor_application_foundation.sql",
       "022_guest_stay_change_requests.sql",
       "023_transactional_staff_stay_operations.sql",
       "025_housekeeping_maintenance_operations.sql",
@@ -803,6 +804,7 @@ try {
       "043_video_external_embedding.sql",
       "044_private_attachment_lifecycle.sql",
       "045_clamav_inspection_and_operational_attachments.sql",
+      "046_vendor_application_private_documents.sql",
     ]) {
       await database.unsafe(
         readFileSync(new URL("../docs/managed-proposals/" + proposal, import.meta.url), "utf8"),
@@ -811,7 +813,9 @@ try {
     await database`update public.private_attachment_settings
       set enabled=true,operational_contexts_enabled=true where singleton`;
     await database`update public.private_attachment_policies set enabled=true
-      where context_kind in ('unit_task','guest_service_request')`;
+      where context_kind in ('unit_task','guest_service_request','vendor_application')`;
+    await database`update public.private_attachment_settings
+      set vendor_documents_enabled=true where singleton`;
   }
   await database`notify pgrst,'reload schema'`;
   log(hardenedContract ? "hardened proposed database contract loaded" : "baseline database loaded");
@@ -963,6 +967,10 @@ try {
         PRIVATE_ATTACHMENTS_ALLOW_SYNTHETIC_KEY_REUSE: "true",
         PRIVATE_ATTACHMENTS_SCANNER_READY: hardenedContract ? "true" : "false",
         PRIVATE_OPERATIONAL_ATTACHMENTS_READY: hardenedContract ? "true" : "false",
+        MANAGED_VENDOR_APPLICATION_RPC_READY: hardenedContract ? "true" : "false",
+        PRIVATE_VENDOR_DOCUMENTS_READY: hardenedContract ? "true" : "false",
+        MANAGED_REVIEW_EVIDENCE_RPC_READY: "false",
+        PRIVATE_REVIEW_EVIDENCE_READY: "false",
         MANAGED_UNIT_OPERATIONS_RPC_READY: hardenedContract ? "true" : "false",
         MANAGED_UNIT_LIFECYCLE_RPC_READY: hardenedContract ? "true" : "false",
         MANAGED_UNIT_ADVANCED_OPERATIONS_READY: hardenedContract ? "true" : "false",
@@ -1610,9 +1618,13 @@ try {
       await panel.goto(path);
       if (path === "/admin/vendor-applications") {
         await panel.getByRole("heading", { name: "Application review" }).waitFor();
-        await panel
-          .getByText(/Review is unavailable until the managed application schema/)
-          .waitFor();
+        if (hardenedContract) {
+          await panel.getByText("No open applications", { exact: true }).waitFor();
+        } else {
+          await panel
+            .getByText(/Review is unavailable until the managed application schema/)
+            .waitFor();
+        }
         continue;
       }
       await panel.locator("section:has(> header h1) > fieldset").first().waitFor();
@@ -4929,8 +4941,180 @@ try {
       const evidenceDownload = manager.page.waitForEvent("download");
       await workOrderAttachments.getByRole("button", { name: "Download" }).click();
       assert.equal(await (await evidenceDownload).failure(), null);
+      step = "vendor application document ownership, AAL2 review and actual ClamAV delivery";
+      await guest.goto("/account/vendor-application");
+      await guest.getByLabel("Registered business name").fill("Synthetic G3 Business Ltd");
+      await guest.getByLabel("Public business name").fill("Synthetic G3 Stay");
+      await guest.getByLabel("Country code").fill("SG");
+      await guest
+        .getByLabel("Business and accommodation overview")
+        .fill("Synthetic accommodation application used only in disposable browser acceptance.");
+      await guest.getByRole("button", { name: "Submit for review" }).click();
+      await guest
+        .getByText("Your application was submitted for review.", { exact: true })
+        .waitFor();
+      const [vendorApplication] = await database`
+        select id,status from public.vendor_applications
+        where applicant_user_id=${customer.userId} and display_name='Synthetic G3 Stay'
+      `;
+      assert(vendorApplication && vendorApplication.status === "under_review");
+      const vendorDocumentFilename = "synthetic-vendor-registration.png";
+      await guest
+        .getByLabel("Description for the review team")
+        .fill("Synthetic registration image for disposable acceptance.");
+      await guest.getByLabel("Add or replace a document").setInputFiles({
+        name: vendorDocumentFilename,
+        mimeType: "image/png",
+        buffer: onePixelPng(45, 120, 80),
+      });
+      const applicantDocumentRegion = guest.getByRole("list", {
+        name: "Private application documents",
+      });
+      await applicantDocumentRegion.getByText(vendorDocumentFilename, { exact: true }).waitFor();
+      let [vendorDocument] = await database`
+        select id,lifecycle_state,object_key,sha256_hex,version
+        from public.private_attachments where context_kind='vendor_application'
+          and context_id=${vendorApplication.id} and created_by=${customer.userId}
+        order by created_at desc limit 1
+      `;
+      assert(vendorDocument && vendorDocument.lifecycle_state === "quarantined");
+      const vendorApplicantClient = createClient(API_URL, ANON_KEY, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      assert.equal(
+        (await vendorApplicantClient.auth.signInWithPassword(customer.credentials)).error,
+        null,
+      );
+      assert(
+        (
+          await vendorApplicantClient.storage
+            .from("private-attachments")
+            .download(vendorDocument.object_key)
+        ).error,
+        "vendor applicants must not read private objects directly from Storage",
+      );
+      const foreignApplicantClient = createClient(API_URL, ANON_KEY, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      assert.equal(
+        (await foreignApplicantClient.auth.signInWithPassword(other.credentials)).error,
+        null,
+      );
+      const foreignMetadata = await foreignApplicantClient.rpc("list_private_attachments", {
+        p_context_kind: "vendor_application",
+        p_context_id: vendorApplication.id,
+      });
+      assert(foreignMetadata.error, "an unrelated applicant cannot list vendor document metadata");
+      const foreignToken = (await foreignApplicantClient.auth.getSession()).data.session
+        ?.access_token;
+      assert(foreignToken);
+      const foreignDelivery = await fetch(
+        `${baseURL}/api/private-attachments/${vendorDocument.id}`,
+        {
+          headers: { Authorization: `Bearer ${foreignToken}` },
+          cache: "no-store",
+          redirect: "error",
+        },
+      );
+      assert.equal(foreignDelivery.status, 404);
+      const vendorScanner = runPrivateAttachmentInspection({
+        url: API_URL,
+        serviceRoleKey: SERVICE_ROLE_KEY,
+      });
+      assert.match(vendorScanner, /worker: available\s*$/u);
+      [vendorDocument] = await database`
+        select id,lifecycle_state,object_key,sha256_hex,version,inspection_engine,inspected_sha256_hex
+        from public.private_attachments where id=${vendorDocument.id}
+      `;
+      assert.equal(vendorDocument.lifecycle_state, "available");
+      assert.equal(vendorDocument.inspection_engine, "clamav");
+      assert.equal(vendorDocument.inspected_sha256_hex, vendorDocument.sha256_hex);
+      await guest.reload();
+      const applicantPreview = guest.getByRole("list", { name: "Private application documents" });
+      await applicantPreview.getByRole("button", { name: "Preview", exact: true }).click();
+      await applicantPreview
+        .getByRole("img", { name: /Private application document preview/ })
+        .waitFor();
+
+      await manager.page.goto("/admin/vendor-applications");
+      const vendorReviewCard = manager.page
+        .locator("article")
+        .filter({ hasText: "Synthetic G3 Stay" })
+        .first();
+      await vendorReviewCard.waitFor();
+      await vendorReviewCard.getByRole("button", { name: "Load private documents" }).click();
+      await vendorReviewCard.getByText(vendorDocumentFilename, { exact: false }).waitFor();
+      await vendorReviewCard.getByRole("button", { name: "Preview", exact: true }).click();
+      await manager.page.getByRole("img", { name: /Private vendor document preview/ }).waitFor();
+      const requestCorrection = "Please provide a clearer synthetic registration image.";
+      await vendorReviewCard.getByLabel("Request more information").fill(requestCorrection);
+      await vendorReviewCard.getByRole("button", { name: "Request information" }).click();
+      await manager.page.getByText("Information request recorded.", { exact: true }).waitFor();
+      await guest.reload();
+      await guest.getByText(requestCorrection, { exact: true }).waitFor();
+      await guest.getByLabel("Your response").fill("A corrected synthetic image will be supplied.");
+      await guest.getByRole("button", { name: "Send response" }).click();
+      await guest
+        .getByText("Your information was sent to the review team.", { exact: true })
+        .waitFor();
+      await guest.getByRole("button", { name: "Archive", exact: true }).click();
+      await guest
+        .getByLabel("Description for the review team")
+        .fill("Replacement synthetic registration for disposable acceptance.");
+      const replacementFilename = "synthetic-vendor-registration-replacement.png";
+      await guest.getByLabel("Add or replace a document").setInputFiles({
+        name: replacementFilename,
+        mimeType: "image/png",
+        buffer: onePixelPng(100, 65, 180),
+      });
+      await guest
+        .getByRole("list", { name: "Private application documents" })
+        .getByText(replacementFilename, { exact: true })
+        .waitFor();
+      let [replacementDocument] = await database`
+        select id,lifecycle_state,object_key,sha256_hex
+        from public.private_attachments where context_kind='vendor_application'
+          and context_id=${vendorApplication.id} and created_by=${customer.userId}
+        order by created_at desc limit 1
+      `;
+      assert(replacementDocument && replacementDocument.lifecycle_state === "quarantined");
+      const replacementScanner = runPrivateAttachmentInspection({
+        url: API_URL,
+        serviceRoleKey: SERVICE_ROLE_KEY,
+      });
+      assert.match(replacementScanner, /worker: available\s*$/u);
+      [replacementDocument] = await database`
+        select id,lifecycle_state,sha256_hex,inspection_engine,inspected_sha256_hex
+        from public.private_attachments where id=${replacementDocument.id}
+      `;
+      assert.equal(replacementDocument.lifecycle_state, "available");
+      assert.equal(replacementDocument.inspection_engine, "clamav");
+      assert.equal(replacementDocument.inspected_sha256_hex, replacementDocument.sha256_hex);
+      await guest.reload();
+      await guest
+        .getByRole("list", { name: "Private application documents" })
+        .getByText("archived", { exact: false })
+        .waitFor();
+      await manager.page.reload();
+      const refreshedReviewCard = manager.page
+        .locator("article")
+        .filter({ hasText: "Synthetic G3 Stay" })
+        .first();
+      await refreshedReviewCard.waitFor();
+      await refreshedReviewCard.getByRole("button", { name: "Load private documents" }).click();
+      await refreshedReviewCard.getByText(replacementFilename, { exact: false }).waitFor();
+      assert(
+        (
+          await vendorApplicantClient.storage
+            .from("private-attachments")
+            .download(vendorDocument.object_key)
+        ).error,
+        "archived vendor evidence stays inaccessible through direct Storage",
+      );
+      await vendorApplicantClient.auth.signOut({ scope: "local" });
+      await foreignApplicantClient.auth.signOut({ scope: "local" });
       log(
-        "guest and work-order private evidence passed quarantine, actual ClamAV, scoped delivery and UI preview/download",
+        "guest and work-order evidence passed quarantine, actual ClamAV, scoped delivery and UI preview/download; vendor evidence passed applicant isolation, AAL2 review, correction, archive and replacement",
       );
     }
     await guest.goto("/booking/" + hold.reference);

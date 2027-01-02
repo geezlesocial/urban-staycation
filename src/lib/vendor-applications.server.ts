@@ -1,6 +1,10 @@
 import type { Caller } from "./access.server";
 import { staffRole } from "./access.server";
 import { currentPolicy } from "./policy.server";
+import {
+  privateVendorDocumentsEnabled,
+  uploadPrivateVendorDocument,
+} from "./private-attachments.server";
 
 export type VendorApplication = {
   id: string;
@@ -22,11 +26,14 @@ export type VendorApplication = {
 export type VendorDocument = {
   id: string;
   application_id: string;
-  object_name: string;
   original_filename: string;
-  mime_type: string;
-  size_bytes: number;
-  uploaded_at: string;
+  mime_type: string | null;
+  size_bytes: number | null;
+  lifecycle_state: string;
+  version: number;
+  category: string | null;
+  description: string | null;
+  created_at: string;
 };
 type VendorError = { code?: string; message?: string } | null;
 type VendorResult = { data: unknown; error: VendorError };
@@ -62,7 +69,12 @@ async function manager(caller: Caller) {
   return true;
 }
 export async function listMyVendorApplications(caller: Caller) {
-  if (!ready()) return { ready: false as const, applications: [] as VendorApplication[] };
+  if (!ready())
+    return {
+      ready: false as const,
+      documentsReady: false as const,
+      applications: [] as VendorApplication[],
+    };
   const result = await client(caller)
     .from("vendor_applications")
     .select(
@@ -71,21 +83,60 @@ export async function listMyVendorApplications(caller: Caller) {
     .eq("applicant_user_id", caller.userId)
     .order("submitted_at", { ascending: false });
   if (result.error) throw new Error("Vendor applications are temporarily unavailable.");
-  return { ready: true as const, applications: (result.data ?? []) as VendorApplication[] };
+  return {
+    ready: true as const,
+    documentsReady: privateVendorDocumentsEnabled(),
+    applications: (result.data ?? []) as VendorApplication[],
+  };
 }
 export async function listVendorApplicationDocuments(caller: Caller, applicationId: string) {
-  if (!ready()) return [] as VendorDocument[];
-  const result = await client(caller)
-    .from("vendor_application_documents")
-    .select("id,application_id,object_name,original_filename,mime_type,size_bytes,uploaded_at")
-    .eq("application_id", applicationId)
-    .order("uploaded_at", { ascending: false });
+  if (!ready() || !privateVendorDocumentsEnabled()) return [] as VendorDocument[];
+  const result = await client(caller).rpc("list_private_attachments", {
+    p_context_kind: "vendor_application",
+    p_context_id: applicationId,
+  });
   if (result.error) throw new Error("Private application documents are temporarily unavailable.");
-  return (result.data ?? []) as VendorDocument[];
+  if (!Array.isArray(result.data)) throw new Error("Private document metadata is invalid.");
+  return result.data.map((value) => {
+    if (!value || typeof value !== "object")
+      throw new Error("Private document metadata is invalid.");
+    const row = value as Record<string, unknown>;
+    if (
+      typeof row["id"] !== "string" ||
+      row["context_kind"] !== "vendor_application" ||
+      row["context_id"] !== applicationId ||
+      typeof row["original_filename"] !== "string" ||
+      typeof row["lifecycle_state"] !== "string" ||
+      typeof row["version"] !== "number" ||
+      typeof row["created_at"] !== "string"
+    )
+      throw new Error("Private document metadata is invalid.");
+    const size = row["actual_size_bytes"];
+    return {
+      id: row["id"],
+      application_id: applicationId,
+      original_filename: row["original_filename"],
+      mime_type: typeof row["actual_mime_type"] === "string" ? row["actual_mime_type"] : null,
+      size_bytes:
+        typeof size === "number" || (typeof size === "string" && /^\d+$/u.test(size))
+          ? Number(size)
+          : null,
+      lifecycle_state: row["lifecycle_state"],
+      version: row["version"],
+      category: typeof row["document_category"] === "string" ? row["document_category"] : null,
+      description:
+        typeof row["document_description"] === "string" ? row["document_description"] : null,
+      created_at: row["created_at"],
+    };
+  });
 }
 export async function listVendorReviewQueue(caller: Caller) {
   if (!(await manager(caller)))
-    return { ready: false as const, applications: [] as VendorApplication[] };
+    return {
+      ready: false as const,
+      documentsReady: false as const,
+      applications: [] as VendorApplication[],
+    };
   const result = await client(caller)
     .from("vendor_applications")
     .select(
@@ -93,7 +144,11 @@ export async function listVendorReviewQueue(caller: Caller) {
     )
     .order("submitted_at", { ascending: false });
   if (result.error) throw new Error("Vendor review queue is temporarily unavailable.");
-  return { ready: true as const, applications: (result.data ?? []) as VendorApplication[] };
+  return {
+    ready: true as const,
+    documentsReady: privateVendorDocumentsEnabled(),
+    applications: (result.data ?? []) as VendorApplication[],
+  };
 }
 async function rpc(caller: Caller, name: string, args: Record<string, unknown>) {
   if (!ready()) throw new Error("Vendor applications are not enabled for this environment.");
@@ -149,26 +204,34 @@ export async function respondVendorApplication(
     ),
   };
 }
-export async function registerVendorApplicationDocument(
+export async function uploadVendorApplicationDocument(
   caller: Caller,
   input: {
     applicationId: string;
-    objectName: string;
-    originalFilename: string;
-    mimeType: string;
-    sizeBytes: number;
-    sha256Hex: string;
+    idempotencyKey: string;
+    file: File;
+    category: string;
+    description: string;
   },
 ) {
-  const data = await rpc(caller, "register_vendor_application_document", {
-    p_application: input.applicationId,
-    p_object_name: input.objectName,
-    p_original_filename: input.originalFilename,
-    p_mime_type: input.mimeType,
-    p_size_bytes: input.sizeBytes,
-    p_sha256_hex: input.sha256Hex,
+  if (!ready()) throw new Error("Vendor applications are not enabled for this environment.");
+  const result = await uploadPrivateVendorDocument(caller, input);
+  return { id: result.id, state: result.state, version: result.version };
+}
+export async function archiveVendorApplicationDocument(
+  caller: Caller,
+  input: { attachmentId: string; expectedVersion: number },
+) {
+  if (!ready() || !privateVendorDocumentsEnabled())
+    throw new Error("Private vendor documents are unavailable for this environment.");
+  const result = await client(caller).rpc("archive_private_attachment", {
+    p_attachment_id: input.attachmentId,
+    p_expected_version: input.expectedVersion,
+    p_reason: "business_request",
   });
-  return { id: String(data) };
+  if (result.error || typeof result.data !== "number")
+    throw new Error("The document changed or is not authorized for archive.");
+  return { version: result.data };
 }
 export async function requestVendorApplicationInformation(
   caller: Caller,

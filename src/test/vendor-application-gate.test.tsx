@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/vendor-applications.functions", () => ({
   getMyVendorApplications: vi.fn(),
   getMyVendorApplicationDocuments: vi.fn(),
-  registerVendorApplicationDocumentFn: vi.fn(),
+  uploadVendorApplicationDocumentFn: vi.fn(),
+  archiveVendorApplicationDocumentFn: vi.fn(),
   respondVendorApplicationFn: vi.fn(),
   submitVendorApplicationFn: vi.fn(),
   withdrawVendorApplicationFn: vi.fn(),
@@ -14,7 +15,7 @@ vi.mock("@/lib/vendor-applications.functions", () => ({
 }));
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
-    storage: { from: () => ({ createSignedUrl: vi.fn(), upload: vi.fn(), remove: vi.fn() }) },
+    auth: { getSession: vi.fn() },
   },
 }));
 
@@ -24,8 +25,16 @@ import { getMyVendorApplications, getVendorReviewQueue } from "@/lib/vendor-appl
 
 describe("vendor application feature gate", () => {
   beforeEach(() => {
-    vi.mocked(getMyVendorApplications).mockResolvedValue({ ready: false, applications: [] });
-    vi.mocked(getVendorReviewQueue).mockResolvedValue({ ready: false, applications: [] });
+    vi.mocked(getMyVendorApplications).mockResolvedValue({
+      ready: false,
+      documentsReady: false,
+      applications: [],
+    });
+    vi.mocked(getVendorReviewQueue).mockResolvedValue({
+      ready: false,
+      documentsReady: false,
+      applications: [],
+    });
   });
 
   it("does not expose an applicant form while managed backend readiness is off", async () => {

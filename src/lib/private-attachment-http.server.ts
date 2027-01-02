@@ -3,7 +3,10 @@ import type { Database } from "@/integrations/supabase/types";
 import { downloadChatAttachment } from "./messages.server";
 import {
   privateAttachmentDownload,
+  privateAttachmentsEnabled,
   privateOperationalAttachmentsEnabled,
+  privateReviewEvidenceEnabled,
+  privateVendorDocumentsEnabled,
 } from "./private-attachments.server";
 
 function notFound() {
@@ -43,8 +46,16 @@ export async function privateConversationAttachmentResponse(
   }
 }
 
-export async function privateOperationalAttachmentResponse(request: Request, attachmentId: string) {
-  if (!privateOperationalAttachmentsEnabled()) return notFound();
+export async function privateAttachmentResponse(request: Request, attachmentId: string) {
+  if (
+    !privateAttachmentsEnabled() ||
+    !(
+      privateOperationalAttachmentsEnabled() ||
+      privateVendorDocumentsEnabled() ||
+      privateReviewEvidenceEnabled()
+    )
+  )
+    return notFound();
   const authorization = request.headers.get("authorization");
   const token = authorization?.match(/^Bearer ([A-Za-z0-9._~-]+)$/)?.[1];
   const url = process.env["SUPABASE_URL"];

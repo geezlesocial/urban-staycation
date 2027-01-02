@@ -6,9 +6,9 @@ Proposal 045 extends Proposal 044. Actual ClamAV 1.5.5 and pinned Bubblewrap 0.9
 
 Scanning is defense in depth, not a guarantee that content is harmless. The local `flock` limits concurrency on one worker host only; persistent deployments need an explicit cross-host replica limit and separately reviewed worker credential, storage, retention and monitoring controls.
 
-## Milestone G.3 — communication, vendor documents and restricted evidence (implementation in progress)
+## Milestone G.3 — communication, vendor documents and restricted evidence (local implementation verified; exact-head CI pending)
 
-G.3 reuses the accepted private catalog and scanner. Vendor application document lifecycle, private review-moderation evidence and category-specific housekeeping/equipment/inspection parent coverage are not yet accepted. Persistent, hosted and production gates remain closed.
+Proposal 046 reuses the accepted private catalog and inspection worker. Its disposable PostgreSQL acceptance covers restricted vendor document metadata, applicant-only access, direct Storage denial, fresh-AAL2 review, idempotency, and booking-owner/pending-only review-evidence access. A checkout-created housekeeping task is advanced to `needs_inspection` before evidence is attached; an asset-linked maintenance task is also covered. Browser acceptance is prepared for actual ClamAV inspection, applicant/reviewer preview, information correction, archive and replacement, but remains unaccepted until exact-head CI passes. Review evidence stays default-off because the existing moderation path has not passed fresh-AAL2 UI acceptance. Persistent, hosted and production gates remain closed.
 
 ## Milestone G.1 — private conversation attachments (accepted in isolated synthetic CI, 2027-01-01)
 
@@ -78,7 +78,7 @@ hosted or Codespace database was changed.
 
 ## Milestone C centralized media-library delta — 2026-12-30
 
-The protected `/admin/media` page reads CMS/property image metadata and durable usage references from the Proposal 011/036 catalog, with bounded search/filter/pagination and signed private previews. CMS assets are reused within CMS contexts; property and unit media remain scoped to their owning property. Proposal 036 remains unapplied outside disposable CI. F.1 remote imports and named G.2 restricted attachment paths are accepted in isolated synthetic CI; complete provider byte accounting and additional G.3 evidence contexts remain incomplete. E.2 private processing is accepted only in isolated synthetic CI under Proposal 040; persistent/hosted activation and production remain NO-GO.
+The protected `/admin/media` page reads CMS/property image metadata and durable usage references from the Proposal 011/036 catalog, with bounded search/filter/pagination and signed private previews. CMS assets are reused within CMS contexts; property and unit media remain scoped to their owning property. Proposal 036 remains unapplied outside disposable CI. F.1 remote imports and G.2 named restricted attachment paths are accepted in isolated synthetic CI. G.3 vendor document database tests pass locally; actual scanner/browser acceptance remains pending exact-head CI. E.2 private processing is accepted only in isolated synthetic CI under Proposal 040; persistent/hosted activation and production remain NO-GO.
 
 ## Milestone C.2 centralized media library — image acceptance passed
 

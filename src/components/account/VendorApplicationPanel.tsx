@@ -1,25 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FileText, LoaderCircle, UploadCloud } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
 import {
+  archiveVendorApplicationDocumentFn,
   getMyVendorApplicationDocuments,
   getMyVendorApplications,
-  registerVendorApplicationDocumentFn,
   respondVendorApplicationFn,
   submitVendorApplicationFn,
+  uploadVendorApplicationDocumentFn,
   withdrawVendorApplicationFn,
 } from "@/lib/vendor-applications.functions";
+import {
+  fetchAuthorizedPrivateAttachment,
+  savePrivateAttachment,
+} from "@/lib/private-attachment-client";
 import type { VendorApplication, VendorDocument } from "@/lib/vendor-applications.server";
 
 type ApplicationState = Awaited<ReturnType<typeof getMyVendorApplications>>;
 const openStatuses = new Set(["under_review", "needs_information"]);
 
-async function checksum(file: File) {
-  const bytes = await file.arrayBuffer();
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-function formatSize(size: number) {
+function formatSize(size: number | null) {
+  if (size === null) return "Size pending inspection";
   if (size < 1024) return size + " B";
   if (size < 1024 * 1024) return Math.ceil(size / 1024) + " KB";
   return (size / (1024 * 1024)).toFixed(1) + " MB";
@@ -37,7 +37,11 @@ export function VendorApplicationPanel() {
   const [description, setDescription] = useState("");
   const [response, setResponse] = useState("");
   const [documentError, setDocumentError] = useState("");
+  const [documentCategory, setDocumentCategory] = useState("business_registration");
+  const [documentDescription, setDocumentDescription] = useState("");
+  const [preview, setPreview] = useState<{ url: string; filename: string } | null>(null);
   const submissionKey = useRef<string | null>(null);
+  const documentKey = useRef<{ fingerprint: string; key: string } | null>(null);
   const current = useMemo(
     () => state?.applications.find((application) => openStatuses.has(application.status)) ?? null,
     [state],
@@ -60,6 +64,12 @@ export function VendorApplicationPanel() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+  useEffect(
+    () => () => {
+      if (preview) URL.revokeObjectURL(preview.url);
+    },
+    [preview],
+  );
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -129,31 +139,39 @@ export function VendorApplicationPanel() {
     setBusy(true);
     setDocumentError("");
     try {
-      if (file.size < 1 || file.size > 20 * 1024 * 1024)
-        throw new Error("Choose a document no larger than 20 MB.");
+      if (file.size < 1 || file.size > 10 * 1024 * 1024)
+        throw new Error("Choose a document no larger than 10 MB.");
       if (!["application/pdf", "image/jpeg", "image/png", "image/webp"].includes(file.type))
         throw new Error("Choose a PDF, JPEG, PNG, or WebP document.");
-      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-140) || "document";
-      const objectName = application.id + "/" + crypto.randomUUID() + "/" + safeName;
-      const { error: uploadError } = await supabase.storage
-        .from("vendor-application-documents")
-        .upload(objectName, file, { contentType: file.type, upsert: false });
-      if (uploadError) throw new Error("The private document upload was denied or failed.");
-      try {
-        await registerVendorApplicationDocumentFn({
-          data: {
-            applicationId: application.id,
-            objectName,
-            originalFilename: file.name.slice(0, 180),
-            mimeType: file.type as "application/pdf" | "image/jpeg" | "image/png" | "image/webp",
-            sizeBytes: file.size,
-            sha256Hex: await checksum(file),
-          },
-        });
-      } catch (error) {
-        await supabase.storage.from("vendor-application-documents").remove([objectName]);
-        throw error;
-      }
+      if (documentDescription.trim().length < 5)
+        throw new Error("Add a short description for the review team.");
+      const digest = new Uint8Array(
+        await crypto.subtle.digest("SHA-256", await file.arrayBuffer()),
+      );
+      const fileDigest = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+      const fingerprint = [
+        application.id,
+        file.name,
+        file.type,
+        String(file.size),
+        String(file.lastModified),
+        fileDigest,
+        documentCategory,
+        documentDescription.trim(),
+      ].join(":");
+      const priorKey = documentKey.current;
+      const idempotencyKey =
+        priorKey?.fingerprint === fingerprint ? priorKey.key : crypto.randomUUID();
+      documentKey.current = { fingerprint, key: idempotencyKey };
+      const form = new FormData();
+      form.set("applicationId", application.id);
+      form.set("idempotencyKey", idempotencyKey);
+      form.set("file", file);
+      form.set("category", documentCategory);
+      form.set("description", documentDescription.trim());
+      await uploadVendorApplicationDocumentFn({ data: form });
+      documentKey.current = null;
+      setDocumentDescription("");
       setDocuments(
         await getMyVendorApplicationDocuments({ data: { applicationId: application.id } }),
       );
@@ -165,14 +183,33 @@ export function VendorApplicationPanel() {
   }
   async function openDocument(document: VendorDocument) {
     setDocumentError("");
-    const { data, error } = await supabase.storage
-      .from("vendor-application-documents")
-      .createSignedUrl(document.object_name, 60);
-    if (error || !data?.signedUrl) {
+    try {
+      const blob = await fetchAuthorizedPrivateAttachment(document.id);
+      if (blob.type.startsWith("image/")) {
+        setPreview((previous) => {
+          if (previous) URL.revokeObjectURL(previous.url);
+          return { url: URL.createObjectURL(blob), filename: document.original_filename };
+        });
+      } else {
+        savePrivateAttachment(blob, document.original_filename);
+      }
+    } catch {
       setDocumentError("This private document is not available to your account.");
-      return;
     }
-    window.open(data.signedUrl, "_blank", "noopener,noreferrer");
+  }
+  async function archiveDocument(document: VendorDocument) {
+    try {
+      await archiveVendorApplicationDocumentFn({
+        data: { attachmentId: document.id, expectedVersion: document.version },
+      });
+      setDocuments(
+        await getMyVendorApplicationDocuments({ data: { applicationId: document.application_id } }),
+      );
+    } catch (error) {
+      setDocumentError(
+        error instanceof Error ? error.message : "The document could not be archived.",
+      );
+    }
   }
 
   if (loading)
@@ -262,37 +299,133 @@ export function VendorApplicationPanel() {
           {openStatuses.has(current.status) && (
             <div className="mt-5 grid gap-3">
               <h3 className="font-semibold">Private supporting documents</h3>
-              <p className="text-sm text-muted-foreground">
-                PDF, JPEG, PNG, or WebP; up to 20 MB. Only you and verified reviewers can access
-                these files.
-              </p>
-              <label className="flex w-fit min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-4 text-sm font-semibold focus-within:outline focus-within:outline-2 focus-within:outline-primary">
-                <UploadCloud aria-hidden="true" className="h-4 w-4" />
-                Add a document
-                <input
-                  type="file"
-                  accept=".pdf,image/jpeg,image/png,image/webp"
-                  className="sr-only"
-                  disabled={busy}
-                  onChange={(event) => {
-                    const file = event.currentTarget.files?.[0];
-                    if (file) void upload(current, file);
-                    event.currentTarget.value = "";
-                  }}
-                />
-              </label>
-              {documents.map((document) => (
-                <button
-                  key={document.id}
-                  type="button"
-                  onClick={() => void openDocument(document)}
-                  className="flex min-h-10 items-center gap-2 text-left text-sm text-primary underline"
-                >
-                  <FileText aria-hidden="true" className="h-4 w-4" />
-                  {document.original_filename}{" "}
-                  <span className="text-muted-foreground">({formatSize(document.size_bytes)})</span>
-                </button>
-              ))}
+              {state.documentsReady ? (
+                <>
+                  <p className="text-sm text-muted-foreground">
+                    PDF, JPEG, PNG, or WebP; up to 10 MB. Files stay private and quarantined until
+                    inspection succeeds. Only you and AAL2-verified application reviewers can access
+                    them.
+                  </p>
+                  <label className="grid max-w-xl gap-1 text-sm font-medium">
+                    Document category
+                    <select
+                      value={documentCategory}
+                      disabled={busy}
+                      onChange={(event) => setDocumentCategory(event.target.value)}
+                      className="min-h-11 rounded-lg border bg-background px-3"
+                    >
+                      <option value="business_registration">Business registration</option>
+                      <option value="tax_document">Tax document</option>
+                      <option value="insurance">Insurance</option>
+                      <option value="property_authorization">Property authorization</option>
+                      <option value="other">Other</option>
+                    </select>
+                  </label>
+                  <label className="grid max-w-xl gap-1 text-sm font-medium">
+                    Description for the review team
+                    <textarea
+                      value={documentDescription}
+                      onChange={(event) => setDocumentDescription(event.target.value)}
+                      maxLength={500}
+                      minLength={5}
+                      rows={3}
+                      disabled={busy}
+                      className="rounded-lg border bg-background p-3"
+                    />
+                  </label>
+                  <label className="flex w-fit min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-4 text-sm font-semibold focus-within:outline focus-within:outline-2 focus-within:outline-primary">
+                    <UploadCloud aria-hidden="true" className="h-4 w-4" />
+                    Add or replace a document
+                    <input
+                      type="file"
+                      accept=".pdf,image/jpeg,image/png,image/webp"
+                      capture="environment"
+                      className="sr-only"
+                      disabled={busy || documentDescription.trim().length < 5}
+                      onChange={(event) => {
+                        const file = event.currentTarget.files?.[0];
+                        if (file) void upload(current, file);
+                        event.currentTarget.value = "";
+                      }}
+                    />
+                  </label>
+                  {busy && (
+                    <p role="status" className="text-sm text-muted-foreground">
+                      Uploading, verifying stored bytes, and placing the document in quarantine…
+                    </p>
+                  )}
+                  <ul className="grid gap-2" aria-label="Private application documents">
+                    {documents.map((document) => (
+                      <li
+                        key={document.id}
+                        className="flex flex-col gap-2 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <div className="min-w-0">
+                          <p className="break-all text-sm font-medium">
+                            <FileText aria-hidden="true" className="mr-2 inline h-4 w-4" />
+                            {document.original_filename}
+                          </p>
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            {document.category?.replaceAll("_", " ")} ·{" "}
+                            {document.lifecycle_state.replaceAll("_", " ")} ·{" "}
+                            {formatSize(document.size_bytes)}
+                          </p>
+                          {document.description && (
+                            <p className="mt-1 text-sm">{document.description}</p>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {document.lifecycle_state === "available" && (
+                            <button
+                              type="button"
+                              onClick={() => void openDocument(document)}
+                              className="min-h-10 rounded-lg border px-3 text-sm font-semibold"
+                            >
+                              {document.mime_type?.startsWith("image/") ? "Preview" : "Download"}
+                            </button>
+                          )}
+                          {!["archived", "retention_restricted", "uploading"].includes(
+                            document.lifecycle_state,
+                          ) && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void archiveDocument(document)}
+                              className="min-h-10 rounded-lg border px-3 text-sm"
+                            >
+                              Archive
+                            </button>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                  {preview && (
+                    <figure className="space-y-2 rounded-lg border p-3">
+                      <img
+                        src={preview.url}
+                        alt={`Private application document preview: ${preview.filename}`}
+                        className="max-h-80 max-w-full rounded object-contain"
+                      />
+                      <figcaption className="flex items-center justify-between gap-3 text-sm">
+                        <span className="break-all">{preview.filename}</span>
+                        <button
+                          type="button"
+                          onClick={() => setPreview(null)}
+                          className="min-h-10 rounded-lg border px-3"
+                        >
+                          Close preview
+                        </button>
+                      </figcaption>
+                    </figure>
+                  )}
+                </>
+              ) : (
+                <p role="status" className="rounded-lg border bg-muted/40 p-3 text-sm">
+                  Private document management remains closed until its managed schema, scanner,
+                  credential and authorization acceptance gates are approved.
+                </p>
+              )}
               {documentError && (
                 <p role="alert" className="text-sm text-destructive">
                   {documentError}
