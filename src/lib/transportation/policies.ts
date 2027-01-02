@@ -30,8 +30,8 @@ export function assessCancellation(input: Readonly<{
     return { ok: false, reason: "invalid_time" };
   }
   if (input.requestedAtMs >= input.pickupAtMs) return { ok: false, reason: "service_already_started" };
-  const remainingMinutes = (input.pickupAtMs - input.requestedAtMs) / 60_000;
-  const amountMinor = remainingMinutes > policy.freeCancellationCutoffMinutes
+  const remainingMs = BigInt(input.pickupAtMs) - BigInt(input.requestedAtMs);
+  const amountMinor = remainingMs > BigInt(policy.freeCancellationCutoffMinutes) * 60_000n
     ? policy.feeBeforeCutoffMinor
     : policy.feeAtOrAfterCutoffMinor;
   return { ok: true, policyVersion: input.policyVersion, fee: { currency: policy.currency, amountMinor } };
@@ -69,7 +69,8 @@ export function assessReschedule(input: Readonly<{
   if (!Number.isSafeInteger(input.rescheduleCutoffMinutes) || input.rescheduleCutoffMinutes < 0) {
     return { ok: false, reason: "invalid_cutoff" };
   }
-  if (input.currentPickupAtMs - input.nowMs <= input.rescheduleCutoffMinutes * 60_000) {
+  if (input.proposedInterval.startMs <= input.nowMs) return { ok: false, reason: "invalid_time" };
+  if (BigInt(input.currentPickupAtMs) - BigInt(input.nowMs) <= BigInt(input.rescheduleCutoffMinutes) * 60_000n) {
     return { ok: false, reason: "cutoff_passed" };
   }
   if (!input.quoteReference?.trim()) return { ok: false, reason: "missing_quote" };
@@ -92,6 +93,14 @@ export type NoShowAssessment =
       reason: "invalid_window" | "invalid_time" | "arrival_unverified" | "arrival_outside_window" | "grace_period_not_elapsed";
     }>;
 
+function graceDeadline(baseMs: number, gracePeriodMinutes: number): number | undefined {
+  if (!Number.isSafeInteger(baseMs) || !Number.isSafeInteger(gracePeriodMinutes) || gracePeriodMinutes < 0) return undefined;
+  const deadline = BigInt(baseMs) + BigInt(gracePeriodMinutes) * 60_000n;
+  return deadline < BigInt(Number.MIN_SAFE_INTEGER) || deadline > BigInt(Number.MAX_SAFE_INTEGER)
+    ? undefined
+    : Number(deadline);
+}
+
 /** Waiting/no-show clocks are tied to the agreed window and a verified, in-window arrival. */
 export function assessCustomerNoShow(input: Readonly<{
   pickupWindow: TimeInterval;
@@ -109,7 +118,8 @@ export function assessCustomerNoShow(input: Readonly<{
       input.verifiedDriverPresenceAtMs > input.pickupWindow.endMs) {
     return { eligible: false, reason: "arrival_outside_window" };
   }
-  const eligibleAt = Math.max(input.pickupWindow.endMs, input.verifiedDriverPresenceAtMs) + input.gracePeriodMinutes * 60_000;
+  const eligibleAt = graceDeadline(Math.max(input.pickupWindow.endMs, input.verifiedDriverPresenceAtMs), input.gracePeriodMinutes);
+  if (eligibleAt === undefined) return { eligible: false, reason: "invalid_time" };
   if (input.nowMs < eligibleAt) return { eligible: false, reason: "grace_period_not_elapsed" };
   return { eligible: true, assessedAtMs: eligibleAt };
 }
@@ -125,7 +135,8 @@ export function assessDriverNoShow(input: Readonly<{
     return { eligible: false, reason: "invalid_time" };
   }
   if (input.verifiedDriverPresenceAtMs !== null) return { eligible: false, reason: "arrival_unverified" };
-  const eligibleAt = input.pickupWindow.endMs + input.gracePeriodMinutes * 60_000;
+  const eligibleAt = graceDeadline(input.pickupWindow.endMs, input.gracePeriodMinutes);
+  if (eligibleAt === undefined) return { eligible: false, reason: "invalid_time" };
   if (input.nowMs < eligibleAt) return { eligible: false, reason: "grace_period_not_elapsed" };
   return { eligible: true, assessedAtMs: eligibleAt };
 }
@@ -151,5 +162,5 @@ export function hasRescheduleIntervalConflict(
   proposed: TimeInterval,
   occupied: readonly TimeInterval[],
 ): boolean {
-  return occupied.some((interval) => intervalsOverlap(proposed, interval));
+  return !isValidInterval(proposed) || occupied.some((interval) => !isValidInterval(interval) || intervalsOverlap(proposed, interval));
 }

@@ -12,6 +12,7 @@ import {
   evaluateEligibility,
   evaluateFleetAssignment,
   findAllocationConflicts,
+  hasRescheduleIntervalConflict,
   intervalsOverlap,
   reservationHoldState,
   resolveLocalDateTime,
@@ -56,14 +57,33 @@ function booking(overrides: Partial<TransportationBooking> = {}): Transportation
     disputeState: "none",
     offeredDriverId: "driver-1",
     assignedDriverId: null,
+    offeredFleetId: null,
+    assignedFleetId: null,
+    offeredVehicleId: null,
+    offeredVehicleOwnerUserId: null,
+    allocatedVehicleId: null,
+    allocatedVehicleOwnerUserId: null,
+    offerExpiresAtMs: null,
     acceptedByUserId: null,
     acceptedAmountMinor: null,
     acceptedCurrency: null,
     holdExpiresAtMs: null,
+    paymentDeadlineMs: null,
+    paymentAttemptId: null,
+    paymentStartedAtMs: null,
     pickupWindowStartMs: now + 24 * hour,
     pickupWindowEndMs: now + 24 * hour + 30 * minute,
+    preparationWindowOpensAtMs: now + 23 * hour,
+    dispatchWindowOpensAtMs: now + 23 * hour + 55 * minute,
+    serviceWindowStartMs: now + 24 * hour,
+    serviceWindowEndMs: now + 27 * hour,
     verifiedDriverArrivalAtMs: null,
     verifiedDriverPresenceAtMs: null,
+    actualDriverDepartedAtMs: null,
+    passengerVerificationReference: null,
+    passengerVerifiedAtMs: null,
+    actualServiceStartedAtMs: null,
+    actualServiceCompletedAtMs: null,
     version: 1,
     ...overrides,
   };
@@ -78,27 +98,53 @@ function event(
   return { eventId, expectedVersion: current.version, action, actor };
 }
 
-const customer = { kind: "customer", userId: "customer-user-1" } as const;
-const driver = { kind: "driver", driverId: "driver-1", userId: "driver-user-1" } as const;
-const system = { kind: "system", userId: "worker-1" } as const;
-const verifier = { kind: "payment_verifier", userId: "payment-worker-1" } as const;
+const actorContext = {
+  contextSource: "verified_server_context",
+  contextVerifiedAtMs: now - hour,
+  contextExpiresAtMs: now + 72 * hour,
+  membershipRevision: "membership-rev-1",
+  authorizedBookingIds: ["transport-booking-1"],
+} as const;
+const customer = { ...actorContext, kind: "customer", userId: "customer-user-1" } as const;
+const driver = { ...actorContext, kind: "driver", driverId: "driver-1", userId: "driver-user-1" } as const;
+const system = { ...actorContext, kind: "system", userId: "worker-1" } as const;
+const verifier = { ...actorContext, kind: "payment_verifier", userId: "payment-worker-1" } as const;
 
 function acceptedBooking(mode: "on_demand" | "prebook" = "prebook"): TransportationBooking {
   let current = booking({ mode });
   const request = applyBookingEvent(current, event(current, "submit_request", customer), { nowMs: now });
   if (request.kind !== "applied") throw new Error("Fixture request transition failed.");
   current = request.booking;
-  const offered = applyBookingEvent(current, event(current, "offer_to_provider", system), { nowMs: now });
+  const offered = applyBookingEvent(current, event(current, "offer_to_provider", system), {
+    nowMs: now, offerExpiresAtMs: now + 5 * minute,
+  });
   if (offered.kind !== "applied") throw new Error("Fixture offer transition failed.");
   current = offered.booking;
   const accepted = applyBookingEvent(
     current,
     event(current, "provider_accept", driver),
     { nowMs: now + 1, holdResourcesAtomicallyReserved: true, holdExpiresAtMs: now + 20 * minute,
+      paymentDeadlineMs: now + 10 * minute, allocatedDriverId: "driver-1", allocatedFleetId: null,
+      allocatedVehicleId: "vehicle-1", allocatedVehicleOwnerUserId: null,
       acceptedQuoteAmountMinor: 2_500, acceptedQuoteCurrency: "PHP" },
   );
   if (accepted.kind !== "applied") throw new Error("Fixture acceptance transition failed.");
   return accepted.booking;
+}
+
+function confirmedBooking(): TransportationBooking {
+  const accepted = acceptedBooking();
+  const started = applyBookingEvent(accepted, event(accepted, "payment_started", customer), {
+    nowMs: now + 2, paymentAttemptId: "payment-attempt-1",
+  });
+  if (started.kind !== "applied") throw new Error("Fixture payment start failed.");
+  const confirmed = applyBookingEvent(started.booking, event(started.booking, "payment_verified", verifier), {
+    nowMs: now + 3, paymentProviderEventVerified: true, verifiedPaymentEventId: "payment-event-1",
+    verifiedPaymentBookingId: started.booking.id, verifiedPaymentAttemptId: "payment-attempt-1",
+    verifiedPaymentAtMs: now + 3, verifiedPaymentAmountMinor: 2_500, verifiedPaymentCurrency: "PHP",
+  });
+  if (confirmed.kind !== "applied") throw new Error("Fixture payment confirmation failed.");
+  return confirmed.booking;
 }
 
 describe("transportation catalog contracts", () => {
@@ -248,6 +294,34 @@ describe("half-open availability and reservation holds", () => {
     expect(result.ok && result.conflicts.map((item) => item.resourceKind)).toEqual(["driver"]);
   });
 
+  it("detects conflicts among requested itinerary legs while allowing adjacent legs", () => {
+    const first = { resourceKind: "vehicle" as const, resourceId: "vehicle-1",
+      interval: { startMs: hour, endMs: 2 * hour }, bufferBeforeMs: 0, bufferAfterMs: 0 };
+    const overlapping = { ...first, interval: { startMs: 90 * minute, endMs: 3 * hour } };
+    const adjacent = { ...first, interval: { startMs: 2 * hour, endMs: 3 * hour } };
+    const overlapResult = findAllocationConflicts({ requested: [first, overlapping], existing: [], nowMs: now });
+    expect(overlapResult.ok && overlapResult.conflicts).toMatchObject([
+      { source: "requested", resourceKind: "vehicle", resourceId: "vehicle-1", state: "requested" },
+    ]);
+    const adjacentResult = findAllocationConflicts({ requested: [first, adjacent], existing: [], nowMs: now });
+    expect(adjacentResult.ok && adjacentResult.conflicts).toHaveLength(0);
+  });
+
+  it("blocks maintenance and driver rest allocations as unavailable resource intervals", () => {
+    const requested = [{ resourceKind: "vehicle" as const, resourceId: "vehicle-1",
+      interval: { startMs: hour, endMs: 2 * hour }, bufferBeforeMs: 0, bufferAfterMs: 0 }];
+    const maintenance = [{ resourceKind: "vehicle" as const, resourceId: "vehicle-1",
+      interval: { startMs: 90 * minute, endMs: 150 * minute }, bufferBeforeMs: 0, bufferAfterMs: 0, state: "maintenance" as const }];
+    const rest = [{ resourceKind: "driver" as const, resourceId: "driver-1",
+      interval: { startMs: 90 * minute, endMs: 150 * minute }, bufferBeforeMs: 0, bufferAfterMs: 0, state: "rest" as const }];
+    const vehicleResult = findAllocationConflicts({ requested, existing: maintenance, nowMs: now });
+    const driverResult = findAllocationConflicts({
+      requested: [{ ...requested[0]!, resourceKind: "driver", resourceId: "driver-1" }], existing: rest, nowMs: now,
+    });
+    expect(vehicleResult.ok && vehicleResult.conflicts[0]?.state).toBe("maintenance");
+    expect(driverResult.ok && driverResult.conflicts[0]?.state).toBe("rest");
+  });
+
   it("ignores expired holds but blocks a hold with an unknown expiration", () => {
     const requested = [{ resourceKind: "vehicle" as const, resourceId: "vehicle-1", interval: { startMs: hour, endMs: 2 * hour }, bufferBeforeMs: 0, bufferAfterMs: 0 }];
     const expired = [{ resourceKind: "vehicle" as const, resourceId: "vehicle-1", interval: { startMs: hour, endMs: 2 * hour }, bufferBeforeMs: 0, bufferAfterMs: 0, state: "hold" as const, holdExpiresAtMs: now }];
@@ -290,6 +364,8 @@ describe("driver and vehicle eligibility for the complete scheduled interval", (
   const interval = { startMs: now, endMs: now + 4 * hour };
   const vehicle = {
     vehicleId: "vehicle-1",
+    ownerUserId: "vehicle-owner-1",
+    fleetId: null,
     status: "approved" as const,
     category: "sedan" as const,
     serviceRegions: ["manila"],
@@ -364,7 +440,26 @@ describe("driver and vehicle eligibility for the complete scheduled interval", (
     expect(evaluateEligibility({
       fulfillment: "self_drive", serviceCategory: "self_drive", serviceRegionId: "manila",
       interval, passengerCount: 1, luggageCount: 0, vehicle: selfDriveVehicle,
+      selfDriveProvider: { kind: "vehicle_owner", userId: "vehicle-owner-1", ownedVehicleIds: ["vehicle-1"] },
     })).toEqual([]);
+    expect(evaluateEligibility({
+      fulfillment: "self_drive", serviceCategory: "self_drive", serviceRegionId: "manila",
+      interval, passengerCount: 1, luggageCount: 0, vehicle: selfDriveVehicle,
+      selfDriveProvider: { kind: "vehicle_owner", userId: "other-owner", ownedVehicleIds: ["vehicle-1"] },
+    })).toContain("self_drive_provider_not_authorized");
+    const fleetVehicle = { ...selfDriveVehicle, fleetId: "fleet-1", ownerUserId: null };
+    expect(evaluateEligibility({
+      fulfillment: "self_drive", serviceCategory: "self_drive", serviceRegionId: "manila",
+      interval, passengerCount: 1, luggageCount: 0, vehicle: fleetVehicle,
+      selfDriveProvider: { kind: "fleet_operator", userId: "operator-1", fleetId: "fleet-1",
+        activeFleetMembership: true, assignedVehicleIds: ["vehicle-1"] },
+    })).toEqual([]);
+    expect(evaluateEligibility({
+      fulfillment: "self_drive", serviceCategory: "self_drive", serviceRegionId: "manila",
+      interval, passengerCount: 1, luggageCount: 0, vehicle: fleetVehicle,
+      selfDriveProvider: { kind: "fleet_operator", userId: "operator-1", fleetId: "fleet-1",
+        activeFleetMembership: false, assignedVehicleIds: ["vehicle-1"] },
+    })).toContain("self_drive_provider_not_authorized");
   });
 
   it("rejects a fulfillment model outside the category contract", () => {
@@ -507,7 +602,9 @@ describe("acceptance-before-payment booking lifecycle", () => {
     });
     const requested = applyBookingEvent(current, event(current, "submit_request", customer), { nowMs: now });
     if (requested.kind !== "applied") throw new Error("Expected request transition.");
-    const offered = applyBookingEvent(requested.booking, event(requested.booking, "offer_to_provider", system), { nowMs: now });
+    const offered = applyBookingEvent(requested.booking, event(requested.booking, "offer_to_provider", system), {
+      nowMs: now, offerExpiresAtMs: now + 5 * minute,
+    });
     if (offered.kind !== "applied") throw new Error("Expected offer transition.");
     expect(applyBookingEvent(offered.booking, event(offered.booking, "provider_accept", driver), {
       nowMs: now, holdResourcesAtomicallyReserved: false, holdExpiresAtMs: now + minute,
@@ -520,29 +617,73 @@ describe("acceptance-before-payment booking lifecycle", () => {
     const request = applyBookingEvent(current, event(current, "submit_request", customer), { nowMs: now });
     if (request.kind !== "applied") throw new Error("Expected request transition.");
     current = request.booking;
-    const offer = applyBookingEvent(current, event(current, "offer_to_provider", system), { nowMs: now });
+    const offer = applyBookingEvent(current, event(current, "offer_to_provider", system), {
+      nowMs: now, offerExpiresAtMs: now + 5 * minute,
+    });
     if (offer.kind !== "applied") throw new Error("Expected offer transition.");
     const result = applyBookingEvent(offer.booking, event(offer.booking, "provider_accept", {
-      kind: "driver", driverId: "unrelated-driver", userId: "unrelated-user",
+      ...actorContext, kind: "driver", driverId: "unrelated-driver", userId: "unrelated-user",
     }), { nowMs: now, holdResourcesAtomicallyReserved: true, holdExpiresAtMs: now + minute });
     expect(result).toMatchObject({ kind: "rejected", reason: "unauthorized_actor" });
   });
 
+  it("expires provider offers explicitly and rejects acceptance at the exclusive deadline", () => {
+    const request = applyBookingEvent(booking(), event(booking(), "submit_request", customer), { nowMs: now });
+    if (request.kind !== "applied") throw new Error("Expected request transition.");
+    const offered = applyBookingEvent(request.booking, event(request.booking, "offer_to_provider", system), {
+      nowMs: now, offerExpiresAtMs: now + 2 * minute,
+    });
+    if (offered.kind !== "applied") throw new Error("Expected offer transition.");
+    expect(applyBookingEvent(offered.booking, event(offered.booking, "provider_accept", driver), {
+      nowMs: now + 2 * minute, holdResourcesAtomicallyReserved: true, holdExpiresAtMs: now + 10 * minute,
+      paymentDeadlineMs: now + 8 * minute, allocatedDriverId: "driver-1", allocatedVehicleId: "vehicle-1",
+      acceptedQuoteAmountMinor: 2_500, acceptedQuoteCurrency: "PHP",
+    })).toMatchObject({ kind: "rejected", reason: "offer_expired" });
+    expect(applyBookingEvent(offered.booking, event(offered.booking, "expire_request", system), {
+      nowMs: now + minute,
+    })).toMatchObject({ kind: "rejected", reason: "invalid_state_transition" });
+    expect(applyBookingEvent(offered.booking, event(offered.booking, "expire_request", system), {
+      nowMs: now + 2 * minute,
+    })).toMatchObject({ kind: "applied", booking: { state: "request_expired" } });
+  });
+
+  it("rejects expired and malformed provider offer deadlines", () => {
+    const request = applyBookingEvent(booking(), event(booking(), "submit_request", customer), { nowMs: now });
+    if (request.kind !== "applied") throw new Error("Expected request transition.");
+    expect(applyBookingEvent(request.booking, event(request.booking, "offer_to_provider", system), {
+      nowMs: now, offerExpiresAtMs: now,
+    })).toMatchObject({ kind: "rejected", reason: "offer_deadline_invalid" });
+    expect(applyBookingEvent(request.booking, event(request.booking, "offer_to_provider", system), {
+      nowMs: now, offerExpiresAtMs: request.booking.pickupWindowStartMs + 1,
+    })).toMatchObject({ kind: "rejected", reason: "offer_deadline_invalid" });
+  });
+
   it("requires verified payment and a still-live hold to confirm", () => {
     let current = acceptedBooking();
-    const started = applyBookingEvent(current, event(current, "payment_started", customer), { nowMs: now + 2 });
+    expect(applyBookingEvent(current, event(current, "payment_started", customer), {
+      nowMs: now + 10 * minute, paymentAttemptId: "checkout-too-late",
+    })).toMatchObject({ kind: "rejected", reason: "payment_deadline_expired" });
+    expect(applyBookingEvent(current, event(current, "payment_started", customer), {
+      nowMs: now + 2,
+    })).toMatchObject({ kind: "rejected", reason: "payment_attempt_required" });
+    const started = applyBookingEvent(current, event(current, "payment_started", customer), {
+      nowMs: now + 2, paymentAttemptId: "payment-attempt-1",
+    });
     if (started.kind !== "applied") throw new Error("Expected payment start.");
     current = started.booking;
     expect(applyBookingEvent(current, event(current, "payment_verified", verifier), {
       nowMs: now + 3, paymentProviderEventVerified: false, verifiedPaymentEventId: "evt-1",
+      verifiedPaymentBookingId: current.id, verifiedPaymentAttemptId: "payment-attempt-1", verifiedPaymentAtMs: now + 3,
       verifiedPaymentAmountMinor: 2_500, verifiedPaymentCurrency: "PHP",
     })).toMatchObject({ kind: "rejected", reason: "verified_payment_required" });
     expect(applyBookingEvent(current, event(current, "payment_verified", verifier), {
       nowMs: now + 3, paymentProviderEventVerified: true, verifiedPaymentEventId: "evt-wrong-amount",
+      verifiedPaymentBookingId: current.id, verifiedPaymentAttemptId: "payment-attempt-1", verifiedPaymentAtMs: now + 3,
       verifiedPaymentAmountMinor: 2_499, verifiedPaymentCurrency: "PHP",
     })).toMatchObject({ kind: "rejected", reason: "payment_mismatch" });
     const confirmed = applyBookingEvent(current, event(current, "payment_verified", verifier), {
       nowMs: now + 3, paymentProviderEventVerified: true, verifiedPaymentEventId: "evt-1",
+      verifiedPaymentBookingId: current.id, verifiedPaymentAttemptId: "payment-attempt-1", verifiedPaymentAtMs: now + 3,
       verifiedPaymentAmountMinor: 2_500, verifiedPaymentCurrency: "PHP",
     });
     expect(confirmed.kind === "applied" && confirmed.booking.state).toBe("confirmed");
@@ -551,10 +692,13 @@ describe("acceptance-before-payment booking lifecycle", () => {
 
   it("rejects late provider success after a hold expires", () => {
     const current = acceptedBooking();
-    const started = applyBookingEvent(current, event(current, "payment_started", customer), { nowMs: now + 2 });
+    const started = applyBookingEvent(current, event(current, "payment_started", customer), {
+      nowMs: now + 2, paymentAttemptId: "payment-attempt-1",
+    });
     if (started.kind !== "applied") throw new Error("Expected payment start.");
     expect(applyBookingEvent(started.booking, event(started.booking, "payment_verified", verifier), {
       nowMs: now + 21 * minute, paymentProviderEventVerified: true, verifiedPaymentEventId: "late-event",
+      verifiedPaymentBookingId: started.booking.id, verifiedPaymentAttemptId: "payment-attempt-1", verifiedPaymentAtMs: now + 3,
       verifiedPaymentAmountMinor: 2_500, verifiedPaymentCurrency: "PHP",
     })).toMatchObject({ kind: "rejected", reason: "resource_hold_expired" });
   });
@@ -565,25 +709,171 @@ describe("acceptance-before-payment booking lifecycle", () => {
       .toMatchObject({ kind: "rejected", reason: "stale_booking_version" });
     expect(applyBookingEvent(current, { eventId: "seen", expectedVersion: 7, action: "offer_to_provider", actor: system }, { nowMs: now }, ["seen"]))
       .toMatchObject({ kind: "duplicate", booking: current });
+    expect(applyBookingEvent(current, { eventId: "seen", expectedVersion: 7, action: "offer_to_provider",
+      actor: { ...actorContext, kind: "customer", userId: "unrelated-user" } }, { nowMs: now }, ["seen"]))
+      .toMatchObject({ kind: "rejected", reason: "unauthorized_actor" });
   });
 
-  it("supports authorized self-drive operator acceptance without assigning a driver", () => {
-    let current = booking({ fulfillment: "self_drive", offeredDriverId: null });
+  it("requires a current server context scoped to the booking for every mutation", () => {
+    const current = booking();
+    expect(applyBookingEvent(current, event(current, "submit_request", {
+      ...customer, contextExpiresAtMs: now,
+    }), { nowMs: now })).toMatchObject({ kind: "rejected", reason: "unauthorized_actor" });
+    expect(applyBookingEvent(current, event(current, "submit_request", {
+      ...customer, authorizedBookingIds: [],
+    }), { nowMs: now })).toMatchObject({ kind: "rejected", reason: "unauthorized_actor" });
+  });
+
+  it("rejects payment events for another booking or an older checkout attempt", () => {
+    const accepted = acceptedBooking();
+    const started = applyBookingEvent(accepted, event(accepted, "payment_started", customer), {
+      nowMs: now + 2, paymentAttemptId: "payment-attempt-new",
+    });
+    if (started.kind !== "applied") throw new Error("Expected payment start.");
+    const stale = {
+      nowMs: now + 3, paymentProviderEventVerified: true, verifiedPaymentEventId: "stale-event",
+      verifiedPaymentBookingId: "different-booking", verifiedPaymentAttemptId: "payment-attempt-old",
+      verifiedPaymentAtMs: now + 3, verifiedPaymentAmountMinor: 2_500, verifiedPaymentCurrency: "PHP",
+    };
+    expect(applyBookingEvent(started.booking, event(started.booking, "payment_verified", verifier), stale))
+      .toMatchObject({ kind: "rejected", reason: "stale_payment_event" });
+  });
+
+  it("binds self-drive acceptance and fulfillment to the exact owner, booking, and allocated vehicle", () => {
+    let current = booking({ fulfillment: "self_drive", offeredDriverId: null, offeredVehicleId: "rental-vehicle-1",
+      offeredVehicleOwnerUserId: "vehicle-owner-1" });
     const request = applyBookingEvent(current, event(current, "submit_request", customer), { nowMs: now });
     if (request.kind !== "applied") throw new Error("Expected request transition.");
-    const offered = applyBookingEvent(request.booking, event(request.booking, "offer_to_provider", system), { nowMs: now });
+    const offered = applyBookingEvent(request.booking, event(request.booking, "offer_to_provider", system), {
+      nowMs: now, offerExpiresAtMs: now + 5 * minute,
+    });
     if (offered.kind !== "applied") throw new Error("Expected offer transition.");
+    const unrelatedOwner = { ...actorContext, kind: "vehicle_owner" as const, userId: "unrelated-owner",
+      ownedVehicleIds: ["rental-vehicle-1"] };
+    expect(applyBookingEvent(offered.booking, event(offered.booking, "provider_accept", unrelatedOwner), {
+      nowMs: now + 1, holdResourcesAtomicallyReserved: true, holdExpiresAtMs: now + 20 * minute,
+      paymentDeadlineMs: now + 10 * minute, allocatedDriverId: null, allocatedFleetId: null,
+      allocatedVehicleId: "rental-vehicle-1", allocatedVehicleOwnerUserId: "unrelated-owner",
+      acceptedQuoteAmountMinor: 2_500, acceptedQuoteCurrency: "PHP",
+    })).toMatchObject({ kind: "rejected", reason: "unauthorized_actor" });
+    const owner = { ...actorContext, kind: "vehicle_owner" as const, userId: "vehicle-owner-1",
+      ownedVehicleIds: ["rental-vehicle-1"] };
     const accepted = applyBookingEvent(offered.booking, event(offered.booking, "provider_accept", {
-      kind: "vehicle_owner", userId: "vehicle-owner-1",
-    }), { nowMs: now, holdResourcesAtomicallyReserved: true, holdExpiresAtMs: now + minute,
+      ...owner,
+    }), { nowMs: now + 1, holdResourcesAtomicallyReserved: true, holdExpiresAtMs: now + 20 * minute,
+      paymentDeadlineMs: now + 10 * minute, allocatedDriverId: null, allocatedFleetId: null,
+      allocatedVehicleId: "rental-vehicle-1", allocatedVehicleOwnerUserId: owner.userId,
       acceptedQuoteAmountMinor: 2_500, acceptedQuoteCurrency: "PHP" });
     expect(accepted.kind === "applied" && accepted.booking.assignedDriverId).toBe(null);
+    if (accepted.kind !== "applied") return;
+    const started = applyBookingEvent(accepted.booking, event(accepted.booking, "payment_started", customer), {
+      nowMs: now + 2, paymentAttemptId: "self-drive-attempt",
+    });
+    if (started.kind !== "applied") throw new Error("Expected self-drive payment start.");
+    const paid = applyBookingEvent(started.booking, event(started.booking, "payment_verified", verifier), {
+      nowMs: now + 3, paymentProviderEventVerified: true, verifiedPaymentEventId: "self-drive-event",
+      verifiedPaymentBookingId: started.booking.id, verifiedPaymentAttemptId: "self-drive-attempt",
+      verifiedPaymentAtMs: now + 3, verifiedPaymentAmountMinor: 2_500, verifiedPaymentCurrency: "PHP",
+    });
+    if (paid.kind !== "applied") throw new Error("Expected self-drive confirmation.");
+    expect(applyBookingEvent(paid.booking, event(paid.booking, "cancel_by_provider", unrelatedOwner), {
+      nowMs: now + 4,
+    })).toMatchObject({ kind: "rejected", reason: "unauthorized_actor" });
+    const prepared = applyBookingEvent(paid.booking, event(paid.booking, "begin_preparation", owner), {
+      nowMs: paid.booking.preparationWindowOpensAtMs,
+    });
+    expect(prepared.kind === "applied" && prepared.booking.state).toBe("driver_preparing");
+  });
+
+  it("rejects an unrelated fleet operator on acceptance, cancellation, start, and completion", () => {
+    const fleetBooking = booking({ fulfillment: "self_drive", offeredDriverId: null, offeredFleetId: "fleet-1",
+      offeredVehicleId: "fleet-car-1" });
+    const requested = applyBookingEvent(fleetBooking, event(fleetBooking, "submit_request", customer), { nowMs: now });
+    if (requested.kind !== "applied") throw new Error("Expected request transition.");
+    const offered = applyBookingEvent(requested.booking, event(requested.booking, "offer_to_provider", system), {
+      nowMs: now, offerExpiresAtMs: now + 5 * minute,
+    });
+    if (offered.kind !== "applied") throw new Error("Expected offer transition.");
+    const fleetOperator = { ...actorContext, kind: "fleet_operator" as const, fleetId: "fleet-1", userId: "operator-1",
+      activeFleetIds: ["fleet-1"], vehicleIds: ["fleet-car-1"] };
+    const otherOperator = { ...actorContext, kind: "fleet_operator" as const, fleetId: "fleet-2", userId: "operator-2",
+      activeFleetIds: ["fleet-2"], vehicleIds: ["fleet-car-1"] };
+    const allocation = {
+      nowMs: now + 1, holdResourcesAtomicallyReserved: true, holdExpiresAtMs: now + 20 * minute,
+      paymentDeadlineMs: now + 10 * minute, allocatedDriverId: null, allocatedFleetId: "fleet-1",
+      allocatedVehicleId: "fleet-car-1", allocatedVehicleOwnerUserId: null,
+      acceptedQuoteAmountMinor: 2_500, acceptedQuoteCurrency: "PHP",
+    };
+    expect(applyBookingEvent(offered.booking, event(offered.booking, "provider_accept", otherOperator), allocation))
+      .toMatchObject({ kind: "rejected", reason: "unauthorized_actor" });
+    const accepted = applyBookingEvent(offered.booking, event(offered.booking, "provider_accept", fleetOperator), allocation);
+    if (accepted.kind !== "applied") throw new Error("Expected fleet acceptance.");
+    const confirmed = { ...accepted.booking, state: "confirmed" as const };
+    expect(applyBookingEvent(confirmed, event(confirmed, "cancel_by_provider", otherOperator), { nowMs: now + 2 }))
+      .toMatchObject({ kind: "rejected", reason: "unauthorized_actor" });
+    const passengerVerified = { ...confirmed, state: "passenger_verified" as const,
+      passengerVerificationReference: "passenger-check-1", passengerVerifiedAtMs: confirmed.serviceWindowStartMs };
+    expect(applyBookingEvent(passengerVerified, event(passengerVerified, "start_trip", otherOperator), {
+      nowMs: passengerVerified.serviceWindowStartMs,
+    })).toMatchObject({ kind: "rejected", reason: "unauthorized_actor" });
+    const tripStarted = { ...passengerVerified, state: "trip_started" as const,
+      actualServiceStartedAtMs: passengerVerified.serviceWindowStartMs };
+    expect(applyBookingEvent(tripStarted, event(tripStarted, "complete_trip", otherOperator), {
+      nowMs: tripStarted.serviceWindowStartMs + minute,
+    })).toMatchObject({ kind: "rejected", reason: "unauthorized_actor" });
+  });
+
+  it("requires passenger evidence and enforces preparation, dispatch, and actual service windows", () => {
+    const confirmed = confirmedBooking();
+    expect(applyBookingEvent(confirmed, event(confirmed, "begin_preparation", driver), {
+      nowMs: confirmed.preparationWindowOpensAtMs - 1,
+    })).toMatchObject({ kind: "rejected", reason: "preparation_window_not_open" });
+    const prepared = applyBookingEvent(confirmed, event(confirmed, "begin_preparation", driver), {
+      nowMs: confirmed.preparationWindowOpensAtMs,
+    });
+    if (prepared.kind !== "applied") throw new Error("Expected preparation transition.");
+    expect(applyBookingEvent(prepared.booking, event(prepared.booking, "driver_departed", driver), {
+      nowMs: prepared.booking.dispatchWindowOpensAtMs - 1,
+    })).toMatchObject({ kind: "rejected", reason: "dispatch_window_not_open" });
+    const departed = applyBookingEvent(prepared.booking, event(prepared.booking, "driver_departed", driver), {
+      nowMs: prepared.booking.dispatchWindowOpensAtMs,
+    });
+    if (departed.kind !== "applied") throw new Error("Expected dispatch transition.");
+    const arrived = applyBookingEvent(departed.booking, event(departed.booking, "driver_arrived", driver), {
+      nowMs: departed.booking.serviceWindowStartMs, providerArrivalVerified: true,
+    });
+    if (arrived.kind !== "applied") throw new Error("Expected arrival transition.");
+    expect(applyBookingEvent(arrived.booking, event(arrived.booking, "verify_passenger", driver), {
+      nowMs: arrived.booking.serviceWindowStartMs,
+    })).toMatchObject({ kind: "rejected", reason: "passenger_verification_required" });
+    const verified = applyBookingEvent(arrived.booking, event(arrived.booking, "verify_passenger", driver), {
+      nowMs: arrived.booking.serviceWindowStartMs, passengerIdentityVerified: true,
+      verifiedPassengerUserId: arrived.booking.customerUserId, passengerVerificationReference: "verification-ref-1",
+    });
+    if (verified.kind !== "applied") throw new Error("Expected passenger verification.");
+    expect(applyBookingEvent(verified.booking, event(verified.booking, "start_trip", driver), {
+      nowMs: verified.booking.serviceWindowStartMs - 1,
+    })).toMatchObject({ kind: "rejected", reason: "service_window_not_open" });
+    const started = applyBookingEvent(verified.booking, event(verified.booking, "start_trip", driver), {
+      nowMs: verified.booking.serviceWindowStartMs,
+    });
+    if (started.kind !== "applied") throw new Error("Expected service start.");
+    expect(applyBookingEvent(started.booking, event(started.booking, "complete_trip", driver), {
+      nowMs: started.booking.serviceWindowEndMs + 1,
+    })).toMatchObject({ kind: "rejected", reason: "service_window_not_open" });
+    const completed = applyBookingEvent(started.booking, event(started.booking, "complete_trip", driver), {
+      nowMs: started.booking.serviceWindowEndMs,
+    });
+    expect(completed.kind === "applied" && completed.booking.actualServiceStartedAtMs)
+      .toBe(started.booking.serviceWindowStartMs);
+    expect(completed.kind === "applied" && completed.booking.actualServiceCompletedAtMs)
+      .toBe(started.booking.serviceWindowEndMs);
   });
 
   it("keeps dispute status separate from fulfillment status", () => {
     const completed = booking({ state: "trip_completed", disputeState: "none" });
     expect(applyBookingEvent(completed, event(completed, "open_dispute", {
-      kind: "customer", userId: "unrelated-customer",
+      ...actorContext, kind: "customer", userId: "unrelated-customer",
     }), { nowMs: now })).toMatchObject({ kind: "rejected", reason: "unauthorized_actor" });
     const result = applyBookingEvent(completed, event(completed, "open_dispute", customer), { nowMs: now });
     expect(result.kind === "applied" && result.booking.state).toBe("trip_completed");
@@ -637,6 +927,15 @@ describe("cancellation, rescheduling, waiting, and no-show policies", () => {
       ok: false, reason: "resource_conflict",
     });
     expect(assessReschedule({ ...input, quoteReference: null })).toMatchObject({ ok: false, reason: "missing_quote" });
+    expect(assessReschedule({ ...input, proposedInterval: { startMs: now, endMs: now + hour } }))
+      .toMatchObject({ ok: false, reason: "invalid_time" });
+    expect(hasRescheduleIntervalConflict({ startMs: now + hour, endMs: now + 2 * hour }, [
+      { startMs: now + 90 * minute, endMs: now + 3 * hour },
+    ])).toBe(true);
+    expect(hasRescheduleIntervalConflict({ startMs: now + hour, endMs: now + 2 * hour }, [
+      { startMs: now + 3 * hour, endMs: now + 4 * hour },
+    ])).toBe(false);
+    expect(hasRescheduleIntervalConflict({ startMs: now + hour, endMs: now }, [])).toBe(true);
   });
 
   it("does not start chargeable waiting before the pickup window, including early driver arrival", () => {
@@ -690,51 +989,104 @@ describe("transportation authorization contracts", () => {
   const baseActor = {
     userId: "user-1",
     authenticated: true,
+    contextSource: "verified_server_session" as const,
+    contextVerifiedAtMs: now - minute,
+    contextExpiresAtMs: now + hour,
+    membershipRevision: "membership-rev-1",
     privilegedSessionVerified: false,
     roles: ["customer"] as const,
     customerBookingIds: ["booking-1"],
     offeredBookingIds: [],
     assignedBookingIds: [],
+    operationsBookingIds: [],
     supportBookingIds: [],
     financialBookingIds: [],
     verificationCaseIds: [],
+    ownedVehicleIds: [],
     fleetMemberships: [],
   };
 
   it("limits customer read access to their scoped booking", () => {
-    expect(authorizeTransportationCapability(baseActor, "read_booking", { bookingId: "booking-1" })).toBe(true);
-    expect(authorizeTransportationCapability(baseActor, "read_booking", { bookingId: "booking-2" })).toBe(false);
+    expect(authorizeTransportationCapability(baseActor, "read_booking", now, { bookingId: "booking-1" })).toBe(true);
+    expect(authorizeTransportationCapability(baseActor, "read_booking", now, { bookingId: "booking-2" })).toBe(false);
   });
 
-  it("does not let accommodation roles or browser-only session facts grant transport capability", () => {
-    expect(authorizeTransportationCapability({ ...baseActor, authenticated: false }, "create_booking")).toBe(false);
-    expect(authorizeTransportationCapability({ ...baseActor, roles: ["platform_owner"] }, "activate_module")).toBe(false);
-    expect(authorizeTransportationCapability({ ...baseActor, roles: ["platform_owner"], privilegedSessionVerified: true }, "activate_module")).toBe(true);
+  it("requires a fresh server-verified actor context and privileged MFA assurance", () => {
+    expect(authorizeTransportationCapability({ ...baseActor, authenticated: false }, "create_booking", now)).toBe(false);
+    expect(authorizeTransportationCapability({ ...baseActor, contextSource: "browser_claim" as never }, "create_booking", now)).toBe(false);
+    expect(authorizeTransportationCapability({ ...baseActor, contextExpiresAtMs: now }, "create_booking", now)).toBe(false);
+    expect(authorizeTransportationCapability({ ...baseActor, roles: ["platform_owner"] }, "activate_module", now)).toBe(false);
+    expect(authorizeTransportationCapability({ ...baseActor, roles: ["platform_owner"], privilegedSessionVerified: true }, "activate_module", now)).toBe(true);
   });
 
-  it("requires active membership in the booking's exact fleet", () => {
+  it("requires current membership scoped to the exact booking, fleet, and vehicle", () => {
     const fleetActor = {
       ...baseActor,
       roles: ["fleet_manager"] as const,
-      fleetMemberships: [{ fleetId: "fleet-1", role: "fleet_manager" as const, active: true }],
+      fleetMemberships: [{ fleetId: "fleet-1", role: "fleet_manager" as const, active: true,
+        bookingIds: ["booking-1"], vehicleIds: ["vehicle-1"] }],
     };
-    expect(authorizeTransportationCapability(fleetActor, "manage_fleet_booking", {
-      fleetId: "fleet-1", bookingFleetId: "fleet-1",
+    expect(authorizeTransportationCapability(fleetActor, "manage_fleet_booking", now, {
+      bookingId: "booking-1", fleetId: "fleet-1", bookingFleetId: "fleet-1", vehicleId: "vehicle-1", bookingVehicleId: "vehicle-1",
     })).toBe(true);
-    expect(authorizeTransportationCapability(fleetActor, "manage_fleet_booking", {
-      fleetId: "fleet-1", bookingFleetId: "fleet-2",
+    expect(authorizeTransportationCapability(fleetActor, "manage_fleet_booking", now, {
+      bookingId: "booking-1", fleetId: "fleet-1", bookingFleetId: "fleet-2", vehicleId: "vehicle-1", bookingVehicleId: "vehicle-1",
+    })).toBe(false);
+    expect(authorizeTransportationCapability(fleetActor, "manage_fleet_booking", now, {
+      bookingId: "booking-2", fleetId: "fleet-1", bookingFleetId: "fleet-1", vehicleId: "vehicle-1", bookingVehicleId: "vehicle-1",
     })).toBe(false);
     expect(authorizeTransportationCapability({ ...fleetActor, fleetMemberships: [{
-      fleetId: "fleet-1", role: "fleet_manager", active: false,
-    }] }, "manage_fleet_booking", { fleetId: "fleet-1", bookingFleetId: "fleet-1" })).toBe(false);
+      fleetId: "fleet-1", role: "fleet_manager", active: false, bookingIds: ["booking-1"], vehicleIds: ["vehicle-1"],
+    }] }, "manage_fleet_booking", now, {
+      bookingId: "booking-1", fleetId: "fleet-1", bookingFleetId: "fleet-1", vehicleId: "vehicle-1", bookingVehicleId: "vehicle-1",
+    })).toBe(false);
+  });
+
+  it("binds self-drive owner and fleet capabilities to the actual allocated vehicle", () => {
+    const owner = { ...baseActor, roles: ["vehicle_owner"] as const, offeredBookingIds: ["booking-1"],
+      assignedBookingIds: ["booking-1"], ownedVehicleIds: ["rental-vehicle-1"] };
+    const ownerScope = { bookingId: "booking-1", vehicleId: "rental-vehicle-1", bookingVehicleId: "rental-vehicle-1",
+      bookingVehicleOwnerUserId: "user-1", bookingProviderUserId: "user-1", bookingMode: "prebook" as const };
+    expect(authorizeTransportationCapability(owner, "accept_offer", now, ownerScope)).toBe(true);
+    expect(authorizeTransportationCapability({ ...owner, ownedVehicleIds: ["other-vehicle"] }, "manage_provider_booking", now, ownerScope)).toBe(false);
+    expect(authorizeTransportationCapability({ ...owner, userId: "unrelated-owner" }, "manage_provider_booking", now, ownerScope)).toBe(false);
+
+    const fleet = { ...baseActor, roles: ["dispatcher"] as const, offeredBookingIds: ["booking-1"],
+      assignedBookingIds: ["booking-1"], fleetMemberships: [{ fleetId: "fleet-1", role: "dispatcher" as const,
+        active: true, bookingIds: ["booking-1"], vehicleIds: ["rental-vehicle-1"] }] };
+    const fleetScope = { bookingId: "booking-1", fleetId: "fleet-1", bookingFleetId: "fleet-1",
+      vehicleId: "rental-vehicle-1", bookingVehicleId: "rental-vehicle-1" };
+    expect(authorizeTransportationCapability(fleet, "accept_offer", now, fleetScope)).toBe(true);
+    expect(authorizeTransportationCapability({ ...fleet, fleetMemberships: [{ ...fleet.fleetMemberships[0]!, fleetId: "fleet-2" }] },
+      "manage_provider_booking", now, fleetScope)).toBe(false);
+  });
+
+  it("keeps support, operations, finance, and verification access object-scoped", () => {
+    const ops = { ...baseActor, roles: ["operations_manager"] as const, operationsBookingIds: ["booking-1"] };
+    expect(authorizeTransportationCapability(ops, "read_booking", now, { bookingId: "booking-1" })).toBe(true);
+    expect(authorizeTransportationCapability(ops, "read_booking", now, { bookingId: "booking-2" })).toBe(false);
+    expect(authorizeTransportationCapability(ops, "read_support_case", now, { bookingId: "booking-1" })).toBe(false);
+    expect(authorizeTransportationCapability(ops, "read_financial_summary", now, { bookingId: "booking-1" })).toBe(false);
+
+    const support = { ...baseActor, roles: ["support"] as const, supportBookingIds: ["booking-1"] };
+    expect(authorizeTransportationCapability(support, "read_support_case", now, { bookingId: "booking-1" })).toBe(true);
+    expect(authorizeTransportationCapability({ ...support, supportBookingIds: [] }, "read_support_case", now, { bookingId: "booking-1" })).toBe(false);
+    const finance = { ...baseActor, roles: ["finance"] as const, financialBookingIds: ["booking-1"] };
+    expect(authorizeTransportationCapability(finance, "read_financial_summary", now, { bookingId: "booking-1" })).toBe(true);
+    expect(authorizeTransportationCapability({ ...finance, roles: ["platform_owner"] }, "read_financial_summary", now,
+      { bookingId: "booking-1" })).toBe(false);
+    const verifier = { ...baseActor, roles: ["verification_officer"] as const, verificationCaseIds: ["case-1"] };
+    expect(authorizeTransportationCapability(verifier, "review_driver_application", now, { verificationCaseId: "case-1" })).toBe(true);
+    expect(authorizeTransportationCapability({ ...verifier, roles: ["platform_owner"] }, "review_vehicle_application", now,
+      { verificationCaseId: "case-1" })).toBe(false);
   });
 
   it("does not permit trip location reads outside an explicitly open service window", () => {
     const driverActor = { ...baseActor, roles: ["driver"] as const, assignedBookingIds: ["booking-1"] };
-    expect(authorizeTransportationCapability(driverActor, "read_trip_location", {
+    expect(authorizeTransportationCapability(driverActor, "read_trip_location", now, {
       bookingId: "booking-1", serviceWindowOpen: false,
     })).toBe(false);
-    expect(authorizeTransportationCapability(driverActor, "read_trip_location", {
+    expect(authorizeTransportationCapability(driverActor, "read_trip_location", now, {
       bookingId: "booking-1", serviceWindowOpen: true, consentGiven: true,
     })).toBe(true);
   });

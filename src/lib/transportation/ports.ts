@@ -6,6 +6,9 @@ import type { BookingMode, ItineraryLeg, TimeInterval } from "./types";
 export type TransportationActorReference = Readonly<{
   userId: string;
   sourceModule: "transportation_marketplace";
+  identitySource: "verified_server_context";
+  authorizationContextRevision: string;
+  verifiedAtMs: number;
   resourceScope: Readonly<{ bookingId?: string; fleetId?: string }>;
 }>;
 
@@ -34,17 +37,23 @@ export type AvailabilityResult = Readonly<{
 export type AcceptedProviderHold = Readonly<{
   bookingId: string;
   bookingVersion: number;
+  fulfillment: "driver_and_vehicle" | "fleet_dispatch" | "self_drive";
   acceptedByUserId: string;
   driverId: string | null;
+  fleetId: string | null;
   vehicleId: string;
+  vehicleOwnerUserId: string | null;
   acceptedQuote: TransportationQuote;
   acceptedCancellationPolicy: CancellationPolicySnapshot;
+  offerExpiresAtMs: number;
   acceptanceDeadlineMs: number;
   paymentDeadlineMs: number;
   holdExpiresAtMs: number;
 }>;
 
 export type VerifiedPaymentEvidence = Readonly<{
+  bookingId: string;
+  paymentAttemptId: string;
   providerId: string;
   providerEventId: string;
   providerReference: string;
@@ -71,9 +80,15 @@ export type TransportationReservationPort = Readonly<{
   acceptAndReserveResources(input: Readonly<{
     bookingId: string;
     expectedVersion: number;
+    fulfillment: "driver_and_vehicle" | "fleet_dispatch" | "self_drive";
     providerUserId: string;
+    offeredFleetId: string | null;
+    offeredVehicleOwnerUserId: string | null;
     driverId: string | null;
+    fleetId: string | null;
     vehicleId: string;
+    vehicleOwnerUserId: string | null;
+    offerExpiresAtMs: number;
     acceptanceDeadlineMs: number;
     paymentDeadlineMs: number;
     holdExpiresAtMs: number;
@@ -101,7 +116,12 @@ export type TransportationPaymentPort = Readonly<{
     customerUserId: string;
     idempotencyKey: string;
     returnReference: string;
-  }>): Promise<Readonly<{ providerId: string; checkoutReference: string; expiresAtMs: number }>>;
+  }>): Promise<Readonly<{
+    providerId: string;
+    checkoutReference: string;
+    paymentAttemptId: string;
+    expiresAtMs: number;
+  }>>;
   verifyWebhook(input: Readonly<{
     rawBody: Uint8Array;
     signature: string;

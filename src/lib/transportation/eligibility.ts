@@ -18,6 +18,8 @@ export type DriverCandidate = Readonly<{
 
 export type VehicleCandidate = Readonly<{
   vehicleId: string;
+  ownerUserId: string | null;
+  fleetId: string | null;
   status: "approved" | "draft" | "under_review" | "suspended" | "maintenance" | "archived";
   category: VehicleCategory;
   serviceRegions: readonly string[];
@@ -31,6 +33,16 @@ export type VehicleCandidate = Readonly<{
   authorizedForSelfDrive: boolean;
 }>;
 
+export type SelfDriveProviderContext =
+  | Readonly<{ kind: "vehicle_owner"; userId: string; ownedVehicleIds: readonly string[] }>
+  | Readonly<{
+      kind: "fleet_operator";
+      userId: string;
+      fleetId: string;
+      activeFleetMembership: boolean;
+      assignedVehicleIds: readonly string[];
+    }>;
+
 export type EligibilityRequest = Readonly<{
   fulfillment: FulfillmentModel;
   serviceCategory: ServiceCategory;
@@ -41,6 +53,7 @@ export type EligibilityRequest = Readonly<{
   requiredAccessibilityFeatures?: readonly string[];
   driver?: DriverCandidate;
   vehicle: VehicleCandidate;
+  selfDriveProvider?: SelfDriveProviderContext;
 }>;
 
 export type EligibilityFailure =
@@ -57,6 +70,7 @@ export type EligibilityFailure =
   | "insurance_not_valid_for_interval"
   | "commercial_authorization_missing"
   | "self_drive_authorization_missing"
+  | "self_drive_provider_not_authorized"
   | "driver_required"
   | "driver_not_approved"
   | "driver_region_ineligible"
@@ -100,6 +114,13 @@ export function evaluateEligibility(request: EligibilityRequest): readonly Eligi
   if (request.fulfillment === "self_drive") {
     if (!vehicle.authorizedForSelfDrive) failures.add("self_drive_authorization_missing");
     if (request.driver) failures.add("driver_required");
+    const provider = request.selfDriveProvider;
+    if (!provider || (provider.kind === "vehicle_owner"
+      ? provider.userId !== vehicle.ownerUserId || !provider.ownedVehicleIds.includes(vehicle.vehicleId)
+      : !provider.activeFleetMembership || provider.fleetId !== vehicle.fleetId ||
+        !provider.assignedVehicleIds.includes(vehicle.vehicleId))) {
+      failures.add("self_drive_provider_not_authorized");
+    }
   } else {
     if (!vehicle.authorizedForCommercialUse) failures.add("commercial_authorization_missing");
     const driver = request.driver;

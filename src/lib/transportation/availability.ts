@@ -20,11 +20,12 @@ export type RequestedResource = Readonly<{
 }>;
 
 export type AllocationConflict = Readonly<{
+  source: "requested" | "existing";
   resourceKind: ReservationResourceKind;
   resourceId: string;
   existingInterval: TimeInterval;
   requestedInterval: TimeInterval;
-  state: ReservationAllocationState;
+  state: ReservationAllocationState | "requested";
 }>;
 
 export type AllocationConflictResult =
@@ -58,9 +59,30 @@ export function findAllocationConflicts(input: Readonly<{
 }>): AllocationConflictResult {
   if (!Number.isSafeInteger(input.nowMs)) return { ok: false, reason: "invalid_clock" };
   const conflicts: AllocationConflict[] = [];
-  for (const requested of input.requested) {
-    const requestedInterval = bufferedInterval(requested.interval, requested.bufferBeforeMs, requested.bufferAfterMs);
-    if (!requestedInterval || !requested.resourceId.trim()) return { ok: false, reason: "invalid_allocation" };
+  const requestedIntervals: { request: RequestedResource; interval: TimeInterval }[] = [];
+  for (const request of input.requested) {
+    const interval = bufferedInterval(request.interval, request.bufferBeforeMs, request.bufferAfterMs);
+    if (!interval || !request.resourceId.trim()) return { ok: false, reason: "invalid_allocation" };
+    requestedIntervals.push({ request, interval });
+  }
+  for (let index = 0; index < requestedIntervals.length; index += 1) {
+    const current = requestedIntervals[index];
+    if (!current) continue;
+    for (let previousIndex = 0; previousIndex < index; previousIndex += 1) {
+      const previous = requestedIntervals[previousIndex];
+      if (!previous || previous.request.resourceKind !== current.request.resourceKind ||
+          previous.request.resourceId !== current.request.resourceId || !intervalsOverlap(previous.interval, current.interval)) continue;
+      conflicts.push({
+        source: "requested",
+        resourceKind: current.request.resourceKind,
+        resourceId: current.request.resourceId,
+        existingInterval: previous.interval,
+        requestedInterval: current.interval,
+        state: "requested",
+      });
+    }
+  }
+  for (const { request: requested, interval: requestedInterval } of requestedIntervals) {
     for (const existing of input.existing) {
       if (existing.resourceKind !== requested.resourceKind || existing.resourceId !== requested.resourceId) continue;
       if (existing.state === "released") continue;
@@ -70,6 +92,7 @@ export function findAllocationConflicts(input: Readonly<{
       if (!existingInterval || !existing.resourceId.trim()) return { ok: false, reason: "invalid_allocation" };
       if (!intervalsOverlap(requestedInterval, existingInterval)) continue;
       conflicts.push({
+        source: "existing",
         resourceKind: requested.resourceKind,
         resourceId: requested.resourceId,
         existingInterval,
