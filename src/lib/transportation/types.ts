@@ -87,21 +87,11 @@ export type PaymentState =
   | "refunded";
 
 export type DisputeState =
-  | "none"
-  | "open"
-  | "under_review"
-  | "resolved_customer"
-  | "resolved_provider"
-  | "withdrawn";
+  "none" | "open" | "under_review" | "resolved_customer" | "resolved_provider" | "withdrawn";
 
 export type ReservationResourceKind = "driver" | "vehicle";
 export type ReservationAllocationState =
-  | "hold"
-  | "confirmed"
-  | "active"
-  | "maintenance"
-  | "rest"
-  | "released";
+  "hold" | "confirmed" | "active" | "maintenance" | "rest" | "released";
 
 export type TimeInterval = Readonly<{ startMs: number; endMs: number }>;
 

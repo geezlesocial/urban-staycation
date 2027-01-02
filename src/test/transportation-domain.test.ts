@@ -1304,7 +1304,7 @@ describe("acceptance-before-payment booking lifecycle", () => {
   });
 
   it("binds self-drive acceptance and fulfillment to the exact owner, booking, and allocated vehicle", () => {
-    let current = booking({
+    const current = booking({
       fulfillment: "self_drive",
       offeredDriverId: null,
       offeredVehicleId: "rental-vehicle-1",

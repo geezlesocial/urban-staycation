@@ -18,10 +18,7 @@ export type CancellationAssessment =
   | Readonly<{
       ok: false;
       reason:
-        | "invalid_policy"
-        | "invalid_time"
-        | "missing_policy_version"
-        | "service_already_started";
+        "invalid_policy" | "invalid_time" | "missing_policy_version" | "service_already_started";
     }>;
 
 /** Produces a reviewable estimate from the accepted snapshot. It never initiates a charge. */
@@ -73,11 +70,7 @@ export type RescheduleAssessment =
   | Readonly<{
       ok: false;
       reason:
-        | "invalid_time"
-        | "cutoff_passed"
-        | "invalid_cutoff"
-        | "resource_conflict"
-        | "missing_quote";
+        "invalid_time" | "cutoff_passed" | "invalid_cutoff" | "resource_conflict" | "missing_quote";
       conflicts?: readonly string[];
     }>;
 

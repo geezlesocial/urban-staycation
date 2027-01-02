@@ -45,7 +45,8 @@ export type TransportationQuote = Readonly<{
   platformCommissionEstimate: Money;
 }>;
 
-export type PricingError = "invalid_currency" | "invalid_rate" | "invalid_quantity" | "unsafe_total";
+export type PricingError =
+  "invalid_currency" | "invalid_rate" | "invalid_quantity" | "unsafe_total";
 
 export type PricingResult =
   | Readonly<{ ok: true; quote: TransportationQuote }>
@@ -55,8 +56,13 @@ function validMinor(value: number): boolean {
   return Number.isSafeInteger(value) && value >= 0;
 }
 
-function roundedRatio(numerator: bigint, denominator: bigint, rounding: "half_up" | "ceil"): bigint {
-  if (numerator < 0n || denominator <= 0n) throw new RangeError("Pricing ratio must be nonnegative.");
+function roundedRatio(
+  numerator: bigint,
+  denominator: bigint,
+  rounding: "half_up" | "ceil",
+): bigint {
+  if (numerator < 0n || denominator <= 0n)
+    throw new RangeError("Pricing ratio must be nonnegative.");
   const quotient = numerator / denominator;
   const remainder = numerator % denominator;
   if (rounding === "ceil") return quotient + (remainder === 0n ? 0n : 1n);
@@ -75,35 +81,66 @@ function toSafe(value: bigint): number | undefined {
 }
 
 function toSafeSigned(value: bigint): number | undefined {
-  if (value < BigInt(Number.MIN_SAFE_INTEGER) || value > BigInt(Number.MAX_SAFE_INTEGER)) return undefined;
+  if (value < BigInt(Number.MIN_SAFE_INTEGER) || value > BigInt(Number.MAX_SAFE_INTEGER))
+    return undefined;
   return Number(value);
 }
 
-function isFiveSafeAmounts(values: readonly (number | undefined)[]): values is readonly [number, number, number, number, number] {
+function isFiveSafeAmounts(
+  values: readonly (number | undefined)[],
+): values is readonly [number, number, number, number, number] {
   return values.length === 5 && values.every((value) => value !== undefined);
 }
 
 /** Deterministic estimate/fixed-quote arithmetic. No currency conversion or tax-law claim is made. */
-export function calculateTransportationQuote(rates: TransportationRates, input: QuoteInput): PricingResult {
+export function calculateTransportationQuote(
+  rates: TransportationRates,
+  input: QuoteInput,
+): PricingResult {
   if (!/^[A-Z]{3}$/.test(rates.currency)) return { ok: false, reason: "invalid_currency" };
-  if (rates.rounding !== "half_up" && rates.rounding !== "ceil") return { ok: false, reason: "invalid_rate" };
+  if (rates.rounding !== "half_up" && rates.rounding !== "ceil")
+    return { ok: false, reason: "invalid_rate" };
   const rateAmounts = [
-    rates.baseFareMinor, rates.fixedServiceFeeMinor, rates.airportTransferFeeMinor,
-    rates.perKilometerMinor, rates.perMinuteMinor, rates.perHourMinor, rates.perDayMinor,
-    rates.perAdditionalStopMinor, rates.perWaitingMinuteMinor, rates.perExtraLuggageMinor,
+    rates.baseFareMinor,
+    rates.fixedServiceFeeMinor,
+    rates.airportTransferFeeMinor,
+    rates.perKilometerMinor,
+    rates.perMinuteMinor,
+    rates.perHourMinor,
+    rates.perDayMinor,
+    rates.perAdditionalStopMinor,
+    rates.perWaitingMinuteMinor,
+    rates.perExtraLuggageMinor,
   ];
-  if (rateAmounts.some((amount) => !validMinor(amount)) ||
-      !Number.isSafeInteger(rates.seasonalFactorBps) || rates.seasonalFactorBps <= 0 ||
-      !Number.isSafeInteger(rates.categoryFactorBps) || rates.categoryFactorBps <= 0 ||
-      !Number.isSafeInteger(rates.discountBps) || rates.discountBps < 0 || rates.discountBps > 10_000 ||
-      !Number.isSafeInteger(rates.taxBps) || rates.taxBps < 0 || rates.taxBps > 100_000 ||
-      !Number.isSafeInteger(rates.platformCommissionBps) || rates.platformCommissionBps < 0 || rates.platformCommissionBps > 10_000) {
+  if (
+    rateAmounts.some((amount) => !validMinor(amount)) ||
+    !Number.isSafeInteger(rates.seasonalFactorBps) ||
+    rates.seasonalFactorBps <= 0 ||
+    !Number.isSafeInteger(rates.categoryFactorBps) ||
+    rates.categoryFactorBps <= 0 ||
+    !Number.isSafeInteger(rates.discountBps) ||
+    rates.discountBps < 0 ||
+    rates.discountBps > 10_000 ||
+    !Number.isSafeInteger(rates.taxBps) ||
+    rates.taxBps < 0 ||
+    rates.taxBps > 100_000 ||
+    !Number.isSafeInteger(rates.platformCommissionBps) ||
+    rates.platformCommissionBps < 0 ||
+    rates.platformCommissionBps > 10_000
+  ) {
     return { ok: false, reason: "invalid_rate" };
   }
-  const quantities = [input.routeDistanceMeters, input.billableDurationMinutes, input.additionalStops,
-    input.waitingMinutes, input.extraLuggageItems];
-  if (quantities.some((quantity) => !Number.isSafeInteger(quantity) || quantity < 0) ||
-      typeof input.airportTransfer !== "boolean") {
+  const quantities = [
+    input.routeDistanceMeters,
+    input.billableDurationMinutes,
+    input.additionalStops,
+    input.waitingMinutes,
+    input.extraLuggageItems,
+  ];
+  if (
+    quantities.some((quantity) => !Number.isSafeInteger(quantity) || quantity < 0) ||
+    typeof input.airportTransfer !== "boolean"
+  ) {
     return { ok: false, reason: "invalid_quantity" };
   }
 
@@ -111,7 +148,11 @@ export function calculateTransportationQuote(rates: TransportationRates, input: 
   const base = BigInt(rates.baseFareMinor);
   const fixedService = BigInt(rates.fixedServiceFeeMinor);
   const airport = input.airportTransfer ? BigInt(rates.airportTransferFeeMinor) : 0n;
-  const distance = roundedRatio(BigInt(input.routeDistanceMeters) * BigInt(rates.perKilometerMinor), 1_000n, rounding);
+  const distance = roundedRatio(
+    BigInt(input.routeDistanceMeters) * BigInt(rates.perKilometerMinor),
+    1_000n,
+    rounding,
+  );
   let time: bigint;
   if (input.durationPricing === "per_minute") {
     time = BigInt(input.billableDurationMinutes) * BigInt(rates.perMinuteMinor);
@@ -138,12 +179,37 @@ export function calculateTransportationQuote(rates: TransportationRates, input: 
   const tax = bps(taxable, rates.taxBps, rounding);
   const total = taxable + tax;
   const commission = bps(taxable, rates.platformCommissionBps, rounding);
-  const values = [base, fixedService, airport, distance, time, stops, waiting, luggage, subtotal].map(toSafe);
+  const values = [
+    base,
+    fixedService,
+    airport,
+    distance,
+    time,
+    stops,
+    waiting,
+    luggage,
+    subtotal,
+  ].map(toSafe);
   if (values.some((value) => value === undefined)) return { ok: false, reason: "unsafe_total" };
-  const [baseAmount, fixedServiceAmount, airportAmount, distanceAmount, timeAmount,
-    stopAmount, waitingAmount, luggageAmount, subtotalAmount] = values as [number, number, number, number, number, number, number, number, number];
+  const [
+    baseAmount,
+    fixedServiceAmount,
+    airportAmount,
+    distanceAmount,
+    timeAmount,
+    stopAmount,
+    waitingAmount,
+    luggageAmount,
+    subtotalAmount,
+  ] = values as [number, number, number, number, number, number, number, number, number];
   const categoryAdjustmentAmount = toSafeSigned(categoryAdjustment);
-  const computedAmounts = [toSafeSigned(seasonalAdjustment), toSafe(discount), toSafe(tax), toSafe(total), toSafe(commission)];
+  const computedAmounts = [
+    toSafeSigned(seasonalAdjustment),
+    toSafe(discount),
+    toSafe(tax),
+    toSafe(total),
+    toSafe(commission),
+  ];
   if (categoryAdjustmentAmount === undefined) return { ok: false, reason: "unsafe_total" };
   if (!isFiveSafeAmounts(computedAmounts)) return { ok: false, reason: "unsafe_total" };
   const [seasonAmount, discountAmount, taxAmount, totalAmount, commissionAmount] = computedAmounts;

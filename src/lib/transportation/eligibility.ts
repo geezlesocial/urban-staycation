@@ -4,12 +4,7 @@ import { serviceCategoryContract } from "./catalog";
 
 export type Credential = Readonly<{
   kind:
-    | "drivers_license"
-    | "operating_permit"
-    | "insurance"
-    | "registration"
-    | "ownership"
-    | "other";
+    "drivers_license" | "operating_permit" | "insurance" | "registration" | "ownership" | "other";
   status: "valid" | "expired" | "missing" | "under_review";
   expiresAtMs: number | null;
 }>;
