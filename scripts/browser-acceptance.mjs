@@ -5311,8 +5311,10 @@ try {
       assert.equal(moderatorStepUp.error, null);
       const moderatorAal = await moderatorSession.auth.mfa.getAuthenticatorAssuranceLevel();
       assert.equal(moderatorAal.data?.currentLevel, "aal2");
-      const moderatorToken = moderatorStepUp.data?.session?.access_token;
-      assert(moderatorToken);
+      const moderatorSessionAfterStepUp = await moderatorSession.auth.getSession();
+      assert.equal(moderatorSessionAfterStepUp.error, null);
+      const moderatorToken = moderatorSessionAfterStepUp.data.session?.access_token;
+      assert(moderatorToken, "the fresh-AAL2 moderator session must remain available after step-up");
       assert(
         (
           await moderatorSession.storage
