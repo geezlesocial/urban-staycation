@@ -5021,9 +5021,8 @@ try {
       const guestReadinessResponse = guest.waitForResponse((response) => {
         const request = response.request();
         return (
-          new URL(request.url()).pathname.endsWith(
-            "/rest/v1/rpc/read_my_booking_unit_readiness",
-          ) && (request.postData() ?? "").includes(lifecycleBooking.id)
+          new URL(request.url()).pathname.endsWith("/rest/v1/rpc/read_my_booking_unit_readiness") &&
+          (request.postData() ?? "").includes(lifecycleBooking.id)
         );
       });
       const guestServiceHistoryResponse = guest.waitForResponse((response) => {
